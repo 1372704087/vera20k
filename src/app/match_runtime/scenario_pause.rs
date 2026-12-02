@@ -7,9 +7,10 @@ use crate::app::frontend::state::FrontendState;
 use crate::app::match_diagnostics::MatchDiagnosticsState;
 use crate::app::match_runtime::sim_host::{SimHost, SimWrite};
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::app::{AppState, PlatformState};
 use crate::sim::replay::{ReplayLog, ScenarioPauseInput, ScenarioServiceInput};
 use crate::sim::scenario_session::ScenarioPauseChange;
@@ -147,8 +148,9 @@ pub(crate) fn poll(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     wall_ms: u64,
 ) {
     if matches!(
@@ -168,8 +170,9 @@ pub(crate) fn poll(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
-            persistence,
+            settings,
             ScenarioPauseInput::ExpireTimedPause,
         );
     }
@@ -186,8 +189,9 @@ pub(crate) fn apply_pause_service(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     input: ScenarioPauseInput,
 ) {
     let change = apply_live_service(
@@ -214,8 +218,9 @@ pub(crate) fn apply_pause_service(
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
-                    persistence,
+                    settings,
                     true,
                     false,
                 );
@@ -230,8 +235,9 @@ pub(crate) fn apply_pause_service(
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
-                    persistence,
+                    settings,
                     false,
                     was_locked,
                 );

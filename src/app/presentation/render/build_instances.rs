@@ -7,12 +7,12 @@
 //! ## Dependency rules
 //! - Internal to `presentation::render` — only called from mod.rs.
 
-use crate::app::diagnostics::debug_overlays;
+use crate::app::diagnostics::debug_overlays::{self, DebugOverlay, DebugOverlays};
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::commands::preferred_local_owner;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::instances;
 use crate::app::presentation::sidebar_render::{
     active_minimap_screen_rect, build_command_bar_instances, build_sidebar_cameo_instances,
@@ -33,8 +33,11 @@ use crate::ui::game_screen::GameScreen;
 use crate::util::time::{Duration, Instant};
 #[path = "ferry_lines.rs"]
 mod ferry_lines;
+#[path = "guard_zone_lines.rs"]
+mod guard_zone_lines;
 #[path = "planning_lines.rs"]
 mod planning_lines;
+use crate::app::strings::Strings;
 
 // ---------------------------------------------------------------------------
 // Phase structs — group related instance vectors for clean data flow
@@ -215,7 +218,8 @@ pub(super) fn build_world_instances(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     sw: f32,
     sh: f32,
     bracket_palette: Option<[u16; 2]>,
@@ -324,7 +328,7 @@ pub(super) fn build_world_instances(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         &mut bridge_body_shadow,
     );
 
@@ -336,7 +340,7 @@ pub(super) fn build_world_instances(
     let smudge = smudges.instances;
 
     let objects_started = Instant::now();
-    renderer.vxl_pose_frame_cache.borrow_mut().begin_frame();
+    renderer.unit_frame.poses().borrow_mut().begin_frame();
     // Every voxel render shares the renderer's buffers and the UseBuffer
     // latch (`crate::render::voxel_image_cache`), so the objects draw in
     // the order Tactical draws them: the Display members, layer by layer
@@ -355,7 +359,7 @@ pub(super) fn build_world_instances(
             frontend,
             match_state,
             process_assets,
-            persistence,
+            settings,
             local_owner.as_deref(),
         );
         let mut units = instances::unit_visitor(
@@ -364,7 +368,7 @@ pub(super) fn build_world_instances(
             frontend,
             match_state,
             process_assets,
-            persistence,
+            settings,
             display_order,
         );
         let mut debris = instances::voxel_anim_visitor(
@@ -373,7 +377,7 @@ pub(super) fn build_world_instances(
             &frontend.screen,
             match_state,
             process_assets,
-            persistence,
+            settings,
             display_order,
         );
         let mut shp = shp_inputs
@@ -385,7 +389,7 @@ pub(super) fn build_world_instances(
             &frontend.screen,
             match_state,
             process_assets,
-            persistence,
+            settings,
             display_order,
         );
         // A record far off the view is passed by on its span, before its
@@ -395,7 +399,7 @@ pub(super) fn build_world_instances(
             renderer,
             &frontend.screen,
             match_state,
-            persistence,
+            settings,
             shp_inputs.as_ref().map(|input| input.building_viewport),
         );
         use crate::app::presentation::display_members::ObjectKind;
@@ -472,7 +476,7 @@ pub(super) fn build_world_instances(
                 renderer,
                 &frontend.screen,
                 &match_state.match_presentation,
-                persistence,
+                settings,
             );
             let local_owner = crate::app::input::commands::preferred_local_owner_name(match_state)
                 .and_then(|name| runtime.simulation.interner().get(&name));
@@ -539,7 +543,7 @@ pub(super) fn build_world_instances(
             renderer,
             &frontend.screen,
             match_state,
-            persistence,
+            settings,
         )
         .camera;
         let mut brackets =
@@ -566,7 +570,7 @@ pub(super) fn build_world_instances(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         local_owner.as_deref(),
         hovered,
         sw,
@@ -610,7 +614,7 @@ pub(super) fn build_world_instances(
                         zoom: match_state.input.zoom_level,
                         ignore_visibility: match_state.sandbox_full_visibility,
                     },
-                    persistence.health_bar_mode(),
+                    settings.health_bars(),
                 );
                 status.group = group_labels.remove(&parent.parent.id).unwrap_or_default();
                 // VERA convenience status rows (reload / unit repair): built
@@ -837,6 +841,7 @@ pub(super) fn build_world_instances(
                     cell.0,
                     cell.1,
                     fog_of_war,
+                    sim.resolved_terrain(),
                 )
             });
         }
@@ -853,8 +858,8 @@ pub(super) fn build_world_instances(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         &building_body_opportunities,
     );
     if let Some(rt) = match_state.sim_runtime.presentation() {
@@ -870,7 +875,7 @@ pub(super) fn build_world_instances(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     // Bit_Blit seeds a raw frame, and a Unit composite, from its rect clipped
     // to the view (`native_z::Z_GRADIENT_RAW_FRAME_FLAG`,
@@ -880,7 +885,7 @@ pub(super) fn build_world_instances(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     for instance in object_layers
         .iter_mut()
@@ -1136,13 +1141,13 @@ fn build_smudge_instances(
 
 /// Build debug visualization instances (only when toggled on via hotkeys).
 pub(super) fn build_debug_instances(
-    diag: &DiagnosticsState,
+    overlays: &DebugOverlays,
     match_state: &MatchState,
     bit_font: &crate::render::bit_font::BitFont,
     sw: f32,
     sh: f32,
 ) -> DebugInstances {
-    let foot_path = if diag.debug_show_foot_path {
+    let foot_path = if overlays.shows(DebugOverlay::FootPath) {
         debug_overlays::build_foot_path_overlay_instances(match_state, bit_font, sw, sh)
     } else {
         debug_overlays::FootPathInstances {
@@ -1152,17 +1157,17 @@ pub(super) fn build_debug_instances(
         }
     };
     DebugInstances {
-        pathgrid: if diag.debug_show_pathgrid {
-            debug_overlays::build_terrain_cost_overlay_instances(diag, match_state, sw, sh)
+        pathgrid: if overlays.shows(DebugOverlay::TerrainCosts) {
+            debug_overlays::build_terrain_cost_overlay_instances(overlays, match_state, sw, sh)
         } else {
             Vec::new()
         },
-        cell_grid: if diag.debug_show_cell_grid {
+        cell_grid: if overlays.shows(DebugOverlay::CellGrid) {
             debug_overlays::build_cell_grid_overlay_instances(match_state, sw, sh)
         } else {
             Vec::new()
         },
-        path: if diag.debug_show_pathgrid {
+        path: if overlays.shows(DebugOverlay::TerrainCosts) {
             debug_overlays::build_path_overlay_instances(match_state, sw, sh)
         } else {
             Vec::new()
@@ -1170,7 +1175,7 @@ pub(super) fn build_debug_instances(
         foot_stroke: foot_path.stroke,
         foot_nodes: foot_path.nodes,
         foot_text: foot_path.text,
-        heightmap: if diag.debug_show_heightmap {
+        heightmap: if overlays.shows(DebugOverlay::Heightmap) {
             debug_overlays::build_heightmap_overlay_instances(match_state, sw, sh)
         } else {
             Vec::new()
@@ -1188,7 +1193,7 @@ pub(super) fn update_minimap(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     local_owner: &Option<String>,
 ) {
     let (playfield_bounds, playfield_revision) =
@@ -1229,12 +1234,12 @@ pub(super) fn update_minimap(
 
     // VERA's HD radar draws at the sidebar's whole scale while it is on; a
     // fractional surface has none (a 1.5x radar has no whole pixel grid).
-    let hd_scale = persistence
-        .hd_radar(platform.capture_choices())
+    let hd_scale = settings
+        .draws_hd_radar(platform.capture.choices())
         .then(|| {
             crate::app::state::sidebar_frame(
                 platform,
-                persistence,
+                settings,
                 renderer,
                 &frontend.screen,
                 &match_state.match_presentation.sidebar_layout_spec,
@@ -1245,8 +1250,8 @@ pub(super) fn update_minimap(
         .map(|scale| scale as u32);
     if let Some(minimap) = match_state.match_presentation.minimap.as_mut() {
         minimap.set_hd_scale(
-            &renderer.gpu.device,
-            &renderer.gpu.queue,
+            renderer.gpu.device(),
+            renderer.gpu.queue(),
             &renderer.batch_renderer,
             hd_scale,
         );
@@ -1267,8 +1272,8 @@ pub(super) fn update_minimap(
             let view = runtime.view();
             Ok::<_, std::convert::Infallible>(
                 minimap.update_unit_dots(
-                    &renderer.gpu.device,
-                    &renderer.gpu.queue,
+                    renderer.gpu.device(),
+                    renderer.gpu.queue(),
                     frame,
                     view.logic_order(),
                     view.houses(),
@@ -1316,7 +1321,7 @@ pub(super) fn build_ui_instances(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     wall_ms: u32,
     cursor: &crate::app::input::cursor::CursorTargets,
 ) -> UiInstances {
@@ -1325,7 +1330,7 @@ pub(super) fn build_ui_instances(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         cursor,
     );
     let drag = match &match_state.match_presentation.selection_overlay {
@@ -1359,17 +1364,11 @@ pub(super) fn build_ui_instances(
         frontend,
         match_state,
         process_assets,
-        persistence,
+        settings,
     );
 
     let input = &match_state.input;
-    let view = tactical_world_view(
-        platform,
-        renderer,
-        &frontend.screen,
-        match_state,
-        persistence,
-    );
+    let view = tactical_world_view(platform, renderer, &frontend.screen, match_state, settings);
     // The drained action stores go onto the whole logical surface, whose
     // pixels start at the frame's corner: the view's camera less the
     // battlefield's corner, which is the stored camera rounded as the view's.
@@ -1415,13 +1414,14 @@ pub(super) fn build_ui_instances(
             tactical_line_calls.push(TacticalLineCall::Designation { id, coords, style });
         }
     };
-    let ground_strokes = ferry_lines::build_rings(match_state, view);
+    let mut ground_strokes = ferry_lines::build_rings(match_state, view);
+    ground_strokes.extend(guard_zone_lines::build_rings(match_state, view));
     let (mut target_line, planning_highlights) = planning_lines::build(
         platform,
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         view,
         wall_ms,
     );
@@ -1487,7 +1487,7 @@ pub(crate) fn tactical_world_view(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> crate::app::presentation::target_lines::TacticalViewport {
     let input = &match_state.input;
     let (x, y, width, height) = crate::app::input::camera::tactical_viewport_px(
@@ -1495,7 +1495,7 @@ pub(crate) fn tactical_world_view(
         renderer,
         screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     // The world camera carries the wheel zoom (`docs/zoom-one-pass.md`), so
     // the view is in world pixels: the frame's battlefield divided by the
@@ -1575,7 +1575,7 @@ fn build_placement_preview(
     frontend: &FrontendState,
     match_state: &MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> PlacementPreviewInstances {
     let mut out = PlacementPreviewInstances {
         cells: Vec::new(),
@@ -1587,7 +1587,7 @@ fn build_placement_preview(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     let draws = crate::render::selection_overlay::placement_cell_draws(
         current,
@@ -1674,8 +1674,8 @@ fn build_placement_ghost(
     let presentation = &match_state.match_presentation;
     let mut art = presentation.placement_preview_art.borrow_mut();
     art.build_instance(
-        &renderer.gpu.device,
-        &renderer.gpu.queue,
+        renderer.gpu.device(),
+        renderer.gpu.queue(),
         &renderer.batch_renderer,
         assets,
         rules,
@@ -1704,8 +1704,8 @@ pub(super) fn build_sidebar_instances(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
 ) -> SidebarInstances {
     // Nothing below changes the retained view; the minimap build and the
     // font raster switches write other fields, so the view is read again
@@ -1717,20 +1717,20 @@ pub(super) fn build_sidebar_instances(
             .view_revision()
     });
     let minimap_rect =
-        active_minimap_screen_rect(platform, renderer, frontend, match_state, persistence);
+        active_minimap_screen_rect(platform, renderer, frontend, match_state, settings);
     let (tactical_w, tactical_h) = crate::app::input::camera::tactical_viewport_size(
         platform,
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     let tactical_center_cell = crate::app::input::camera::tactical_centre_cell(
         platform,
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     // The side text colour the layout gives (`[Money] Color=`).
     let sidebar_color = crate::render::sidebar_text::native_outline_from(
@@ -1859,7 +1859,7 @@ pub(super) fn build_sidebar_instances(
 
     // The bottom bar draws into a surface of its own.
     let mut command_bar = if current_sidebar_view(&match_state.match_presentation).is_some() {
-        build_command_bar_instances(platform, renderer, frontend, match_state, persistence)
+        build_command_bar_instances(platform, renderer, frontend, match_state, settings)
     } else {
         Vec::new()
     };
@@ -1915,7 +1915,7 @@ pub(super) fn build_sidebar_instances(
             renderer,
             &frontend.screen,
             match_state,
-            persistence,
+            settings,
         )
         .raster()
         .unwrap_or(crate::render::bit_font::TextRaster::NATIVE),
@@ -1967,7 +1967,7 @@ pub(super) fn build_sidebar_instances(
                     )
                 })
                 .map_or(layout_spec.sidebar_width, |plate| plate.pixel_size[0]),
-            &process_assets.csf_text("TXT_TIME_FORMAT_HOURS"),
+            &strings.text("TXT_TIME_FORMAT_HOURS"),
             shown.as_deref(),
             money.align,
             // The layout's `[Money] Color=`.
@@ -1989,8 +1989,8 @@ pub(super) fn build_sidebar_instances(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
     );
     let indicator_panel_rect = view.as_ref().map(|v| v.panel_rect);
     let layout_parts = &mut match_state.match_presentation.added_part_huds.side;
@@ -2041,7 +2041,7 @@ pub(super) fn build_sidebar_instances(
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     )
     .origin(
         &match_state.match_presentation.sidebar_layout_spec,
@@ -2064,13 +2064,8 @@ pub(super) fn build_sidebar_instances(
             origin,
         );
     }
-    let radar_anim = build_radar_anim_instance(
-        platform,
-        renderer,
-        &frontend.screen,
-        match_state,
-        persistence,
-    );
+    let radar_anim =
+        build_radar_anim_instance(platform, renderer, &frontend.screen, match_state, settings);
 
     SidebarInstances {
         chrome,
@@ -2118,7 +2113,7 @@ fn build_radar_anim_instance(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Vec<SpriteInstance> {
     let ra = match &match_state.match_presentation.radar_anim {
         Some(ra) => ra,
@@ -2134,7 +2129,7 @@ fn build_radar_anim_instance(
         renderer,
         screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     )
     .origin(&spec, crate::ui::sidebar::SidebarPart::Radar);
 

@@ -11,12 +11,13 @@ use crate::app::audio_runtime::AppAudioRuntime;
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::shell_network_setup::NetworkSetupEvent;
 use crate::app::shell_network_setup::campaign_room;
 use crate::app::shell_wol::WolVisit;
+use crate::app::strings::Strings;
 use crate::app::{AppState, PlatformState};
 use crate::net::reliable::{LanConnectionConfig, LanConnections, RetryTiming};
 use crate::net::udp::{LanUdpTransport, UdpBindConfig};
@@ -25,7 +26,6 @@ use crate::util::time::Instant;
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use winit::window::Window;
 
 /// The agreed timing is known and the current grant is fresh: leave the online
 /// barriers for the loading that follows `Negotiated`.
@@ -89,7 +89,7 @@ pub(super) fn begin_start(
     );
     let agreement = local_agreement(
         &state.frontend,
-        state.platform.game_config.as_ref(),
+        state.platform.game_config(),
         &state.match_state.session,
         &mut state.process_assets,
         service.revision,
@@ -198,6 +198,7 @@ pub(super) fn prepare_watch(
     game_config: Option<&GameConfig>,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     started: wire::WatchStarted,
 ) -> Result<WatchStart> {
@@ -239,7 +240,14 @@ pub(super) fn prepare_watch(
         match_state
             .session
             .accept_campaign_room(Some(room), speed)?;
-        campaign_room::report_local_files(renderer, frontend, match_state, process_assets, true)?;
+        campaign_room::report_local_files(
+            renderer,
+            frontend,
+            match_state,
+            process_assets,
+            strings,
+            true,
+        )?;
     }
     Ok(WatchStart {
         version: started.version,
@@ -311,7 +319,7 @@ pub(super) fn poll_watch(state: &mut AppState, service: &mut LiveService) -> Res
     let start = watching.start.take().expect("checked start");
     let match_id = watching.match_id.clone();
     let agreement = crate::app::shell_network_setup::agreement::local(
-        state.platform.game_config.as_ref(),
+        state.platform.game_config(),
         &state.match_state.session,
         &mut state.process_assets,
     )?;
@@ -342,19 +350,19 @@ pub(super) fn poll_watch(state: &mut AppState, service: &mut LiveService) -> Res
 /// any relay route close, and the lobby says why.
 pub(super) fn fail_watch(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     service: &mut LiveService,
     key: &str,
 ) {
     cancel_watch_start(frontend, window, match_state, service);
-    super::lobby::watch_failed(frontend, process_assets, key);
+    super::lobby::watch_failed(frontend, strings, key);
 }
 
 pub(super) fn cancel_watch_start(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
     service: &mut LiveService,
 ) {
@@ -518,7 +526,7 @@ pub(crate) fn begin_spawned_match(
         .collect();
     let host_name = users[0].0.clone();
     crate::app::shell_network_setup::install_external_setup(
-        state.platform.game_config.as_ref(),
+        state.platform.game_config(),
         &mut state.frontend,
         &mut state.match_state,
         &state.process_assets,
@@ -591,8 +599,9 @@ pub(super) fn poll_spawned_exit(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     service: &mut LiveService,
 ) {
     let result = crate::app::App::match_result(frontend)
@@ -626,8 +635,9 @@ pub(super) fn poll_spawned_exit(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
-            persistence,
+            settings,
         );
     }
 }
@@ -655,7 +665,7 @@ fn enter_restored_start(
                 &mut state.frontend,
                 &state.platform.window,
                 &mut state.match_state,
-                &state.process_assets,
+                &state.strings,
                 service,
                 "VERA:WatchCouldNotStart",
             );

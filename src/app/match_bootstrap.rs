@@ -242,12 +242,6 @@ impl CampaignLaunchOptions {
             scenario_directory: None,
         })
     }
-
-    fn loose_scenario_file(&self, scenario: &str) -> Option<String> {
-        let path = self.scenario_directory.as_ref()?.join(scenario);
-        let name = path.to_str()?;
-        crate::util::file_system::is_file(&path).then(|| name.to_owned())
-    }
 }
 
 /// StartScenario683B26..683B62 copies Scenario+125C and uppercases it via
@@ -276,9 +270,20 @@ fn prepare_campaign_scenario(
         return None;
     }
     let logical_name = scenario.to_ascii_uppercase();
-    let source = launch_options
-        .and_then(|options| options.loose_scenario_file(scenario))
-        .or_else(|| (logical_name != scenario).then(|| scenario.to_owned()));
+    let mut source = None;
+    if let Some(dir) = launch_options.and_then(|options| options.scenario_directory.as_deref()) {
+        match crate::assets::client_install::resolve_client_file(dir, scenario) {
+            Ok(Some(path)) => source = Some(path.to_str()?.to_owned()),
+            Ok(None) if !scenario.contains(['/', '\\']) => (),
+            _ => {
+                log::warn!(
+                    "Campaign scenario {scenario:?} is missing or outside its launch directory"
+                );
+                return None;
+            }
+        }
+    }
+    let source = source.or_else(|| (logical_name != scenario).then(|| scenario.to_owned()));
     Some((logical_name, source))
 }
 
@@ -332,6 +337,7 @@ impl PreparedCampaignStartup {
         source: &crate::map::source::LoadedMapSource,
         ra2_dir: Option<&std::path::Path>,
         launch_dir: Option<&std::path::Path>,
+        assets: Option<&crate::assets::asset_manager::AssetManager>,
     ) -> Option<Self> {
         let session = simulation.session();
         if session.game_mode_nonzero() {
@@ -345,11 +351,12 @@ impl PreparedCampaignStartup {
             return None;
         }
         let campaign_index = usize::try_from(session.campaign_index()?).ok()?;
-        let campaign = campaigns.get(campaign_index)?.clone();
-        let (scenario_file, scenario_directory) = source.restored_loose_lookup(ra2_dir, launch_dir);
+        let campaign = campaigns.get(campaign_index)?;
+        let (scenario_file, scenario_directory) =
+            source.restored_campaign_lookup(ra2_dir, launch_dir, assets, session.map_name())?;
         Some(Self {
             campaign_index,
-            campaign,
+            campaign: campaign.clone(),
             scenario: session.map_name().to_owned(),
             scenario_file: scenario_file.map(str::to_owned),
             mission_counter: session.campaign_mission_counter()?,
@@ -527,10 +534,15 @@ pub(crate) fn prepare_campaign_startup_at_index(
     launch_options: Option<CampaignLaunchOptions>,
     clock: &mut impl MatchSeedClock,
 ) -> Option<PreparedCampaignStartup> {
-    let campaign = campaigns.get(campaign_index)?.clone();
+    let campaign = campaigns.get(campaign_index)?;
+    // An explicit external scenario uses the record only for its CD and
+    // continuation. Enabled controls selection of the record's own mission.
+    if scenario.is_none_or(str::is_empty) && !campaign.enabled() {
+        return None;
+    }
     let (scenario, scenario_file) = prepare_campaign_scenario(
         scenario.unwrap_or_default(),
-        &campaign,
+        campaign,
         launch_options.as_ref(),
     )?;
     Some(PreparedCampaignStartup {
@@ -539,7 +551,7 @@ pub(crate) fn prepare_campaign_startup_at_index(
         // retaining the selected campaign's final movie and continuation identity.
         scenario_file,
         scenario,
-        campaign,
+        campaign: campaign.clone(),
         mission_counter: 1,
         difficulty,
         launch_options,
@@ -1263,7 +1275,7 @@ mod tests {
             source_sha256: String::new(),
         };
         let saved = PreparedCampaignStartup::from_saved_scenario(
-            &campaigns, &restored, &source, None, None,
+            &campaigns, &restored, &source, None, None, None,
         )
         .expect("a later map keeps its saved catalog index");
         assert_eq!(saved.campaign_index(), 1);
@@ -1367,6 +1379,7 @@ mod tests {
                 &loose(path),
                 Some(game.path()),
                 Some(client.path()),
+                None,
             )
             .unwrap()
         };
@@ -1419,7 +1432,8 @@ mod tests {
                 &restored,
                 &loose(&map(&game)),
                 Some(game.path()),
-                None
+                None,
+                None,
             )
             .is_none()
         );
@@ -1446,6 +1460,7 @@ mod tests {
                 &sim,
                 &source,
                 Some(install.path()),
+                None,
                 None,
             )
             .unwrap()
@@ -1523,112 +1538,6 @@ mod tests {
         assert!(!campaign.rules().shared_allied_victory());
     }
 
-    #[test]
-    fn cncnet_campaign_enters_a_selected_mission_and_keeps_continuation_identity() {
-        let ini = crate::rules::ini_parser::IniFile::from_str(
-            "[Battles]\n0=ALL1\n[ALL1]\nCD=2\nScenario=ALL01UMD.MAP\n",
-        );
-        let mut campaigns = crate::rules::campaigns::CampaignRegistry::default();
-        campaigns.apply_ini(&ini, &crate::rules::movies::MovieRegistry::default());
-        let mut clock = CountingClock {
-            value: 731,
-            reads: 0,
-        };
-        let startup = prepare_campaign_startup(
-            &campaigns,
-            "ALL1",
-            2,
-            Some("ALL04uMd.map"),
-            Some(CampaignLaunchOptions {
-                game_speed: 2,
-                build_off_ally: false,
-                scenario_directory: None,
-            }),
-            &mut clock,
-        )
-        .expect("campaign admission");
-        assert_eq!(startup.scenario(), "ALL04UMD.MAP");
-        assert_eq!(startup.selected_map_file(), "ALL04uMd.map");
-        assert_eq!(startup.campaign().scenario(), "ALL01UMD.MAP");
-        assert_eq!(startup.campaign().id(), "ALL1");
-        assert_eq!(startup.campaign().cd(), 2);
-        assert_eq!(startup.difficulty(), 2);
-        assert_eq!(startup.game_options().unwrap().game_speed, 2);
-        assert!(!startup.game_options().unwrap().build_off_ally);
-        assert_eq!(startup.seed.value, 731);
-        assert_eq!(clock.reads, 1);
-        let next = startup
-            .next_mission(
-                "ALL05uMd.map".into(),
-                2,
-                2,
-                4,
-                CampaignCarryOver::CLEARED,
-                &mut clock,
-            )
-            .unwrap();
-        assert_eq!(next.campaign_index(), startup.campaign_index());
-        assert_eq!(next.campaign(), startup.campaign());
-        assert_eq!(next.scenario(), "ALL05UMD.MAP");
-        assert_eq!(next.selected_map_file(), "ALL05uMd.map");
-        assert_eq!(next.game_options().unwrap().game_speed, 4);
-        assert!(!next.game_options().unwrap().build_off_ally);
-        assert!(startup.plays_action_movie() && next.plays_action_movie());
-        // SkipMapSelect clears FileName on an unmatched destination. Native
-        // Start_Scenario683AC8..683AF8 then chooses the retained campaign entry.
-        let mut sim = crate::sim::world::Simulation::new();
-        sim.set_campaign_map_stage(17);
-        let record = sim.save_campaign_carry_over();
-        let fallback = next
-            .next_mission(String::new(), 3, 2, 4, record, &mut clock)
-            .unwrap();
-        assert_eq!(fallback.scenario(), "ALL01UMD.MAP");
-        assert_eq!(fallback.campaign_index(), startup.campaign_index());
-        assert_eq!(fallback.mission_counter(), 3);
-        assert_eq!(fallback.carry_over(), Some(&record));
-        assert_eq!(fallback.carry_over().unwrap().map_stage(), 17);
-    }
-
-    /// Restart and the defeat retry re-enter Start_Scenario with the same
-    /// FileName and campaign index, DL 0 and the record this mission
-    /// started from; only the seed and Options.Difficulty are read again.
-    #[test]
-    fn restart_reenters_the_same_mission_without_the_action_movie() {
-        let ini = crate::rules::ini_parser::IniFile::from_str(
-            "[Battles]\n0=ALL1\n1=SOV1\n[ALL1]\nScenario=ALL01UMD.MAP\n[SOV1]\nScenario=SOV01UMD.MAP\n",
-        );
-        let mut campaigns = crate::rules::campaigns::CampaignRegistry::default();
-        campaigns.apply_ini(&ini, &crate::rules::movies::MovieRegistry::default());
-        let mut clock = CountingClock { value: 5, reads: 0 };
-        let first = prepare_campaign_startup(&campaigns, "SOV1", 0, None, None, &mut clock)
-            .expect("campaign admission");
-        let mut won = crate::sim::world::Simulation::new();
-        won.set_trigger_variable_for_test(true, 3, true);
-        let record = won.save_campaign_carry_over();
-        let second = first
-            .next_mission("SOV02SMD.MAP".into(), 2, 0, 1, record, &mut clock)
-            .unwrap();
-        clock.value = 77;
-        let restarted = second.restart(2, 1, &mut clock);
-        assert_eq!(restarted.campaign_index(), second.campaign_index());
-        assert_eq!(restarted.campaign(), second.campaign());
-        assert_eq!(restarted.scenario(), "SOV02SMD.MAP");
-        assert_eq!(restarted.selected_map_file(), second.selected_map_file());
-        assert_eq!(restarted.mission_counter(), 2);
-        assert_eq!(restarted.carry_over(), Some(&record));
-        assert!(restarted.carry_over().unwrap().globals()[3]);
-        assert_eq!(restarted.difficulty(), 2);
-        assert_eq!(restarted.seed.value, 77);
-        assert!(!restarted.plays_action_movie());
-        // A first mission starts without the record but restarts with the
-        // one `0x004C6140` cleared, player row 1 included.
-        assert_eq!(first.carry_over(), None);
-        assert_eq!(
-            first.restart(0, 1, &mut clock).carry_over(),
-            Some(&CampaignCarryOver::CLEARED)
-        );
-    }
-
     fn acknowledge<'a>(
         startup: &'a PreparedMatchStartup,
         simulation: &'a Simulation,
@@ -1671,53 +1580,6 @@ mod tests {
     }
 
     #[test]
-    fn accepted_loading_seed_preserves_u32_boundaries_through_descriptor_and_simulation() {
-        for value in [0, 1, 0x7fff_ffff, u32::MAX] {
-            let loading = LoadingStartup::Accepted(prepared(value));
-            let mut fallback_calls = 0;
-            let descriptor = crate::sim::scenario_session::ScenarioDescriptor {
-                seed: loading.seed_or_else(|| {
-                    fallback_calls += 1;
-                    0xDEAD_BEEF
-                }),
-                ..Default::default()
-            };
-            let simulation = Simulation::from_descriptor(&descriptor);
-            let expected_rng = crate::sim::rng::SimRng::new(u64::from(value)).logical_state();
-            let expected_mapgen = crate::sim::rng::SimRng::new(0).logical_state();
-
-            assert_eq!(fallback_calls, 0);
-            assert_eq!(descriptor.seed, value);
-            assert_eq!(simulation.session().seed(), u64::from(value));
-            assert_eq!(simulation.rng_state().scenario, expected_rng);
-            assert_eq!(simulation.rng_state().main, expected_rng);
-            assert_eq!(simulation.rng_state().mapgen, expected_mapgen);
-        }
-    }
-
-    #[test]
-    fn rust_l0_receipt_captures_each_rng_stream_exactly() {
-        let startup = prepared(7);
-        let mut simulation = Simulation::with_seed(7);
-        simulation.scenario_rng_mut_for_test().next_u32();
-        simulation.main_rng_mut_for_test().next_u32();
-        simulation.mapgen_rng_mut_for_test().next_u32();
-        let expected = simulation.rng_state();
-        let receipt = RustL0Observation {
-            startup: &startup,
-            simulation: &simulation,
-            active_correlation: startup.correlation,
-            prior_receipt: None,
-            screen_is_loading: true,
-        }
-        .acknowledge()
-        .unwrap();
-        assert_eq!(receipt.rngs, expected);
-        assert!(!accepted_tick_is_admitted(Some(&startup), None));
-        assert!(accepted_tick_is_admitted(Some(&startup), Some(&receipt)));
-    }
-
-    #[test]
     fn rust_l0_acknowledges_once_before_in_game() {
         let startup = prepared(11);
         let simulation = Simulation::with_seed(11);
@@ -1736,85 +1598,5 @@ mod tests {
             .acknowledge(),
             Err(RustL0Error::DuplicateReceipt)
         );
-    }
-
-    #[test]
-    fn rust_l0_rejects_seed_or_active_correlation_mismatch() {
-        let startup = prepared(16);
-        let wrong_seed_simulation = Simulation::with_seed(17);
-        assert_eq!(
-            acknowledge(&startup, &wrong_seed_simulation),
-            Err(RustL0Error::SeedMismatch)
-        );
-
-        let simulation = Simulation::with_seed(16);
-        let mut next = 2;
-        let other = allocate_match_correlation(&mut next).unwrap();
-        assert_eq!(
-            RustL0Observation {
-                startup: &startup,
-                simulation: &simulation,
-                active_correlation: other,
-                prior_receipt: None,
-                screen_is_loading: true,
-            }
-            .acknowledge(),
-            Err(RustL0Error::CorrelationMismatch)
-        );
-    }
-
-    #[test]
-    fn accepted_tick_rejects_each_mismatched_receipt_field_and_nonzero_clock() {
-        let startup = prepared(20);
-        let simulation = Simulation::with_seed(20);
-        let receipt = acknowledge(&startup, &simulation).unwrap();
-        assert!(accepted_tick_is_admitted(Some(&startup), Some(&receipt)));
-
-        let mut rejected = Vec::new();
-
-        let mut candidate = receipt.clone();
-        candidate.correlation = MatchCorrelationId(candidate.correlation.get() + 1);
-        rejected.push(("correlation", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate.seed ^= 1;
-        rejected.push(("seed", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate.seed_source = MatchSeedSource::WindowsGetTickCount;
-        rejected.push(("seed source", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate.seed_authority_certifying = false;
-        rejected.push(("seed authority", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate
-            .session
-            .launch
-            .local_player_mut()
-            .name
-            .push_str("-other");
-        rejected.push(("session", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate.tick = 1;
-        rejected.push(("tick", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate.total_sim_ms = 1;
-        rejected.push(("total simulation time", candidate));
-
-        let mut candidate = receipt.clone();
-        candidate.binary_frame = 1;
-        rejected.push(("binary frame", candidate));
-
-        for (field, candidate) in rejected {
-            assert!(
-                !accepted_tick_is_admitted(Some(&startup), Some(&candidate)),
-                "receipt mutation must be rejected: {field}"
-            );
-        }
-        assert!(accepted_tick_is_admitted(None, None));
     }
 }

@@ -4,7 +4,7 @@
 
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
 use crate::render::batch::{BatchTexture, SpriteInstance};
@@ -31,23 +31,16 @@ pub(crate) fn software_cursor<'a>(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &'a mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     depth: f32,
 ) -> Option<(&'a BatchTexture, SpriteInstance)> {
     use crate::app::input::precedence::{ModalPage, modal_page};
-    if modal_page(platform, renderer, frontend, match_state, persistence)
+    if modal_page(platform, renderer, frontend, match_state, settings)
         == Some(ModalPage::ShellMessageBox)
     {
         return None;
     }
-    top_software_cursor(
-        platform,
-        renderer,
-        frontend,
-        match_state,
-        persistence,
-        depth,
-    )
+    top_software_cursor(platform, renderer, frontend, match_state, settings, depth)
 }
 
 /// Default software cursor in screen space (camera at the origin): the raw
@@ -59,7 +52,7 @@ pub(crate) fn top_software_cursor<'a>(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &'a mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     depth: f32,
 ) -> Option<(&'a BatchTexture, SpriteInstance)> {
     // Outside the client area, or over an inactive window, the system arrow
@@ -92,7 +85,7 @@ pub(crate) fn top_software_cursor<'a>(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
     );
     Some((
         texture,
@@ -189,8 +182,8 @@ fn encode_composition(
     let batch = &renderer.batch_renderer;
     batch.update_camera(
         gpu,
-        gpu.config.width as f32,
-        gpu.config.height as f32,
+        gpu.config().width as f32,
+        gpu.config().height as f32,
         0.0,
         0.0,
         1.0,
@@ -220,7 +213,7 @@ fn encode_composition(
             },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &renderer.depth_view,
+            view: renderer.depth_target.view(),
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(1.0),
                 store: wgpu::StoreOp::Store,
@@ -236,25 +229,21 @@ fn encode_composition(
             batch.draw_chrome(&mut pass, draw.texture, buffer, *count, smooth_art);
         }
     }
-    for (draw, buffer) in text.iter().zip(&text_buffers) {
-        let Some((buffer, count)) = buffer.as_ref() else {
-            continue;
-        };
-        pass.set_scissor_rect(
-            draw.scissor.x,
-            draw.scissor.y,
-            draw.scissor.w,
-            draw.scissor.h,
-        );
-        batch.draw_with_buffer_passthrough(&mut pass, renderer.bit_font.atlas(), buffer, *count);
-    }
+    crate::render::shell_text::draw_clipped(
+        &mut pass,
+        batch,
+        renderer.bit_font.atlas(),
+        text,
+        &text_buffers,
+        (gpu.config().width, gpu.config().height),
+    );
     drop(pass);
     let presenter = &renderer.shell_surface_presenter;
     presenter.stage_cursor_free_composition(
         &renderer.retail_screenshot_frame_cache,
-        &gpu.device,
+        gpu.device(),
         encoder,
-        (gpu.config.width, gpu.config.height),
+        (gpu.config().width, gpu.config().height),
     );
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Shell cursor after retained composition"),
@@ -268,7 +257,7 @@ fn encode_composition(
             },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &renderer.depth_view,
+            view: renderer.depth_target.view(),
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Load,
                 store: wgpu::StoreOp::Store,
@@ -285,7 +274,7 @@ fn encode_composition(
     drop(pass);
     match effects {
         Some(effects) => {
-            presenter.encode_present_with_effects(&gpu.queue, encoder, destination, effects)
+            presenter.encode_present_with_effects(gpu.queue(), encoder, destination, effects)
         }
         None => presenter.encode_present(encoder, destination),
     }
@@ -303,7 +292,7 @@ pub(crate) fn encode_sprite_pass(
     label: &str,
     draws: &[TexturedDraw<'_>],
 ) {
-    let (width, height) = (gpu.config.width as f32, gpu.config.height as f32);
+    let (width, height) = (gpu.config().width as f32, gpu.config().height as f32);
     let flat = crate::render::batch::DepthAxis::NONE;
     batch.update_camera(gpu, width, height, 0.0, 0.0, 1.0, flat);
     let buffers: Vec<_> = draws

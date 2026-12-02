@@ -45,7 +45,7 @@ pub(super) fn request_service(
                 Some(http::Credential::GeneratedGuest)
             } else {
                 sign_in_credential(
-                    settings_dir(state.platform.game_config.as_ref()),
+                    settings_dir(state.platform.game_config()),
                     service,
                     &nickname,
                     password,
@@ -80,7 +80,7 @@ pub(super) fn request_service(
                 .send(http::Request::Account { attempt, request });
         }
         WolServiceRequest::ForgetSignIn => {
-            forget_sign_in(settings_dir(state.platform.game_config.as_ref()), service)
+            forget_sign_in(settings_dir(state.platform.game_config()), service)
         }
         WolServiceRequest::ListChannels { kind, .. } => {
             let _ = service.requests.send(http::Request::Channels(kind));
@@ -414,6 +414,7 @@ pub(super) fn options(
     game_config: Option<&GameConfig>,
     match_state: &MatchState,
     process_assets: &ProcessAssets,
+    random: &crate::app::process_random::ProcessRandom,
 ) -> Result<wire::Options> {
     let session = &match_state.session;
     let mut launch = session
@@ -469,7 +470,7 @@ pub(super) fn options(
             })
             .flatten(),
         seed: Some(crate::app::shell_network_setup::resident_seed(
-            frontend.startup_rng_seed,
+            random.startup_seed(),
             &match_state.sim_runtime,
         )),
         // Only a host's VERA room has one; a guest publishes no options.
@@ -569,6 +570,7 @@ pub(super) fn restore_accepted_options(state: &mut AppState, service: &LiveServi
             &state.platform.window,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
             &state.renderer,
             &tr("VERA:HostSettingsUnavailable"),
         );
@@ -617,15 +619,16 @@ pub(super) fn poll_start_preparation(
     ensure!(
         canonical_options(&options(
             &state.frontend,
-            state.platform.game_config.as_ref(),
+            state.platform.game_config(),
             &state.match_state,
-            &state.process_assets
+            &state.process_assets,
+            &state.random,
         )?)? == start.options,
         "prepared options changed"
     );
     let mut payload = local_agreement(
         &state.frontend,
-        state.platform.game_config.as_ref(),
+        state.platform.game_config(),
         &state.match_state.session,
         &mut state.process_assets,
         service.revision,
@@ -652,9 +655,10 @@ pub(super) fn request_setup(
         | NetworkSetupRequest::PublishCooperativeCampaign(_) => {
             service.publish_room_options(options(
                 &state.frontend,
-                state.platform.game_config.as_ref(),
+                state.platform.game_config(),
                 &state.match_state,
                 &state.process_assets,
+                &state.random,
             )?);
         }
         NetworkSetupRequest::PlayerChoices {
@@ -738,7 +742,7 @@ pub(super) fn request_setup(
             }
             let mut payload = local_agreement(
                 &state.frontend,
-                state.platform.game_config.as_ref(),
+                state.platform.game_config(),
                 &state.match_state.session,
                 &mut state.process_assets,
                 service.revision,
@@ -750,7 +754,7 @@ pub(super) fn request_setup(
         NetworkSetupRequest::MapStatus(status) => {
             let mut payload = local_agreement(
                 &state.frontend,
-                state.platform.game_config.as_ref(),
+                state.platform.game_config(),
                 &state.match_state.session,
                 &mut state.process_assets,
                 service.revision,
@@ -769,9 +773,10 @@ pub(super) fn request_setup(
                 service.room.published_options = None;
                 let snapshot = canonical_options(&options(
                     &state.frontend,
-                    state.platform.game_config.as_ref(),
+                    state.platform.game_config(),
                     &state.match_state,
                     &state.process_assets,
+                    &state.random,
                 )?)?;
                 let revision = (service.room.accepted_options.as_ref() == Some(&snapshot))
                     .then_some(service.revision);
@@ -800,6 +805,7 @@ pub(super) fn request_setup(
                     &state.platform.window,
                     &state.match_state,
                     &state.process_assets,
+                    &state.strings,
                     &state.renderer,
                     &tr("VERA:ConfirmingFinalSettings"),
                 );
@@ -843,6 +849,7 @@ pub(super) fn request_setup(
             &state.platform.window,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
             &state.renderer,
             &tr("VERA:SetupOperationUnavailable"),
         ),

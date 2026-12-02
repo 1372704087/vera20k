@@ -1,7 +1,7 @@
 # Optional Phobos FlyNoWobbles
 
-Phobos is in every build; turn it on from a game's data to decide whether technos on `Locomotor=Fly`
-wobble, independently of `IsDropship`.
+This Phobos feature is not ported yet, so no build has it. Once ported, it will
+decide whether technos on `Locomotor=Fly` wobble, independently of `IsDropship`.
 
 ```ini
 [AudioVisual]

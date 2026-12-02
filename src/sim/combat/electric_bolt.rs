@@ -7,7 +7,25 @@
 //! tactical pass (`EBoltMgr::UpdateAndDrawAll @ 0x004C2830`) moves the bolt's
 //! source to the owner's current FLH ([`owner_source`]).
 
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
+use crate::map::resolved_terrain::SharedCellDummy;
+use crate::sim::anim_class::EffectAnims;
+use crate::sim::entity_store::EntityStore;
+use crate::sim::house_diplomacy::HouseAlliances;
+use crate::sim::intern::StringInterner;
+use crate::sim::native_identity::NativeUniqueIdCursor;
+use crate::sim::overlay_grid::OverlayGrid;
+use crate::sim::particles::spawn::spawn_effect_particle_system;
 use crate::sim::projectile::ProjectileCoord;
+use crate::sim::projectile::ProjectileStore;
+use crate::sim::rng::SimRng;
+use crate::sim::smudge_grid::SmudgeGrid;
+use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::wave::WaveStore;
+use crate::sim::world::AlphaShapes;
+use crate::sim::world::FrameChannel;
+use crate::sim::world::ObjectSubstrate;
+use crate::sim::world::gated::LifecycleTestEvents;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ElectricBoltBirth {
@@ -51,14 +69,22 @@ pub struct ElectricBoltOwner {
 /// (vt+0xB0) with no base coordinate, as SpawnElectricBoltEffect asks it
 /// (`0x006FD5A3`) and the tactical pass re-asks it for an owned bolt.
 fn bolt_source(
-    world: &crate::sim::world::Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    binary_frame: u32,
     rules: &crate::rules::ruleset::RuleSet,
     source: &crate::sim::game_entity::GameEntity,
     object: &crate::rules::object_type::ObjectType,
     index: i32,
 ) -> ProjectileCoord {
     super::fire_coord::fire_coordinate(
-        world,
+        entities,
+        interner,
+        terrain_objects,
+        terrain,
+        binary_frame,
         rules,
         &super::fire_coord::FireSource::of_entity(source),
         object,
@@ -73,14 +99,22 @@ fn bolt_source(
 /// current FLH for the bolt's weapon. `None` once the Unit is gone, which
 /// the Unit destructor's ClearOwner (`0x00735789`) answers by detaching.
 pub fn owner_source(
-    world: &crate::sim::world::Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    binary_frame: u32,
     rules: &crate::rules::ruleset::RuleSet,
     owner: ElectricBoltOwner,
 ) -> Option<ProjectileCoord> {
-    let source = world.substrate.entities.get(owner.unit)?;
-    let object = world.interner.object_type(source.type_ref(), rules)?;
+    let source = entities.get(owner.unit)?;
+    let object = interner.object_type(source.type_ref(), rules)?;
     Some(bolt_source(
-        world,
+        entities,
+        interner,
+        terrain_objects,
+        terrain,
+        binary_frame,
         rules,
         source,
         object,
@@ -92,7 +126,23 @@ pub fn owner_source(
 /// asks SelectWeapon and GetWeapon again after occupant/burst advancement;
 /// that weapon supplies alternate color and the index passed to GetFLH.
 pub(crate) fn fired(
-    world: &mut crate::sim::world::Simulation,
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    main_rng: &mut SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    alliances: &HouseAlliances,
+    lifecycle_outputs: &mut FrameChannel<crate::sim::world::lifecycle::LifecycleOutput>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    effect_anims: &EffectAnims,
+    terrain: Option<&ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    overlays: Option<&OverlayGrid>,
+    smudge_grid: Option<&SmudgeGrid>,
+    alpha_shapes: &mut AlphaShapes,
+    binary_frame: u32,
     rules: &crate::rules::ruleset::RuleSet,
     source_id: u64,
     target: super::TargetKind,
@@ -103,10 +153,10 @@ pub(crate) fn fired(
     {
         return;
     }
-    let Some(source) = world.substrate.entities.get(source_id) else {
+    let Some(source) = substrate.entities.get(source_id) else {
         return;
     };
-    let Some(object) = world.interner.object_type(source.type_ref(), rules) else {
+    let Some(object) = interner.object_type(source.type_ref(), rules) else {
         return;
     };
     let Some((index, Some(selected))) = super::combat_weapon::select_weapon_against(
@@ -115,35 +165,61 @@ pub(crate) fn fired(
         object,
         &super::combat_weapon::attacker_facts(source, object),
         Some(&target),
-        world,
-        &world.interner,
-        world.resolved_terrain.as_ref(),
-        Some(&world.house_alliances),
+        &substrate.entities,
+        &*terrain_objects,
+        overlays,
+        binary_frame,
+        interner,
+        terrain,
+        Some(alliances),
     ) else {
         return;
     };
-    let from = bolt_source(world, rules, source, object, index);
-    // Phobos `EBoltExt::_SetOwner` (`Ext/EBolt/Hooks.cpp:104-121`): the
-    // weapon's `Bolt.FollowFLH` overrides the stock Unit-only link, and the
-    // hook bypasses the native SetOwner checks at `0x4C2BF2` (InLimbo) and
-    // the Unit `+0x6DC` slot test at `0x006FD5F2`..`0x006FD600`, so every
-    // linked bolt follows and a Limbo Unit links as well.
-    let follow = selected
-        .weapon
-        .phobos_bolt_follow_flh
-        .unwrap_or(source.category() == crate::map::entities::EntityCategory::Unit);
-    let link = follow && source.is_object_alive();
-    let owner = link.then_some(ElectricBoltOwner {
+    let from = bolt_source(
+        &substrate.entities,
+        interner,
+        &*terrain_objects,
+        terrain,
+        binary_frame,
+        rules,
+        source,
+        object,
+        index,
+    );
+    // `0x006FD5E2..0x006FD5FA` admits a live Unit (its `+0x6DC` slot is the
+    // app registry's); SetOwner (`0x004C2BF2`) then refuses one in Limbo.
+    // RESIDUAL: native has already stored the bolt in `+0x6DC` by then
+    // (`0x006FD600`), so a Limbo Unit's slot stays taken by an unowned bolt
+    // and its later bolts never follow; here the slot stays free. Trigger: a
+    // Limbo Unit firing an IsElectricBolt weapon; no retail case is known.
+    let owner = (source.category() == crate::map::entities::EntityCategory::Unit
+        && source.is_object_alive()
+        && !source.in_limbo())
+    .then_some(ElectricBoltOwner {
         unit: source_id,
         weapon_index: index,
         unit_slot: source.category() == crate::map::entities::EntityCategory::Unit,
     });
     let visual_scatter = selected.weapon.phobos_visual_scatter();
     create(
-        world,
+        substrate,
+        interner,
+        terrain_objects,
+        main_rng,
+        native_unique_ids_slot,
+        lifecycle_outputs,
+        lifecycle_test_events,
+        projectiles,
+        waves,
+        effect_anims,
+        terrain,
+        shared_cell_dummy,
+        smudge_grid,
+        alpha_shapes,
+        binary_frame,
         rules,
         source_id,
-        target.projectile_target(world),
+        target.projectile_target(&*terrain_objects, terrain),
         selected.weapon,
         from,
         owner,
@@ -158,7 +234,21 @@ pub(crate) fn fired(
 /// CreateEBolt call sets it, because the hook is gated on
 /// `FireAtTemp::FireBullet`, which a shrapnel or split-child draw lacks.
 pub(crate) fn create(
-    world: &mut crate::sim::world::Simulation,
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    main_rng: &mut SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_outputs: &mut FrameChannel<crate::sim::world::lifecycle::LifecycleOutput>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    effect_anims: &EffectAnims,
+    terrain: Option<&ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    smudge_grid: Option<&SmudgeGrid>,
+    alpha_shapes: &mut AlphaShapes,
+    binary_frame: u32,
     rules: &crate::rules::ruleset::RuleSet,
     source_id: u64,
     target: crate::sim::projectile::ProjectileTarget,
@@ -167,7 +257,7 @@ pub(crate) fn create(
     owner: Option<ElectricBoltOwner>,
     visual_scatter: bool,
 ) {
-    let Some(source) = world.substrate.entities.get(source_id) else {
+    let Some(source) = substrate.entities.get(source_id) else {
         return;
     };
     let clamp_positive = crate::rules::phobos_beam_z_adjust::resolved_clamp(
@@ -177,13 +267,21 @@ pub(crate) fn create(
             .ebolt_clamp_initial_depth_for_building,
     );
     let z_adjust = super::fire_coord::effect_z_adjust(
-        world,
+        terrain,
         source,
         from,
         super::fire_coord::EffectDepthProjection::ClampedBuilding,
         clamp_positive,
     );
-    let Some(mut to) = super::fire_coord::effect_target_coordinate(world, rules, target) else {
+    let Some(to) = super::fire_coord::effect_target_coordinate(
+        &substrate.entities,
+        interner,
+        &*terrain_objects,
+        terrain,
+        shared_cell_dummy,
+        rules,
+        target,
+    ) else {
         return;
     };
     // Phobos `TechnoClass_DrawSth_DrawToInvisoFlakScatterLocation`
@@ -199,7 +297,21 @@ pub(crate) fn create(
     // this body's bolt through CreateBolt, which registers the weapon's
     // WeaponTypeExt for the bolt hooks.
     emit(
-        world,
+        substrate,
+        interner,
+        terrain_objects,
+        main_rng,
+        native_unique_ids_slot,
+        lifecycle_outputs,
+        lifecycle_test_events,
+        projectiles,
+        waves,
+        effect_anims,
+        terrain,
+        shared_cell_dummy,
+        smudge_grid,
+        alpha_shapes,
+        binary_frame,
         rules,
         from,
         to,
@@ -214,22 +326,70 @@ pub(crate) fn create(
 /// live source Techno, so an airburst/split child still draws after its firer
 /// expired.
 pub(crate) fn create_effect(
-    world: &mut crate::sim::world::Simulation,
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    main_rng: &mut SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_outputs: &mut FrameChannel<crate::sim::world::lifecycle::LifecycleOutput>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    effect_anims: &EffectAnims,
+    terrain: Option<&ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    smudge_grid: Option<&SmudgeGrid>,
+    alpha_shapes: &mut AlphaShapes,
+    binary_frame: u32,
     rules: &crate::rules::ruleset::RuleSet,
     from: ProjectileCoord,
     to: ProjectileCoord,
     weapon: &crate::rules::weapon_type::WeaponType,
     owner: Option<ElectricBoltOwner>,
 ) {
-    // The birth (`emit`) adds `EBoltZAdjust` once; a simulated bolt starts
-    // from zero depth (`Ext/Bullet/Body.cpp:268-280`).
-    let z_adjust = 0;
-    emit(world, rules, from, to, z_adjust, weapon, owner, false);
+    emit(
+        substrate,
+        interner,
+        terrain_objects,
+        main_rng,
+        native_unique_ids_slot,
+        lifecycle_outputs,
+        lifecycle_test_events,
+        projectiles,
+        waves,
+        effect_anims,
+        terrain,
+        shared_cell_dummy,
+        smudge_grid,
+        alpha_shapes,
+        binary_frame,
+        rules,
+        from,
+        to,
+        0,
+        weapon,
+        owner,
+        false,
+    );
 }
 
 /// `ares_ext` is whether the bolt carries the weapon's Ares WeaponTypeExt.
 fn emit(
-    world: &mut crate::sim::world::Simulation,
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    main_rng: &mut SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_outputs: &mut FrameChannel<crate::sim::world::lifecycle::LifecycleOutput>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    effect_anims: &EffectAnims,
+    terrain: Option<&ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    smudge_grid: Option<&SmudgeGrid>,
+    alpha_shapes: &mut AlphaShapes,
+    binary_frame: u32,
     rules: &crate::rules::ruleset::RuleSet,
     from: ProjectileCoord,
     to: ProjectileCoord,
@@ -250,29 +410,19 @@ fn emit(
     let colors = visuals.map_or([None; 3], |visuals| visuals.bolt_colors);
     // Init4C2AA3 draws from process Main, before constructing SparkSys. The
     // shared RNG owns every rejection retry. EBolt itself allocates no ID.
-    let phase = world.main_rng.next_range_i32_inclusive(0, 256);
-    // `EBoltExt::CreateEBolt` (`Ext/EBolt/Body.cpp:30`): the constructor's
-    // Lifetime is the weapon's `Bolt.Duration` exponent, default 17.
-    let decay = 1_i32 << (weapon.phobos_bolt_duration.clamp(1, 31) - 1);
-    // `EBoltExt::CreateEBolt` copies the weapon's `Bolt.Arcs`
-    // (`Ext/EBolt/Body.cpp:29`); the constructor's 8 is the default.
-    let arcs = weapon.phobos_bolt_arcs;
-    world
-        .lifecycle_outputs
-        .emit(crate::sim::world::LifecycleOutput::ElectricBoltCreated(
-            ElectricBoltBirth {
-                frame: world.session.binary_frame() as i32,
-                from,
-                to,
-                z_adjust,
-                phase,
-                alternate_color,
-                colors,
-                arcs,
-                owner,
-                decay,
-            },
-        ));
+    let phase = main_rng.next_range_i32_inclusive(0, 256);
+    lifecycle_outputs.emit(crate::sim::world::LifecycleOutput::ElectricBoltCreated(
+        ElectricBoltBirth {
+            frame: binary_frame as i32,
+            from,
+            to,
+            z_adjust,
+            phase,
+            alternate_color,
+            colors,
+            owner,
+        },
+    ));
     // Init4C2B30 supplies the copied TARGET, no owner/attachment and static
     // zero aim8A0E50; SetOwner follows only for FireAt's Unit bolt. The
     // constructor alone owns ID allocation and live Logic tail
@@ -291,7 +441,19 @@ fn emit(
         None => default_system(),
     };
     if let Some(system_type) = system.and_then(|name| rules.ps_type_id_by_name(name)) {
-        world.spawn_effect_particle_system(
+        spawn_effect_particle_system(
+            substrate,
+            interner,
+            terrain_objects,
+            native_unique_ids_slot,
+            lifecycle_test_events,
+            projectiles,
+            waves,
+            effect_anims,
+            terrain,
+            shared_cell_dummy,
+            smudge_grid,
+            alpha_shapes,
             system_type,
             glam::IVec3::new(to.x, to.y, to.z),
             None,

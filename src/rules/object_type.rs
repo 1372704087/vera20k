@@ -31,8 +31,6 @@ use crate::rules::ini_parser::IniSection;
 pub use crate::rules::ini_parser::ini_value::TechnoTypeCategory;
 use crate::rules::jumpjet_params::JumpjetParams;
 use crate::rules::locomotor_type::{LocomotorKind, MovementZone, SpeedType};
-#[cfg(test)]
-use crate::rules::sound_ini::SoundRegistry;
 use crate::rules::terrain_rules::LandType;
 use crate::util::fixed_math::SimFixed;
 use crate::util::native_x87::NativeF64Bits;
@@ -211,9 +209,9 @@ impl Default for InfantryPips {
 }
 
 impl InfantryPips {
-    pub(crate) fn apply_pass(&mut self, section: &IniSection) {
-        self.pip = section.read_pip("Pip", self.pip);
-        self.occupy_pip = section.read_pip("OccupyPip", self.occupy_pip);
+    pub(crate) fn apply_pass(&mut self, section: &IniSection, npatch_fixes: bool) {
+        self.pip = section.read_pip_with("Pip", self.pip, npatch_fixes);
+        self.occupy_pip = section.read_pip_with("OccupyPip", self.occupy_pip, npatch_fixes);
     }
 }
 

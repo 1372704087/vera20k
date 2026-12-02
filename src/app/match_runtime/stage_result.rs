@@ -18,12 +18,8 @@ pub(crate) fn open(state: &mut AppState, outcome: HouseOutcomeKind) {
         App::return_to_main_menu(state);
         return;
     }
-    let captured = capture(
-        state.platform.game_config.as_ref(),
-        &state.match_state,
-        outcome,
-    )
-    .and_then(|result| state.match_state.session.open_campaign_result(result));
+    let captured = capture(state.platform.game_config(), &state.match_state, outcome)
+        .and_then(|result| state.match_state.session.open_campaign_result(result));
     if let Err(error) = captured {
         log::warn!("Cannot open campaign stage result: {error:#}");
         abort(state, Some("VERA:CampaignStageUnavailable"));
@@ -47,7 +43,7 @@ pub(crate) fn open(state: &mut AppState, outcome: HouseOutcomeKind) {
         &mut state.frontend,
         &state.match_state.session,
         &state.process_assets,
-        &state.persistence.options_profile,
+        &state.settings,
         initial,
     );
 }
@@ -79,7 +75,7 @@ fn capture(
 }
 
 fn present(
-    window: &winit::window::Window,
+    window: &crate::app::state::PlatformWindow,
     renderer: &crate::app::renderer_state::RendererState,
     frontend: &mut crate::app::frontend::state::FrontendState,
     session: &super::session::MatchSession,
@@ -134,7 +130,7 @@ pub(crate) fn answer(state: &mut AppState, index: Option<usize>, response: usize
                 &mut state.frontend,
                 &state.match_state.session,
                 &state.process_assets,
-                &state.persistence.options_profile,
+                &state.settings,
                 (index + 1) % result.plans().len(),
             );
         }
@@ -157,7 +153,7 @@ pub(crate) fn answer(state: &mut AppState, index: Option<usize>, response: usize
                 &state.renderer,
                 &mut state.frontend,
                 &state.process_assets,
-                &state.persistence.options_profile,
+                &state.settings,
                 shell_box,
                 ShellMessageBoxPurpose::AuthoredCampaignResult(None),
             );
@@ -229,7 +225,7 @@ pub(crate) fn poll(state: &mut AppState, now_ms: u64) {
     }
     if let Some(plan) = result.plan_to_prepare().cloned() {
         let result = campaign_room::prepare_stage(
-            state.platform.game_config.as_ref(),
+            state.platform.game_config(),
             &state.match_state.session,
             &state.process_assets,
             &plan.stage,
@@ -237,7 +233,7 @@ pub(crate) fn poll(state: &mut AppState, now_ms: u64) {
         )
         .and_then(|room| {
             let start = campaign_room::prepare_current(
-                state.platform.game_config.as_ref(),
+                state.platform.game_config(),
                 &state.match_state.session,
                 &state.process_assets,
                 &room,
@@ -313,7 +309,8 @@ fn abort(state: &mut AppState, notice: Option<&str>) {
             &state.renderer,
             &mut state.frontend,
             &state.process_assets,
-            &state.persistence.options_profile,
+            &state.strings,
+            &state.settings,
             crate::i18n::tr(notice),
         );
     }

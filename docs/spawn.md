@@ -43,7 +43,8 @@ It reports the multiplayer `version` (`[Settings] ExpectedVersion`) and its part
 (`build_identity`, as [Version](#version) prints it), the default mode's `rules_digest` (`ExpectedRulesDigest`) and every loaded
 mode's digest in `game_modes`, the `map` given (`file`, `byte_length`, `source_sha256` for
 `ExpectedMapDigest`, `effective_digest`) and its `max_start_waypoints`, the `Side=` values
-(`countries`), the `Color=` values (`colors`), the `campaigns` a single-player launch may start,
+(`countries`), the `Color=` values (`colors`), the `campaigns` a single-player launch may start
+(each mission's `scenario`, `name` and the `briefing` text the game shows, empty when it has none),
 and `"generate_map": true` when the build has the random-map command below. A build without it
 lacks the field and would start the game for `--generate-map`, so check it first.
 `max_offline_houses` is the most houses a launch with one human and no `[Relay]` section seats,
@@ -63,6 +64,12 @@ probe's default is loaded mode 1 when its class supports Skirmish, otherwise the
 Skirmish mode. For a launch selecting another `GameMode`, use that row's digest from
 `game_modes`. Custom ids are reported too; if the catalog has no mode 1, the launcher must name
 its chosen id explicitly in `spawn.ini`.
+
+For a client folder with no usable Skirmish mode, `game_modes` is empty.
+The top-level digest then covers the selected base rules with no mode
+override. A launcher can still offer the enabled missions in `campaigns`.
+For imported campaign lists, each entry is one authored mission, in selector
+order, with the author's display text and scenario filename.
 
 ### Rules parts
 
@@ -94,9 +101,16 @@ agree.
   its folder's terrain files to each match ([Networking](Networking.md)), so they are in no part. `name` is the file name, never a path; `digest` the first 16
   hex digits of the part's digest, or `absent`; `source` `retail` (the original archives), `loose`
   (a file in the game folder), `mix:<archive>` (another archive by its lowercased name, such as `expandmd99.mix`), `mod`
-  or `unknown`; `changed` whether it differs from the retail copy. A changed INI names in
+  or `unknown`; `changed` whether it differs from the retail copy in what the part's digest
+  reads. The art and theater parts leave out VERA's drawing keys (`Picture=`, `PictureSize=`,
+  `CameoPicture=`, `AltCameoPicture=`, `Model=`, `ModelSize=`, `ModelVoxels=` in the Art INI,
+  `PictureFileName=` in a theater INI; [picture and model art](picture-model-art.md)) and a
+  section they leave empty, as their digests do: an art pack's INI that only adds them is
+  `changed: false` and its digest is the retail one's. A changed INI names in
   `sections` the sections that differ from the retail copy (added, removed or changed), sorted, at
-  most 20, and counts the rest in `sections_more`.
+  most 20, and counts the rest in `sections_more`, those keys left out alike. A launcher's
+  `src/lib/rulesDiff.ts` needs no change: it compares `digest`, `changed` and `sections` as
+  before, and a build without this reads such an INI as changed (its digest differs too).
   The `ai` part and `rules_digest` name the game folder's AI INI. A network match that seats no
   computer reads the retail copy instead ([Networking](Networking.md)), so two games that differ
   only in `ai` would play such a match together, though their digests differ: a launcher that
@@ -115,6 +129,8 @@ agree.
   map prefixes, multiplayer and theme archives, movie prefix); otherwise it is left out. The
   sound, EVA, theme, campaign, mission and map-selection roots are in no part: the digest does
   not compare their names.
+  A filename read from a mod’s static patch table contributes the same resource
+  name and digest input as the equivalent declaration in `mod.ini`.
   When the host enables automation, the rules parts include
   `settings.automation_allowed: true`. The player-facing label is “Allow automation”.
   While the switch is off, the field is omitted.
@@ -205,10 +221,10 @@ version may make another map from the same code, which the digest check then rep
 
 In the browser, `generate_map(input)` takes the code or the `.SED` text and returns a promise of
 `{ report, bytes }`: `report` is the JSON line above and `bytes` the file. It reads the retail files
-imported with `import_file`, never a mod, and rejects with an `Error` saying what is wrong. Call it
-before a launch or between launches, as `probe`. On the threaded package, once the host has awaited
-`initThreadPool`, it runs on a pool worker and the page's thread goes on; otherwise it runs on the
-page's thread, which it holds until the map is made.
+mounted with `mount_retail`, never a mod, and rejects with an `Error` saying what is wrong. Call it
+before a launch or between launches, as `probe`. It runs on the page's thread, which it holds until
+the map is made, on the threaded package too: only that thread reads the retail files
+([Game files](wasm.md#game-files)).
 
 ## Watching
 

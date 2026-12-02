@@ -6,10 +6,10 @@ use super::dialog_page::InGameDialog;
 use crate::app::PlatformState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::UiSounds;
 use crate::ui::shell::connection::{self, ConnectionButton, ConnectionLayout, connection_layout};
 use crate::ui::shell::page::PageEvent;
 use winit::event::MouseButton;
@@ -46,14 +46,14 @@ pub(crate) fn sync(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<ConnectionLayout> {
     let layout = super::dialog_page::layout(
         platform,
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         connection_layout,
     )?;
     if !open_controls(match_state) {
@@ -79,9 +79,9 @@ fn pointer(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     down: Option<bool>,
 ) {
     let Some(layout) = super::dialog_page::layout(
@@ -89,7 +89,7 @@ fn pointer(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         connection_layout,
     ) else {
         return;
@@ -99,7 +99,7 @@ fn pointer(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
         down,
     );
     if !open_controls(match_state) {
@@ -121,9 +121,7 @@ fn pointer(
     );
     // Owner-draw buttons play GUIMainButtonSound at button-down
     // (0x0061374B..0x00613771).
-    for event in
-        super::dialog_page::play_cues(frontend, match_state, process_assets, sfx_player, events)
-    {
+    for event in super::dialog_page::take_cues(sounds, events) {
         let PageEvent::Activated(id) = event else {
             continue;
         };
@@ -144,8 +142,8 @@ fn pointer(
                     renderer,
                     &frontend.screen,
                     match_state,
-                    persistence,
-                    process_assets,
+                    settings,
+                    strings,
                     row,
                 )
             }
@@ -167,18 +165,18 @@ pub(crate) fn cursor_moved(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) {
     pointer(
         platform,
         renderer,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         None,
     );
 }
@@ -188,9 +186,9 @@ pub(crate) fn mouse(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     button: MouseButton,
     pressed: bool,
 ) {
@@ -200,9 +198,9 @@ pub(crate) fn mouse(
             renderer,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             Some(pressed),
         );
     }

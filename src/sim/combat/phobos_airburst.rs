@@ -62,6 +62,39 @@ use crate::util::native_x87::{NativeF32Bits, NativeF64Bits, X87Chop53 as X};
 use crate::util::retail_trig::TrigTable;
 
 use super::{FiredBullet, admit_fired_bullet};
+use crate::map::resolved_terrain::SharedCellDummy;
+use crate::sim::anim_class::EffectAnims;
+use crate::sim::anim_class::spawn_anim_at_world;
+#[cfg(feature = "phobos")]
+use crate::sim::attach_effect::weapon_attach_effects_allow;
+use crate::sim::dirty_cells::DirtyCells;
+use crate::sim::entity_store::EntityStore;
+use crate::sim::house_diplomacy::HouseAlliances;
+use crate::sim::houses::Houses;
+use crate::sim::intern::StringInterner;
+use crate::sim::native_identity::NativeUniqueIdCursor;
+use crate::sim::native_identity::next_native_runtime_id;
+use crate::sim::occupancy::OccupancyGrid;
+use crate::sim::ore_growth::OreGrowthConfig;
+use crate::sim::ore_growth::OreGrowthState;
+use crate::sim::overlay_grid::OverlayGrid;
+use crate::sim::particles::spawn::spawn_particle_system;
+use crate::sim::projectile::ProjectileStore;
+use crate::sim::scenario_session::ScenarioSession;
+use crate::sim::smudge_grid::SmudgeGrid;
+use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::voxel_anim::VoxelAnimStore;
+use crate::sim::wave::WaveStore;
+use crate::sim::world::AlphaShapes;
+use crate::sim::world::FrameChannel;
+use crate::sim::world::ObjectSubstrate;
+use crate::sim::world::cell_grid;
+use crate::sim::world::cell_has_bridge_head;
+use crate::sim::world::effective_shared_cell_dummy;
+use crate::sim::world::gated::LifecycleTestEvents;
+use crate::sim::world::gated::ReceiverFixture;
+use crate::sim::world::lifecycle::LifecycleOutput;
+use crate::sim::world::native_cell_content;
 
 /// `[-2.44921270764e-16]` in Phobos' drop-down arm (`cos(1.5 * Pi * 1.00001)`).
 const DROP_FLAT_SPEED_FACTOR: f64 = -2.44921270764e-16;
@@ -126,7 +159,7 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
                 .get(house)
                 .is_some_and(|state| state.is_defeated())
         })
-        .or_else(|| world.neutral_house());
+        .or_else(|| neutral_house(&world.interner, &world.houses));
     let Some(owner_house) = owner_house else {
         return;
     };
@@ -135,7 +168,15 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
     // Bullet's own coordinate once the target is gone. `AroundTarget.Get(Splits)`
     // chooses between that and the detonation position.
     let coords_target = if ext.around_target() {
-        target_get_coords(world, current.target).unwrap_or(parent_position)
+        target_get_coords(
+            &world.substrate.entities,
+            &world.substrate.voxel_anims,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
+            &world.map.shared_cell_dummy,
+            current.target,
+        )
+        .unwrap_or(parent_position)
     } else {
         parent_position
     };
@@ -144,7 +185,7 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
         lepton_to_cell(coords_target.x) as i16,
         lepton_to_cell(coords_target.y) as i16,
     );
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = world.map.resolved_terrain.as_ref();
     let allow_repeat = ext.allow_repeat_targets(globals);
     let use_weapon_targeting = ext.use_weapon_targeting(globals);
     let mut cluster_count = parent_type.cluster;
@@ -167,7 +208,12 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
         let cell_spread =
             f64::from(ext.splits_targeting_distance) / f64::from(LEPTONS_PER_CELL_I32);
         let technos = cell_spread_technos(
-            world,
+            &world.substrate.occupancy,
+            &world.substrate.entities,
+            &world.interner,
+            &world.terrain_objects,
+            &world.session,
+            world.map.resolved_terrain.as_ref(),
             rules,
             coords_target,
             cell_spread,
@@ -192,14 +238,22 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
                 continue;
             }
             if splits_projectile_check(
-                world,
+                &world.substrate.entities,
+                &world.interner,
+                world.map.resolved_terrain.as_ref(),
                 rules,
                 parent_type.aa,
                 child_type,
                 techno_id,
                 use_weapon_targeting,
             ) && allowed_splits_target(
-                world,
+                &world.substrate.occupancy,
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                &world.house_alliances,
+                &world.houses,
+                world.map.resolved_terrain.as_ref(),
                 rules,
                 source_id,
                 owner_house,
@@ -223,7 +277,7 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
                 let rx = center.0.wrapping_add(dx as i16) as u16;
                 let ry = center.1.wrapping_add(dy as i16) as u16;
                 targets.push(ProjectileTarget::looked_up_cell(
-                    world.resolved_terrain.as_ref(),
+                    world.map.resolved_terrain.as_ref(),
                     rx,
                     ry,
                 ));
@@ -258,7 +312,11 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
         ext,
         globals,
     };
-    let target_dir = target_direction(world, parent_position, coords_target);
+    let target_dir = target_direction(
+        world.map.resolved_terrain.as_ref(),
+        parent_position,
+        coords_target,
+    );
 
     let mut cycled_target_index = 0usize;
     if allow_repeat {
@@ -358,7 +416,14 @@ fn spawn_child(
     target_dir: u16,
     radial_fire_counter: &mut i32,
 ) {
-    let Some(target_coords) = target_coord(world, target) else {
+    let Some(target_coords) = target_coord(
+        &world.substrate.entities,
+        &world.substrate.voxel_anims,
+        &world.terrain_objects,
+        world.map.resolved_terrain.as_ref(),
+        &world.map.shared_cell_dummy,
+        target,
+    ) else {
         return;
     };
     let mut origin = context.parent_position;
@@ -375,7 +440,11 @@ fn spawn_child(
             .scenario_rng
             .next_range_i32_inclusive(scatter_min, scatter_max);
         let (x, y) = random_direction_coord(
-            world.cell_grid(),
+            cell_grid(
+                world.playfield_bounds(),
+                world.playfield_size_height(),
+                world.map.resolved_terrain.as_ref(),
+            ),
             &mut world.scenario_rng,
             origin.x,
             origin.y,
@@ -387,7 +456,7 @@ fn spawn_child(
     }
 
     let mut velocity = simulated_velocity(
-        world,
+        &mut world.scenario_rng,
         rules,
         context.child_type,
         context.weapon,
@@ -401,7 +470,7 @@ fn spawn_child(
         *radial_fire_counter = (*radial_fire_counter + 1) % radial_segments;
     }
 
-    let native_unique_id = world.next_native_runtime_id();
+    let native_unique_id = next_native_runtime_id(&mut world.native_unique_ids);
     let bullet_id = world.substrate.allocate_stable_id();
     let payload = ProjectilePayload::new(
         context.damage,
@@ -415,7 +484,11 @@ fn spawn_child(
     // `0x00468670` (vtable `0x007E48D4`) that VERA ports as Fire: its
     // ROT renormalisation and Inviso placement apply as for any shot.
     let Some(bullet) = FiredBullet::launched(
-        world,
+        &world.substrate.entities,
+        &world.interner,
+        &world.terrain_objects,
+        world.map.resolved_terrain.as_ref(),
+        &world.map.shared_cell_dummy,
         rules,
         native_unique_id,
         context.source_id,
@@ -441,7 +514,29 @@ fn spawn_child(
             .set_firer_house(bullet_id, Some(context.owner_house));
     }
     admit_firing_effects(
-        world,
+        world.object_placement_scope_depth(),
+        &mut world.substrate,
+        &mut world.interner,
+        &mut world.terrain_objects,
+        &world.ore_growth_config,
+        &mut world.ore_growth_state,
+        &world.session,
+        &mut world.scenario_rng,
+        &mut world.main_rng,
+        &mut world.native_unique_ids,
+        &mut world.lifecycle_outputs,
+        &mut world.lifecycle_test_events,
+        &world.receiver_fixture,
+        &mut world.sound_events,
+        &mut world.projectiles,
+        &mut world.waves,
+        &world.effect_anims,
+        &mut world.map.resolved_terrain,
+        &world.map.shared_cell_dummy,
+        &mut world.map.overlay_grid,
+        &mut world.map.smudge_grid,
+        &mut world.dirty_cells,
+        &mut world.alpha_shapes,
         rules,
         context.weapon,
         context.child_type,
@@ -458,8 +553,8 @@ fn spawn_child(
 
 /// `BulletExt::SimulatedFiringUnlimbo`'s velocity: Phobos' Arcing solver, a
 /// direct head-to-target vector, or the drop-down arm.
-pub(super) fn simulated_velocity(
-    world: &mut Simulation,
+fn simulated_velocity(
+    rng: &mut crate::sim::rng::SimRng,
     rules: &RuleSet,
     child_type: &crate::rules::projectile_type::ProjectileType,
     weapon: &WeaponType,
@@ -519,7 +614,7 @@ pub(super) fn simulated_velocity(
     }
 
     // `dir.SetValue<5>(RandomRanged(0, 31))`, `GetRadian<32>()`.
-    let direction = world.scenario_rng.next_range_i32_inclusive(0, 31);
+    let direction = rng.next_range_i32_inclusive(0, 31);
     let angle = f64::from(direction - 8) * (-TAU / 32.0);
     let (sin, cos) = trig(angle);
     let flat_speed = DROP_FLAT_SPEED_FACTOR * speed;
@@ -563,6 +658,16 @@ fn trig(angle: f64) -> (f64, f64) {
     let sin = X::store_f64(table.sin_from_table(radians)).expect("finite table sine");
     let cos = X::store_f64(table.cos_from_table(radians)).expect("finite table cosine");
     (f64::from_bits(sin.bits()), f64::from_bits(cos.bits()))
+}
+
+/// YRpp `HouseClass::FindNeutral`: the first House whose type is the
+/// `Neutral` country (`FindByCountryName`); none without one.
+fn neutral_house(interner: &StringInterner, houses: &Houses) -> Option<InternedId> {
+    let neutral = interner.get("Neutral")?;
+    houses
+        .in_order()
+        .find(|house| house.house_type_id() == neutral)
+        .map(|house| house.name())
 }
 
 /// `CellRangeIterator<CellClass>`: a square of `floor(radius + 0.99) * 2 + 1`
@@ -677,11 +782,15 @@ fn select_even_clusters(cells: &[ProjectileTarget], cluster_count: i32) -> Vec<P
         .collect()
 }
 
-/// Phobos' shared `Helpers::Alex::getCellSpreadItemsExt(..., includeInAir =
-/// true, ...)`, returning Technos in native UniqueID order. Airburst's clusters
-/// and the warhead per-target pass both visit this collection.
-pub(crate) fn cell_spread_technos(
-    world: &Simulation,
+/// Phobos' copy of `Helpers::Alex::getCellSpreadItemsExt(..., includeInAir =
+/// true, ...)`, returning Technos in native UniqueID order.
+fn cell_spread_technos(
+    occupancy: &OccupancyGrid,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    resolved_terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
     rules: &RuleSet,
     coords: ProjectileCoord,
     spread_cells: f64,
@@ -712,7 +821,7 @@ pub(crate) fn cell_spread_technos_with_air(
         lepton_to_cell(coords.y) as i16,
     );
     let range = (spread_cells + 0.99).max(0.0) as usize;
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = resolved_terrain;
     let cells = terrain.map(NativeCellQuery::canonical);
 
     for (dx, dy) in crate::sim::cell_rect::cell_spread_offsets(range) {
@@ -730,19 +839,23 @@ pub(crate) fn cell_spread_technos_with_air(
         }
         let cell_center = crate::sim::projectile::cell_target_coord(terrain, rx as u16, ry as u16);
         let is_center = (rx, ry) == center_cell;
-        let members: Vec<u64> = world
-            .native_cell_content((rx as u16, ry as u16))
-            .filter_map(|member| match member {
-                crate::sim::occupancy::CellObjectMember::Entity(id) => Some(id),
-                crate::sim::occupancy::CellObjectMember::Terrain(_) => None,
-            })
-            .collect();
+        let members: Vec<u64> = native_cell_content(
+            occupancy,
+            terrain_objects,
+            resolved_terrain,
+            (rx as u16, ry as u16),
+        )
+        .filter_map(|member| match member {
+            crate::sim::occupancy::CellObjectMember::Entity(id) => Some(id),
+            crate::sim::occupancy::CellObjectMember::Terrain(_) => None,
+        })
+        .collect();
         for id in members {
-            let Some(entity) = world.substrate.entities.get(id) else {
+            let Some(entity) = entities.get(id) else {
                 continue;
             };
             if entity.category() == crate::map::entities::EntityCategory::Structure {
-                let Some(object) = world.interner.object_type(entity.type_ref(), rules) else {
+                let Some(object) = interner.object_type(entity.type_ref(), rules) else {
                     continue;
                 };
                 if object.invisible_in_game {
@@ -807,19 +920,17 @@ pub(crate) fn cell_spread_technos_with_air(
         )
     });
     let tracked: Vec<u64> = match center_cell_ref {
-        Some(cell_ref) if cell_ref.center_coordinate().is_some() => world
-            .substrate
-            .entities
+        Some(cell_ref) if cell_ref.center_coordinate().is_some() => entities
             .airborne_in_query_order(
                 &cell_ref,
                 spread_cells as i32,
-                (world.session.map_width(), world.session.map_height()),
+                (session.map_width(), session.map_height()),
             )
             .collect(),
         _ => Vec::new(),
     };
     for id in tracked {
-        let Some(entity) = world.substrate.entities.get(id) else {
+        let Some(entity) = entities.get(id) else {
             continue;
         };
         if !entity.lifecycle.object_alive()
@@ -850,25 +961,36 @@ pub(crate) fn cell_spread_technos_with_air(
 /// `Target->GetCoords()` for the target held by a Bullet: delegate the
 /// Entity/Terrain/Cell arms to the shared navcom owner; the shared Dummy and
 /// a null target are this caller's own cases.
-fn target_get_coords(world: &Simulation, target: ProjectileTarget) -> Option<ProjectileCoord> {
-    let terrain = world.resolved_terrain.as_ref();
+fn target_get_coords(
+    entities: &EntityStore,
+    voxel_anims: &VoxelAnimStore,
+    terrain_objects: &TerrainObjectStore,
+    resolved_terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    target: ProjectileTarget,
+) -> Option<ProjectileCoord> {
+    let terrain = resolved_terrain;
     let cells = terrain.map(NativeCellQuery::canonical);
     let coord = match target {
         ProjectileTarget::Entity(id) | ProjectileTarget::Terrain(id) => {
             crate::sim::movement::ground_pose::target_get_coords(
                 crate::sim::combat::TargetKind::Entity(id),
-                world,
+                entities,
+                voxel_anims,
+                terrain_objects,
                 cells.as_ref(),
             )?
         }
         ProjectileTarget::Cell { rx, ry } => crate::sim::movement::ground_pose::target_get_coords(
             crate::sim::combat::TargetKind::Cell(rx, ry),
-            world,
+            entities,
+            voxel_anims,
+            terrain_objects,
             cells.as_ref(),
         )?,
         ProjectileTarget::DummyCell => {
             return Some(crate::sim::projectile::dummy_cell_ground_coord(
-                &world.effective_shared_cell_dummy(),
+                &effective_shared_cell_dummy(resolved_terrain, shared_cell_dummy),
             ));
         }
         ProjectileTarget::None => return None,
@@ -878,29 +1000,37 @@ fn target_get_coords(world: &Simulation, target: ProjectileTarget) -> Option<Pro
 
 /// The current coordinate of a child target, delegating the Cell/Entity/
 /// Terrain arms to the shared +0x58 owner.
-pub(super) fn target_coord(
-    world: &Simulation,
+fn target_coord(
+    entities: &EntityStore,
+    voxel_anims: &VoxelAnimStore,
+    terrain_objects: &TerrainObjectStore,
+    resolved_terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
     target: ProjectileTarget,
 ) -> Option<ProjectileCoord> {
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = resolved_terrain;
     let coord = match target {
         ProjectileTarget::Entity(id) | ProjectileTarget::Terrain(id) => {
             crate::sim::movement::ground_pose::target_get_target_coords(
                 crate::sim::combat::TargetKind::Entity(id),
-                world,
+                entities,
+                voxel_anims,
+                terrain_objects,
                 terrain,
             )?
         }
         ProjectileTarget::Cell { rx, ry } => {
             crate::sim::movement::ground_pose::target_get_target_coords(
                 crate::sim::combat::TargetKind::Cell(rx, ry),
-                world,
+                entities,
+                voxel_anims,
+                terrain_objects,
                 terrain,
             )?
         }
         ProjectileTarget::DummyCell => {
             return Some(crate::sim::projectile::dummy_cell_target_coord(
-                &world.effective_shared_cell_dummy(),
+                &effective_shared_cell_dummy(resolved_terrain, shared_cell_dummy),
             ));
         }
         ProjectileTarget::None => return None,
@@ -910,8 +1040,12 @@ pub(super) fn target_coord(
 
 /// `AbstractClass::GetTargetDirection @ 0x005F3DB0` from the bullet to the
 /// cell holding `coords`, quantized to the retail facing word.
-fn target_direction(world: &Simulation, from: ProjectileCoord, coords: ProjectileCoord) -> u16 {
-    let center = match world.resolved_terrain.as_ref() {
+fn target_direction(
+    resolved_terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    from: ProjectileCoord,
+    coords: ProjectileCoord,
+) -> u16 {
+    let center = match resolved_terrain {
         Some(terrain) => {
             let rx = lepton_to_cell(coords.x) as i16;
             let ry = lepton_to_cell(coords.y) as i16;
@@ -933,19 +1067,17 @@ fn target_direction(world: &Simulation, from: ProjectileCoord, coords: Projectil
 /// `SplitsProjectileCheck`: the original projectile's AA outside weapon
 /// targeting, the split projectile's AA/AAOnly inside it.
 fn splits_projectile_check(
-    world: &Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
     rules: &RuleSet,
     parent_aa: bool,
     child_type: &crate::rules::projectile_type::ProjectileType,
     target: u64,
     use_weapon_targeting: bool,
 ) -> bool {
-    let in_air = world.substrate.entities.get(target).is_some_and(|entity| {
-        crate::sim::movement::air_movement::is_high_flying(
-            entity,
-            world.resolved_terrain.as_ref(),
-            Some((rules, &world.interner)),
-        )
+    let in_air = entities.get(target).is_some_and(|entity| {
+        crate::sim::movement::air_movement::is_high_flying(entity, terrain, Some((rules, interner)))
     });
     if !use_weapon_targeting {
         return parent_aa || !in_air;
@@ -963,7 +1095,13 @@ fn splits_projectile_check(
 /// applies its `Affects[Owner/Allies/Enemies]` gate; with it, the shared
 /// weapon-picking admission applies.
 fn allowed_splits_target(
-    world: &Simulation,
+    occupancy: &OccupancyGrid,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    alliances: &HouseAlliances,
+    houses: &Houses,
+    resolved_terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
     rules: &RuleSet,
     source_id: u64,
     owner_house: InternedId,
@@ -972,6 +1110,9 @@ fn allowed_splits_target(
     target: u64,
     use_weapon_targeting: bool,
 ) -> bool {
+    let Some(entity) = entities.get(target) else {
+        return false;
+    };
     if !use_weapon_targeting {
         let Some(entity) = world.substrate.entities.get(target) else {
             return false;
@@ -980,72 +1121,18 @@ fn allowed_splits_target(
             warhead,
             Some(owner_house),
             entity.owner(),
-            world,
+            interner,
+            alliances,
+            houses,
         );
     }
-    weapon_picking_allows(
-        world,
-        rules,
-        source_id,
-        owner_house,
-        weapon,
-        warhead,
-        target,
-    )
-}
-
-/// The `UseWeaponTargeting` arm shared with `Shrapnel.UseWeaponTargeting`
-/// (`Ext/Bullet/Hooks.cpp:309-345`): `LegalTarget`, the warhead's Verses
-/// against the target's (or shield's) armor, the weapon's `CanTargetHouses`,
-/// then the canonical `CanTarget` cell/techno bits, health range, veterancy
-/// and AttachEffect gates. The warhead Affects gate is skipped.
-pub(super) fn weapon_picking_allows(
-    world: &Simulation,
-    rules: &RuleSet,
-    source_id: u64,
-    owner_house: InternedId,
-    weapon: &WeaponType,
-    warhead: &crate::rules::warhead_type::WarheadType,
-    target: u64,
-) -> bool {
-    weapon_picking_allows_with(
-        world,
-        rules,
-        source_id,
-        owner_house,
-        weapon,
-        warhead,
-        target,
-        true,
-    )
-}
-
-/// [`weapon_picking_allows`] with the two gates a caller may not read:
-/// `include_stock_gates` covers `LegalTarget` (`Ext/Bullet/Hooks.cpp:314`) and
-/// `CanTargetVeterancy` (`:328`), which shrapnel's `IsAllowedSplitsTarget`
-/// reads but `MultiWeaponCanFire` (`Ext/Techno/WeaponHelpers.cpp:419-434`)
-/// does not.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn weapon_picking_allows_with(
-    world: &Simulation,
-    rules: &RuleSet,
-    source_id: u64,
-    owner_house: InternedId,
-    weapon: &WeaponType,
-    warhead: &crate::rules::warhead_type::WarheadType,
-    target: u64,
-    include_stock_gates: bool,
-) -> bool {
-    let Some(entity) = world.substrate.entities.get(target) else {
-        return false;
-    };
-    let Some(object) = world.interner.object_type(entity.type_ref(), rules) else {
+    let Some(object) = interner.object_type(entity.type_ref(), rules) else {
         return false;
     };
     if include_stock_gates && !object.legal_target {
         return false;
     }
-    let armor = crate::sim::shield::warhead_armor_for_target(world, rules, entity, warhead);
+    let armor = crate::sim::shield::warhead_armor_for_target(interner, rules, entity, warhead);
     if f64::from_bits(warhead.interaction(armor).multiplier().bits()) == 0.0 {
         return false;
     }
@@ -1053,16 +1140,16 @@ pub(super) fn weapon_picking_allows_with(
         weapon.can_target_houses(),
         owner_house,
         entity.owner(),
-        &world.houses,
-        world.house_alliances(),
-        &world.interner,
+        houses,
+        &*alliances,
+        interner,
     ) {
         return false;
     }
     // Phobos' remaining weapon-picking gates, in native order:
     // `CanTarget` cell/techno bits, then the health range, then veterancy.
     let targeting = weapon.weapon_targeting();
-    let land = world.resolved_terrain.as_ref().and_then(|terrain| {
+    let land = resolved_terrain.and_then(|terrain| {
         terrain
             .cell(entity.position.rx(), entity.position.ry())
             .and_then(|cell| crate::rules::terrain_rules::LandType::from_index(cell.land_type))
@@ -1071,32 +1158,32 @@ pub(super) fn weapon_picking_allows_with(
     // `considerBridgesLand` true.
     let cell = (entity.position.rx(), entity.position.ry());
     let techno_content = matches!(
-        world.native_cell_content(cell).next(),
+        native_cell_content(occupancy, terrain_objects, resolved_terrain, cell).next(),
         Some(crate::sim::occupancy::CellObjectMember::Entity(_))
     );
     if !super::crit::cell_eligible(
         land,
         targeting.can_target,
         Some(techno_content),
-        world.cell_has_bridge_head(cell),
-    ) || !super::crit::techno_eligible(
-        entity.category(),
-        targeting.can_target,
-        object.is_vehicle(),
-    ) || !super::health_in_threshold(
-        entity.health.current(),
-        object.strength,
-        targeting.min_health,
-        targeting.max_health,
-    ) || (include_stock_gates
-        && !veterancy_allowed(targeting.veterancy, entity.veterancy.rank_kind()))
+        cell_has_bridge_head(resolved_terrain, cell),
+    ) || !super::crit::techno_eligible(entity.category(), targeting.can_target)
+        || !super::health_in_threshold(
+            entity.health.current(),
+            object.strength,
+            targeting.min_health,
+            targeting.max_health,
+        )
+        || !veterancy_allowed(targeting.veterancy, entity.veterancy.rank_kind())
     {
         return false;
     }
-    world.weapon_attach_effects_allow(
+    weapon_attach_effects_allow(
+        interner,
+        alliances,
+        houses,
         weapon,
         Some(entity),
-        world.substrate.entities.get(source_id),
+        entities.get(source_id),
         rules,
     )
 }
@@ -1107,17 +1194,32 @@ fn veterancy_allowed(flags: AffectedVeterancy, rank: VeterancyRank) -> bool {
     super::affected_veterancy_allows(flags, rank)
 }
 
-/// `BulletExt::SimulatedFiringEffects` for one simulated child: the firing
-/// Anim/Report when `firing_effects` requests them, then the always-on
-/// laser, electric bolt, radiation beam and particle system.
-///
-/// `firing_effects` is Phobos' `firingEffect` argument (`SimulatedFiringAnim`
-/// + `SimulatedFiringReport`); `ignore_shooter` is `Splits`'s laser-RT
-/// `ignoreShooter`, which keeps a `Firer`/`All` mode laser from following the
-/// firer. `ReturnWeapon` (`Hooks.DetonateLogics.cpp:497`) passes
-/// `firingEffect=false, visualEffect=true`, i.e. the visual half only.
-pub(super) fn admit_firing_effects(
-    world: &mut Simulation,
+/// `SimulatedFiringEffects`: firing Anim/Report when requested, then the
+/// always-on laser, electric bolt, radiation beam and particle system.
+fn admit_firing_effects(
+    object_placement_scope_depth: u32,
+    substrate: &mut ObjectSubstrate,
+    interner: &mut StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    ore_growth_config: &OreGrowthConfig,
+    ore_growth_state: &mut OreGrowthState,
+    session: &ScenarioSession,
+    rng: &mut crate::sim::rng::SimRng,
+    main_rng: &mut crate::sim::rng::SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    receiver_fixture: &ReceiverFixture,
+    sounds: &mut FrameChannel<crate::sim::world::SimSoundEvent>,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    effect_anims: &EffectAnims,
+    resolved_terrain: &mut Option<crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    overlay_grid: &mut Option<OverlayGrid>,
+    smudge_grid_slot: &mut Option<SmudgeGrid>,
+    dirty_cells: &mut DirtyCells,
+    alpha_shapes: &mut AlphaShapes,
     rules: &RuleSet,
     weapon: &WeaponType,
     child_type: &crate::rules::projectile_type::ProjectileType,
@@ -1130,9 +1232,43 @@ pub(super) fn admit_firing_effects(
     firing_effects: bool,
     ignore_shooter: bool,
 ) {
-    if firing_effects {
-        firing_anim(world, rules, weapon, origin, velocity, owner_house);
-        firing_report(world, rules, weapon, source_id, origin);
+    if context.ext.use_firing_effects(context.globals) {
+        firing_anim(
+            object_placement_scope_depth,
+            &mut *substrate,
+            &mut *interner,
+            &mut *terrain_objects,
+            ore_growth_config,
+            &mut *ore_growth_state,
+            session,
+            &mut *rng,
+            &mut *native_unique_ids_slot,
+            &mut *lifecycle_test_events,
+            &mut *sounds,
+            &mut *projectiles,
+            &mut *waves,
+            &mut *resolved_terrain,
+            shared_cell_dummy,
+            &mut *overlay_grid,
+            &mut *smudge_grid_slot,
+            &mut *dirty_cells,
+            &mut *alpha_shapes,
+            rules,
+            context.weapon,
+            origin,
+            velocity,
+            context.owner_house,
+        );
+        firing_report(
+            &substrate.entities,
+            &mut *rng,
+            receiver_fixture,
+            &mut *sounds,
+            rules,
+            context.weapon,
+            context.source_id,
+            origin,
+        );
     }
     // `BulletExt::GetTargetCoordsForFiring`: an Inviso + FlakScatter child
     // reports its own (scattered) unlimbo location rather than the target's,
@@ -1142,35 +1278,39 @@ pub(super) fn admit_firing_effects(
     } else {
         target_coords
     };
-    if weapon.is_laser {
-        // BulletExt::SimulatedFiringLaser's LaserRT arm. `Splits` children pass
-        // `ignoreShooter`, so their `Firer`/`All` modes never follow the firer.
-        let track = {
-            let follow = weapon.laser_position_update;
-            if follow == crate::rules::phobos_laser_tracking::PositionFollow::None {
-                None
-            } else {
-                super::laser::build_track(
-                    world,
-                    rules,
-                    source_id,
-                    target,
-                    0,
-                    follow,
-                    weapon
-                        .laser_position_update_stop_on_firer_convert
-                        .unwrap_or(rules.phobos_laser_tracking.stop_on_firer_convert),
-                    origin,
-                    ignore_shooter,
-                )
-            }
-        };
-        let birth =
-            super::laser::create_effect(world, Some(owner_house), origin, effect_to, weapon);
-        birth.track = track;
+    if context.weapon.is_laser {
+        super::laser::create_effect(
+            session,
+            &mut *lifecycle_outputs,
+            Some(context.owner_house),
+            origin,
+            effect_to,
+            context.weapon,
+        );
     }
-    if weapon.is_electric_bolt {
-        super::electric_bolt::create_effect(world, rules, origin, effect_to, weapon, None);
+    if context.weapon.is_electric_bolt {
+        super::electric_bolt::create_effect(
+            substrate,
+            &*interner,
+            terrain_objects,
+            main_rng,
+            native_unique_ids_slot,
+            lifecycle_outputs,
+            lifecycle_test_events,
+            projectiles,
+            waves,
+            effect_anims,
+            resolved_terrain.as_ref(),
+            shared_cell_dummy,
+            smudge_grid_slot.as_ref(),
+            alpha_shapes,
+            session.binary_frame(),
+            rules,
+            origin,
+            effect_to,
+            context.weapon,
+            None,
+        );
     }
     if weapon.is_rad_beam {
         let mode = if rules
@@ -1181,8 +1321,20 @@ pub(super) fn admit_firing_effects(
         } else {
             super::radiation_beam::CopiedBeamMode::Radiation
         };
-        let house = weapon.phobos_beam_is_house_color.then_some(owner_house);
-        super::radiation_beam::create_endpoints(world, rules, origin, effect_to, 0, mode, house);
+        let house = context
+            .weapon
+            .phobos_beam_is_house_color
+            .then_some(context.owner_house);
+        super::radiation_beam::create_endpoints(
+            &mut *lifecycle_outputs,
+            session.binary_frame(),
+            rules,
+            origin,
+            effect_to,
+            0,
+            mode,
+            house,
+        );
     }
     if let Some(type_name) = weapon.attached_particle_system.as_deref()
         && let Some(type_id) = rules.ps_type_id_by_name(type_name)
@@ -1194,7 +1346,17 @@ pub(super) fn admit_firing_effects(
             ProjectileTarget::Cell { rx, ry } => Some(crate::sim::combat::TargetKind::Cell(rx, ry)),
             ProjectileTarget::DummyCell | ProjectileTarget::None => None,
         };
-        let _ = world.spawn_particle_system(
+        let _ = spawn_particle_system(
+            &mut *substrate,
+            &*interner,
+            &mut *terrain_objects,
+            &mut *native_unique_ids_slot,
+            &mut *lifecycle_test_events,
+            &mut *projectiles,
+            &mut *waves,
+            resolved_terrain.as_ref(),
+            smudge_grid_slot.as_ref(),
+            &mut *alpha_shapes,
             type_id,
             glam::IVec3::new(origin.x, origin.y, origin.z),
             target_kind,
@@ -1209,7 +1371,25 @@ pub(super) fn admit_firing_effects(
 /// `BulletExt::SimulatedFiringAnim`: the weapon's `Anim=` at the child's
 /// source coordinate, owned by the firing House.
 fn firing_anim(
-    world: &mut Simulation,
+    object_placement_scope_depth: u32,
+    substrate: &mut ObjectSubstrate,
+    interner: &mut StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    ore_growth_config: &OreGrowthConfig,
+    ore_growth_state: &mut OreGrowthState,
+    session: &ScenarioSession,
+    rng: &mut crate::sim::rng::SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    sounds: &mut FrameChannel<crate::sim::world::SimSoundEvent>,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    resolved_terrain: &mut Option<crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    overlay_grid: &mut Option<OverlayGrid>,
+    smudge_grid_slot: &mut Option<SmudgeGrid>,
+    dirty_cells: &mut DirtyCells,
+    alpha_shapes: &mut AlphaShapes,
     rules: &RuleSet,
     weapon: &WeaponType,
     origin: ProjectileCoord,
@@ -1234,14 +1414,12 @@ fn firing_anim(
         let value = (angle / TAU + 1.5) * count as f64 - (count / 8) as f64 + 0.5;
         (value as i32).rem_euclid(count as i32) as usize
     } else {
-        world
-            .scenario_rng
-            .next_range_i32_inclusive(0, count as i32 - 1) as usize
+        rng.next_range_i32_inclusive(0, count as i32 - 1) as usize
     };
     let Some(type_name) = weapon.anim.get(index) else {
         return;
     };
-    let type_id = world.interner.intern(type_name);
+    let type_id = interner.intern(type_name);
     let coord = crate::sim::anim_class::AnimWorldCoord {
         x: origin.x,
         y: origin.y,
@@ -1254,15 +1432,41 @@ fn firing_anim(
             type_id, rx, ry, sub_x, sub_y, level,
         )
     };
-    if let Ok(anim) = world.spawn_anim_at_world(rules, descriptor, coord) {
-        let _ = world.substrate.set_anim_owner_house(anim, owner_house);
+    if let Ok(anim) = spawn_anim_at_world(
+        object_placement_scope_depth,
+        substrate,
+        interner,
+        terrain_objects,
+        ore_growth_config,
+        ore_growth_state,
+        session,
+        rng,
+        native_unique_ids_slot,
+        lifecycle_test_events,
+        sounds,
+        projectiles,
+        waves,
+        resolved_terrain,
+        shared_cell_dummy,
+        overlay_grid,
+        smudge_grid_slot,
+        dirty_cells,
+        alpha_shapes,
+        rules,
+        descriptor,
+        coord,
+    ) {
+        let _ = substrate.set_anim_owner_house(anim, owner_house);
     }
 }
 
 /// `BulletExt::SimulatedFiringReport`: `Report[(Owner+3C8 or a Scenario draw)
 /// % Count]` at the child's coordinate.
 fn firing_report(
-    world: &mut Simulation,
+    entities: &EntityStore,
+    rng: &mut crate::sim::rng::SimRng,
+    receiver_fixture: &ReceiverFixture,
+    sounds: &mut FrameChannel<crate::sim::world::SimSoundEvent>,
     rules: &RuleSet,
     weapon: &WeaponType,
     source_id: u64,
@@ -1272,26 +1476,24 @@ fn firing_report(
     if count <= 0 {
         return;
     }
-    let sequence = world.substrate.entities.get(source_id).map_or_else(
-        || world.scenario_rng.next_range_i32_inclusive(0, i32::MAX) as u16,
+    let sequence = entities.get(source_id).map_or_else(
+        || rng.next_range_i32_inclusive(0, i32::MAX) as u16,
         |source| source.techno_ctor_random_word(),
     );
     let Some(report) = super::world_fire::per_shot_report(weapon, false, sequence) else {
         return;
     };
-    if !super::world_receiver::sound_enabled(world) {
+    if !super::world_receiver::sound_enabled_in(receiver_fixture) {
         return;
     }
-    world
-        .sound_events
-        .emit(crate::sim::world::SimSoundEvent::voc_at_world_coord(
-            rules.sound_name(report),
-            crate::sim::anim_class::AnimWorldCoord {
-                x: origin.x,
-                y: origin.y,
-                z: origin.z,
-            },
-        ));
+    sounds.emit(crate::sim::world::SimSoundEvent::voc_at_world_coord(
+        rules.sound_name(report),
+        crate::sim::anim_class::AnimWorldCoord {
+            x: origin.x,
+            y: origin.y,
+            z: origin.z,
+        },
+    ));
 }
 
 #[cfg(all(test, tests_sim_combat_d_z))]

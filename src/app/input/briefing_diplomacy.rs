@@ -6,8 +6,10 @@ use crate::app::audio_runtime::AppAudioRuntime;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::sim::control_authority::ControlScope;
 use crate::sim::intern::InternedId;
 use crate::sim::world::Simulation;
@@ -89,8 +91,11 @@ pub(crate) fn open(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) -> bool {
     let Some(start) = match_state.session.network_authored_start() else {
         return false;
@@ -99,11 +104,11 @@ pub(crate) fn open(
         return false;
     };
     let sim = &runtime.simulation;
-    let text = |key| process_assets.csf_text(key);
+    let text = |key| strings.text(key);
     let briefing = match match_state.loaded_map_source.as_ref() {
         Some(crate::map::source::LoadedMapSource::Loose { path, .. }) => {
             crate::util::file_system::read(path).ok().and_then(|bytes| {
-                crate::map::basic::briefing_text_with_csf(&bytes, process_assets.csf.as_ref())
+                crate::map::basic::briefing_text_with_csf(&bytes, strings.table())
             })
         }
         _ => None,
@@ -115,7 +120,7 @@ pub(crate) fn open(
         let name = sim.session().map_name();
         let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
         let key = crate::rules::campaign_loading::restate_briefing_key(&mission.ini, name);
-        (key != "Brief:Error").then(|| process_assets.csf_text(&key))
+        (key != "Brief:Error").then(|| strings.text(&key))
     })
     .unwrap_or_default();
     let mut lines = Vec::new();
@@ -148,8 +153,11 @@ pub(crate) fn open(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         InGameMenuState::MissionBriefing,
     );
     true

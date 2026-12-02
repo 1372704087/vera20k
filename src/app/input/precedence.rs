@@ -20,7 +20,7 @@
 use crate::app::PlatformState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::shell_route::ShellRoute;
 use crate::app::{App, GameScreen};
@@ -124,12 +124,13 @@ impl Layers {
         renderer: &RendererState,
         frontend: &FrontendState,
         match_state: &MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Self {
         let frontend = frontend;
         Self {
             house_outcome_wait: App::house_outcome_wait_pending(&match_state.sim_runtime),
-            shell_transition: crate::app::frontend::shell_transition::blocks_shell_input(frontend),
+            // Only input reads it: `input_layer` decides it.
+            shell_transition: false,
             shell_error: frontend.screen == GameScreen::MainMenu
                 && frontend.main_menu_shell_error.is_some(),
             network_failure: crate::app::match_runtime::network_failure::pending(
@@ -157,7 +158,7 @@ impl Layers {
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
             ),
             coop_score: crate::app::input::coop_score::active(frontend),
             campaign_score: App::campaign_score_shell_active(frontend),
@@ -275,9 +276,9 @@ pub(crate) fn presented(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> (Option<ModalPage>, ScreenPage) {
-    let layers = Layers::of(platform, renderer, frontend, match_state, persistence);
+    let layers = Layers::of(platform, renderer, frontend, match_state, settings);
     (layers.page(), layers.screen_page())
 }
 
@@ -287,9 +288,9 @@ pub(crate) fn modal_page(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<ModalPage> {
-    Layers::of(platform, renderer, frontend, match_state, persistence).page()
+    Layers::of(platform, renderer, frontend, match_state, settings).page()
 }
 
 /// The layer that takes a window input event now.
@@ -298,9 +299,16 @@ pub(crate) fn input_layer(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
+    exit: &crate::app::process_exit::ProcessExit,
 ) -> InputLayer {
-    Layers::of(platform, renderer, frontend, match_state, persistence).input()
+    Layers {
+        shell_transition: crate::app::frontend::shell_transition::blocks_shell_input(
+            frontend, exit,
+        ),
+        ..Layers::of(platform, renderer, frontend, match_state, settings)
+    }
+    .input()
 }
 
 #[cfg(all(test, tests_app_input_d_z))]

@@ -21,12 +21,14 @@ use super::{
 use crate::app::frontend::shell_transition::ShellSlideKind;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::batch::SpriteInstance;
 use crate::render::hud_paint::Material;
+use crate::render::movie_backdrop::WidePage;
 use crate::render::shell_text;
 use crate::render::skirmish_shell_chrome::{SkirmishShellChromeAtlas, SkirmishShellChromeEntry};
 use crate::ui::multiplayer_setup::*;
@@ -41,13 +43,18 @@ pub(crate) fn render_multiplayer_setup(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
-    let Some(view) =
-        crate::app::shell_network_setup::view(renderer, frontend, match_state, process_assets)
-    else {
+    let Some(view) = crate::app::shell_network_setup::view(
+        renderer,
+        frontend,
+        match_state,
+        process_assets,
+        strings,
+    ) else {
         crate::app::frontend::preview_zoom::close(&platform.window, frontend);
         return Ok(());
     };
@@ -56,6 +63,7 @@ pub(crate) fn render_multiplayer_setup(
         frontend,
         match_state,
         process_assets,
+        strings,
     );
     crate::app::shell_network_setup::verify_sync(&renderer.gpu, frontend, match_state);
     let layout = crate::app::input::multiplayer_setup::layout_of(
@@ -64,7 +72,7 @@ pub(crate) fn render_multiplayer_setup(
         match_state,
         &view,
     )
-    .with_touch_send(platform.touch_send);
+    .with_touch_send(platform.touch_send());
     let scale = layout.page.scale;
     let (width, height) = (
         renderer.render_width(&frontend.screen),
@@ -101,7 +109,7 @@ pub(crate) fn render_multiplayer_setup(
             renderer,
             frontend,
             process_assets,
-            persistence,
+            settings,
             index,
             layout.map_preview,
         );
@@ -116,10 +124,11 @@ pub(crate) fn render_multiplayer_setup(
         frontend,
         &match_state.input,
         process_assets,
+        strings,
         scale,
         !sliding,
     );
-    let heading = process_assets.csf_label(view.page().title_key, view.page().title_key);
+    let heading = strings.label(view.page().title_key, view.page().title_key);
     let accept_highlight = frontend
         .multiplayer_setup
         .as_mut()
@@ -171,15 +180,32 @@ pub(crate) fn render_multiplayer_setup(
     let ui = frontend.multiplayer_setup.as_ref().expect("active setup");
     let atlas = frontend.skirmish_shell_chrome.as_ref().expect("setup art");
     let font = &renderer.bit_font;
-    let mut art =
-        super::launcher_options::launcher_background_instances(atlas, width, height, scale);
+    let chrome_layout = crate::ui::skirmish_shell::compute_layout_on(scale, width, height);
+    // VERA's room with the other wide menus shows the player's picture in
+    // place of its stretched background.
+    let pictured = frontend.wide_menus
+        && layout.roster
+        && scale.dialog_rect().x > 0
+        && (atlas.wide_pictures)
+            .get(&renderer.gpu, &renderer.batch_renderer, WidePage::Skirmish)
+            .is_some();
+    let mut art = if pictured {
+        let mut art = super::launcher_options::wide_panel_instances(atlas, &chrome_layout);
+        if !leaving {
+            super::modals::push_wide_shades(&mut art, atlas, &[layout.wide_ground()]);
+        }
+        art
+    } else {
+        super::launcher_options::launcher_background_instances(atlas, width, height, scale)
+    };
     // LAN 0xBB/BC/BD and WOL C2/C9 follow the persisted shell style, like
     // offline Skirmish: 72CF40's Cooperative setup art under Original YR Style,
     // the RA2 MNSCRN pair by default.
-    if let Some(background) = atlas.lan_background(
-        view.page().dialog.0,
-        if scale.is_unscaled() { width } else { 800 },
-    ) {
+    let background_width = if scale.is_unscaled() { width } else { 800 };
+    if let Some(background) = atlas
+        .lan_background(view.page().dialog.0, background_width)
+        .filter(|_| !pictured)
+    {
         if scale.is_unscaled() {
             push_entry_native(
                 &mut art,
@@ -203,8 +229,7 @@ pub(crate) fn render_multiplayer_setup(
     // BC/BD share 102's D5/D6 = 1/1 chrome (6228E4..62298A).
     // Parent paint622130/622145 adds SDTP frame1 (72E8C0) and SDMPBTN
     // frame0 (72E860); slide6071E0 temporarily owns those panel draws.
-    let chrome_layout = crate::ui::skirmish_shell::compute_layout_on(scale, width, height);
-    if layout.roster {
+    if layout.roster && !pictured {
         push_room_spread(
             &mut art,
             atlas,
@@ -234,7 +259,9 @@ pub(crate) fn render_multiplayer_setup(
     let mut controls = Vec::new();
     let mut texts = Vec::new();
     let mut overlay = ShellFrameOverlay {
-        smooth_art: persistence.smooth_online_menus(frontend.native_shell_ui),
+        smooth_art: settings.draws_smooth_online_menus(frontend.native_shell_ui),
+        wide_background: pictured
+            .then(|| super::launcher_options::wide_background(WidePage::Skirmish, &chrome_layout)),
         ..Default::default()
     };
     let sized =
@@ -265,15 +292,8 @@ pub(crate) fn render_multiplayer_setup(
     // The room's widgets paint from its trees, in the order the room drew.
     let controller = &frontend.shell_controller;
     let page_root = controller.root_in(view.page().dialog);
-    let text_of = |id: i32| {
-        widget_text(
-            &frontend.skirmish_shell_state,
-            process_assets,
-            &view,
-            &layout,
-            id,
-        )
-    };
+    let text_of =
+        |id: i32| widget_text(&frontend.skirmish_shell_state, strings, &view, &layout, id);
     let room_style = GuiStyle {
         buttons: ButtonArt::Modal,
         text_of: Some(&text_of),
@@ -296,7 +316,7 @@ pub(crate) fn render_multiplayer_setup(
                 &renderer.bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 controller.gui(),
                 root,
                 ids.iter().copied(),
@@ -317,7 +337,7 @@ pub(crate) fn render_multiplayer_setup(
                 &renderer.bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 controller.gui(),
                 node,
                 scale,
@@ -686,7 +706,7 @@ pub(crate) fn render_multiplayer_setup(
             let text_of = |id: i32| match u16::try_from(id).ok()? {
                 MAP_OFFER_BODY => Some(body.clone()),
                 MAP_OFFER_DOWNLOAD => Some(crate::i18n::tr(offer.button_key)),
-                MAP_OFFER_LEAVE => Some(process_assets.csf_label("GUI:Leave", "Leave")),
+                MAP_OFFER_LEAVE => Some(strings.label("GUI:Leave", "Leave")),
                 _ => None,
             };
             // Download greys while the map comes, but still takes a press.
@@ -718,7 +738,7 @@ pub(crate) fn render_multiplayer_setup(
                         &renderer.bit_font,
                         frontend,
                         match_state,
-                        process_assets,
+                        strings,
                         controller.gui(),
                         root,
                         scale,
@@ -753,7 +773,7 @@ pub(crate) fn render_multiplayer_setup(
             &renderer.bit_font,
             frontend,
             match_state,
-            process_assets,
+            strings,
             Some(atlas),
             tree,
             notice,
@@ -770,7 +790,7 @@ pub(crate) fn render_multiplayer_setup(
         renderer,
         frontend,
         match_state,
-        process_assets,
+        strings,
     ) {
         overlay.controls.extend(page.controls);
         overlay.texts.extend(page.texts);
@@ -787,7 +807,7 @@ pub(crate) fn render_multiplayer_setup(
             renderer,
             frontend,
             match_state,
-            process_assets,
+            strings,
             verify,
             &crate::app::shell_network_setup::verify_layout(&renderer.gpu, frontend, match_state),
         );
@@ -806,7 +826,7 @@ pub(crate) fn render_multiplayer_setup(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         InGameShellFrame {
@@ -989,7 +1009,7 @@ fn room_picture(view: &SetupView, id: i32) -> Option<Picture> {
 /// map's description.
 fn widget_text(
     skirmish_shell_state: &SkirmishShellState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     view: &SetupView,
     layout: &MultiplayerSetupLayout,
     id: i32,
@@ -1011,7 +1031,7 @@ fn widget_text(
         COOPERATIVE_TEXT => return view.cooperative_description.clone(),
         id if (COLUMN_LABEL..ROSTER_PAGE_LINE).contains(&id) => {
             let (key, _) = column_label(view, layout, usize::from(id - COLUMN_LABEL))?;
-            return Some(process_assets.csf_label(key, key));
+            return Some(strings.label(key, key));
         }
         _ => {}
     }
@@ -1034,7 +1054,7 @@ fn widget_text(
     if let Some(spec) = view.page().button(id) {
         let key = spec.csf_key;
         let label = view.dialog.button_label(id);
-        return Some(label.map_or_else(|| process_assets.csf_label(key, key), crate::i18n::tr));
+        return Some(label.map_or_else(|| strings.label(key, key), crate::i18n::tr));
     }
     let bar = view.trackbars.iter().find(|bar| bar.id == id)?;
     Some(match id {

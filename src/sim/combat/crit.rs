@@ -64,19 +64,41 @@ use super::world_receiver::{
     ReceiverRun, apply_area_damage_in_run_with_target, commit_entities, commit_projectiles,
 };
 use crate::map::entities::EntityCategory;
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
+use crate::map::resolved_terrain::SharedCellDummy;
 use crate::rules::object_type::ObjectType;
 use crate::rules::phobos_crit::{AffectedTarget, PhobosAbilityFlags};
 use crate::rules::ruleset::RuleSet;
 use crate::rules::terrain_rules::LandType;
 use crate::rules::warhead_type::WarheadType;
+use crate::sim::anim_class::spawn_anim_at_world;
 use crate::sim::combat::veterancy::{VeterancyRank, has_weapon_ability};
-use crate::sim::credit_income::transact_money;
+use crate::sim::dirty_cells::DirtyCells;
+use crate::sim::entity_store::EntityStore;
+use crate::sim::house_diplomacy::HouseAlliances;
+use crate::sim::houses::Houses;
 use crate::sim::intern::InternedId;
+use crate::sim::intern::StringInterner;
+use crate::sim::native_identity::NativeUniqueIdCursor;
+use crate::sim::ore_growth::OreGrowthConfig;
+use crate::sim::ore_growth::OreGrowthState;
+use crate::sim::overlay_grid::OverlayGrid;
+use crate::sim::projectile::ProjectileStore;
 use crate::sim::projectile::{
     ProjectileCoord, ProjectileDetonation, ProjectileDetonationReason, ProjectilePayload,
     ProjectileTarget,
 };
+use crate::sim::rng::SimRng;
+use crate::sim::scenario_session::ScenarioSession;
+use crate::sim::smudge_grid::SmudgeGrid;
+use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::wave::WaveStore;
+use crate::sim::world::AlphaShapes;
+use crate::sim::world::FrameChannel;
+use crate::sim::world::ObjectSubstrate;
+use crate::sim::world::SimSoundEvent;
 use crate::sim::world::Simulation;
+use crate::sim::world::gated::LifecycleTestEvents;
 
 /// The per-detonation crit state `WarheadTypeExt::Detonate` sets before its
 /// per-target pass: the firer's chance once, and the dice buffer the whole
@@ -138,109 +160,14 @@ pub(crate) fn detonate(
             .get(source_id)
             .map(|source| source.owner())
     });
-    // `WarheadTypeExt::Detonate`'s CreateGap block (`Detonate.cpp:51-80`):
-    // before Reveal, a positive radius conceals for enemies of the firing
-    // house; a negative value reshrouds every non-allied house.
-    if warhead.create_gap != 0
-        && let Some(owner) = house
-    {
-        let context = crate::sim::world::UninitContext::new(rules);
-        let _ = world.apply_warhead_create_gap(
-            owner,
-            [impact.x, impact.y, impact.z],
-            warhead.create_gap,
-            rules,
-            context,
-        );
-    }
-    // `WarheadTypeExt::Detonate`'s Reveal block (`Detonate.cpp:82-100`): a
-    // positive radius reveals for the firing house on the client maps its
-    // RevealArea gate admits, but only behind `Detonate.cpp:88`'s gate on the
-    // current player; a negative value reveals the whole map for that house.
-    // It runs before TransactMoney.
-    if warhead.reveal != 0
-        && let Some(owner) = house
-    {
-        if warhead.reveal < 0 {
-            world.reveal_map_for_owner(owner, rules);
-        } else if world.warhead_reveal_admits_current_player(owner) {
-            let config = world.sight_reveal_config(rules);
-            let viewers = crate::sim::vision::direct_reveal_viewers(
-                world.house_alliances.as_map(),
-                owner,
-                &config,
-                &world.interner,
-                &world.fog_viewers(),
-            );
-            if !viewers.is_empty() {
-                let radius = warhead.reveal.clamp(0, i32::from(u16::MAX)) as u16;
-                let cell = ((impact.x / 256) as u16, (impact.y / 256) as u16);
-                let mut context = crate::sim::world::UninitContext::new(rules);
-                let notification = world.session.current_house();
-                for final_pass in [false, true] {
-                    let _ = world.reveal_area(
-                        &viewers,
-                        cell,
-                        impact.z,
-                        radius,
-                        None,
-                        final_pass,
-                        &config,
-                        context.reborrow(),
-                        crate::sim::vision::MapRevealProjection::Transient,
-                        notification,
-                    );
-                }
-            }
-        }
-    }
-    // `WarheadTypeExt::Detonate`'s `TransactMoney` block runs before the crit
-    // prefix and regardless of whether this warhead can crit
-    // (`Ext/WarheadType/Detonate.cpp:102-111`).
-    apply_transact_money(
-        world,
+    let chance = get_crit_chance(
+        &world.substrate.entities,
+        &world.interner,
         rules,
         warhead,
-        house,
         source_id,
-        impact,
-        run.effects(),
     );
-    // `WarheadTypeExt::Detonate`'s SpawnsCrate block (`Detonate.cpp:113-118`):
-    // after TransactMoney and before LaunchSW, one Scenario draw picks a
-    // weighted crate and `PlacePowerupCrate` drops it at the impact cell.
-    apply_spawns_crate(
-        world,
-        rules,
-        overlay_registry,
-        warhead,
-        house,
-        impact,
-        run.effects(),
-    );
-    // `WarheadTypeExt::Detonate`'s LaunchSW block (`Detonate.cpp:121-150`):
-    // after the TransactMoney block and before the crit prefix.
-    crate::sim::superweapon::launch_sw::apply_on_detonation(
-        world,
-        rules,
-        house,
-        impact,
-        warhead,
-        overlay_registry,
-        &mut run.effects().reborrow(),
-    );
-    let chance = get_crit_chance(world, rules, warhead, source_id);
-    // `PossibleCellSpreadDetonate` (`Ext/WarheadType/Body.cpp`'s
-    // "List all Warheads here that respect CellSpread", read by
-    // `WarheadTypeExt::Detonate`): `RemoveDisguise`, `RemoveMindControl`,
-    // `Shield.Break`/`Respawn.Duration`/`SelfHealing.Duration`/
-    // `AttachTypes`/`RemoveTypes`/`RemoveAll`, `Convert.*`, the AttachEffect
-    // lists, `ChangeOwner`, `BuildingSell`, `BuildingUndeploy`,
-    // `ReverseEngineer`, `ReturnWarhead`, `PenetratesTransport.Level`,
-    // `Taunt`, `Ammo` and `IvanBomb.Detonate`. That list, or a live
-    // `Crit_CurrentChance`, is the only way into `DetonateOnOneUnit` and thus
-    // into the pass's two buffer draws: a warhead whose every member is off
-    // draws nothing.
+    // `PossibleCellSpreadDetonate`, of which VERA reads the AttachEffect lists.
     let attach = !warhead.attach_effect.is_empty();
     let penetrates = warhead.phobos_penetrates_transport.level > 0;
     let shield_modifiers = warhead.shield.has_per_target_modifier();
@@ -300,13 +227,55 @@ pub(crate) fn detonate(
                     .expect("native anim count fits i32"),
             );
             let name = &crit.active_chance_anims()[index as usize];
-            spawn_anim_at_world_coord(world, rules, name, impact, house);
+            spawn_anim_at_world_coord(
+                world.object_placement_scope_depth(),
+                &mut world.substrate,
+                &mut world.interner,
+                &mut world.terrain_objects,
+                &world.ore_growth_config,
+                &mut world.ore_growth_state,
+                &world.session,
+                &mut world.scenario_rng,
+                &mut world.native_unique_ids,
+                &mut world.lifecycle_test_events,
+                &mut world.sound_events,
+                &mut world.projectiles,
+                &mut world.waves,
+                &mut world.map.resolved_terrain,
+                &world.map.shared_cell_dummy,
+                &mut world.map.overlay_grid,
+                &mut world.map.smudge_grid,
+                &mut world.dirty_cells,
+                &mut world.alpha_shapes,
+                rules,
+                name,
+                impact,
+                house,
+            );
         }
     }
     let invoker = (source_id != 0).then_some(source_id);
     let mut active = false;
-    for target_id in detonation_targets(world, rules, warhead, impact, intended_target) {
-        if !can_detonate_on(world, rules, warhead, house, target_id, invoker) {
+    for target_id in detonation_targets(
+        &world.substrate.entities,
+        world.map.resolved_terrain.as_ref(),
+        warhead,
+        impact,
+        intended_target,
+        receivers,
+    ) {
+        if !can_detonate_on(
+            &world.substrate.entities,
+            &world.interner,
+            &world.session,
+            &world.house_alliances,
+            &world.houses,
+            world.map.resolved_terrain.as_ref(),
+            rules,
+            warhead,
+            house,
+            target_id,
+        ) {
             continue;
         }
         // Phobos `WarheadTypeExt::ExtData::ApplyRemoveMindControl`
@@ -609,14 +578,19 @@ fn apply_transact_money(
 /// placed, non-sinking target not being warped out, then
 /// `WarheadTypeExt::CanTargetHouse` and `CanAffectTarget`.
 fn can_detonate_on(
-    world: &Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
     rules: &RuleSet,
     warhead: &WarheadType,
     house: Option<InternedId>,
     target_id: u64,
     invoker: Option<u64>,
 ) -> bool {
-    let Some(target) = world.substrate.entities.get(target_id) else {
+    let Some(target) = entities.get(target_id) else {
         return false;
     };
     if target.lifecycle.in_limbo()
@@ -627,19 +601,29 @@ fn can_detonate_on(
     {
         return false;
     }
-    if !crate::sim::shield::can_target_house(warhead, house, target.owner(), world) {
+    if !crate::sim::shield::can_target_house(
+        warhead,
+        house,
+        target.owner(),
+        interner,
+        alliances,
+        houses,
+    ) {
         return false;
     }
-    can_affect_target(world, rules, warhead, target, invoker)
+    can_affect_target(interner, session, terrain, rules, warhead, target)
 }
 
-/// `WarheadTypeExt::CanAffectTarget` (`WarheadType/Body.cpp:37..57`): the
-/// health, veterancy and invoker trigger gates, then with
-/// `EffectsRequireVerses` the `AffectsAir`/`AffectsGround` split on `IsInAir`
-/// (`0x005F6B90`) and a non-zero `GetWarheadVersusArmor`. Under Ares that is
-/// the raw Verses; without it `GetTotalDamage(100, WH, armor, 0) / 100`.
-pub(crate) fn can_affect_target(
-    world: &Simulation,
+/// `WarheadTypeExt::CanAffectTarget` (`WarheadType/Body.cpp:37..57`) past
+/// its unread threshold gates: with `EffectsRequireVerses`, the
+/// `AffectsAir`/`AffectsGround` split on `IsInAir` (`0x005F6B90`) and a
+/// non-zero `GetWarheadVersusArmor`. Under Ares that is the raw Verses;
+/// without it `GetTotalDamage(100, WH, armor, 0) / 100`.
+#[cfg(feature = "phobos")]
+fn can_affect_target(
+    interner: &StringInterner,
+    session: &ScenarioSession,
+    terrain: Option<&ResolvedTerrainGrid>,
     rules: &RuleSet,
     warhead: &WarheadType,
     target: &crate::sim::game_entity::GameEntity,
@@ -662,13 +646,13 @@ pub(crate) fn can_affect_target(
     }
     let in_air = crate::sim::movement::air_movement::is_high_flying(
         target,
-        world.resolved_terrain.as_ref(),
-        Some((rules, &world.interner)),
+        terrain,
+        Some((rules, interner)),
     );
     if (in_air && !warhead.affects_air) || (!in_air && !warhead.affects_ground) {
         return false;
     }
-    let Some(target_type) = world.interner.object_type(target.type_ref(), rules) else {
+    let Some(target_type) = interner.object_type(target.type_ref(), rules) else {
         return false;
     };
     let armor = crate::sim::shield::warhead_versus_armor(target, rules, warhead, target_type);
@@ -682,7 +666,7 @@ pub(crate) fn can_affect_target(
             warhead.percent_at_max_f64,
             verses,
             0,
-            world.session.no_damage(),
+            session.no_damage(),
             rules.combat_damage.max_damage,
             warhead.apply_modifiers_on_negative_damage(rules),
         ) != 0
@@ -696,7 +680,8 @@ pub(crate) fn can_affect_target(
 /// (`ext_modules::modifiers`) join that fold as one more effect for every
 /// warhead: the multiplier on the chance, the extra beside the effects'.
 fn get_crit_chance(
-    world: &Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
     rules: &RuleSet,
     warhead: &WarheadType,
     owner_id: u64,
@@ -708,10 +693,10 @@ fn get_crit_chance(
     if owner_id == 0 {
         return chance;
     }
-    let Some(owner) = world.substrate.entities.get(owner_id) else {
+    let Some(owner) = entities.get(owner_id) else {
         return chance;
     };
-    let Some(object) = world.interner.object_type(owner.type_ref(), rules) else {
+    let Some(object) = interner.object_type(owner.type_ref(), rules) else {
         return chance;
     };
     let rank = owner.veterancy.rank_kind();
@@ -856,7 +841,7 @@ fn apply_one(
             return false;
         }
     }
-    let land = world.resolved_terrain.as_ref().and_then(|terrain| {
+    let land = world.map.resolved_terrain.as_ref().and_then(|terrain| {
         terrain
             .cell(target.position.rx(), target.position.ry())
             .and_then(|cell| LandType::from_index(cell.land_type))
@@ -996,7 +981,7 @@ fn crit_effects(
     };
     let coord = crate::sim::movement::ground_pose::object_get_coords(
         target,
-        world.resolved_terrain.as_ref(),
+        world.map.resolved_terrain.as_ref(),
     );
     let anim_coord = crate::sim::anim_class::AnimWorldCoord {
         x: coord.x,
@@ -1016,7 +1001,31 @@ fn crit_effects(
     if crit.anim_on_affected_targets(globals) && !crit.anim_list().is_empty() {
         if crit.anim_list_create_all() {
             for name in crit.anim_list() {
-                spawn_anim_at_coord(world, rules, name, anim_coord, owner_house);
+                spawn_anim_at_coord(
+                    world.object_placement_scope_depth(),
+                    &mut world.substrate,
+                    &mut world.interner,
+                    &mut world.terrain_objects,
+                    &world.ore_growth_config,
+                    &mut world.ore_growth_state,
+                    &world.session,
+                    &mut world.scenario_rng,
+                    &mut world.native_unique_ids,
+                    &mut world.lifecycle_test_events,
+                    &mut world.sound_events,
+                    &mut world.projectiles,
+                    &mut world.waves,
+                    &mut world.map.resolved_terrain,
+                    &world.map.shared_cell_dummy,
+                    &mut world.map.overlay_grid,
+                    &mut world.map.smudge_grid,
+                    &mut world.dirty_cells,
+                    &mut world.alpha_shapes,
+                    rules,
+                    name,
+                    anim_coord,
+                    owner_house,
+                );
             }
         } else {
             // `EMEffect || Crit_AnimList_PickRandom` selects a random entry;
@@ -1030,7 +1039,31 @@ fn crit_effects(
                 0
             };
             let name = &crit.anim_list()[index as usize];
-            spawn_anim_at_coord(world, rules, name, anim_coord, owner_house);
+            spawn_anim_at_coord(
+                world.object_placement_scope_depth(),
+                &mut world.substrate,
+                &mut world.interner,
+                &mut world.terrain_objects,
+                &world.ore_growth_config,
+                &mut world.ore_growth_state,
+                &world.session,
+                &mut world.scenario_rng,
+                &mut world.native_unique_ids,
+                &mut world.lifecycle_test_events,
+                &mut world.sound_events,
+                &mut world.projectiles,
+                &mut world.waves,
+                &mut world.map.resolved_terrain,
+                &world.map.shared_cell_dummy,
+                &mut world.map.overlay_grid,
+                &mut world.map.smudge_grid,
+                &mut world.dirty_cells,
+                &mut world.alpha_shapes,
+                rules,
+                name,
+                anim_coord,
+                owner_house,
+            );
         }
     }
 
@@ -1038,7 +1071,7 @@ fn crit_effects(
     if crit.extra_damage_apply_firepower_mult(globals)
         && let Some(owner) = world.substrate.entities.get(source_id)
     {
-        let firepower = current_firepower_multiplier(world, rules, owner);
+        let firepower = current_firepower_multiplier(&world.interner, &world.houses, rules, owner);
         damage = crate::sim::attach_effect::scale_i32(damage, firepower);
     }
 
@@ -1120,8 +1153,10 @@ fn crit_effects(
 /// `TechnoExt::GetCurrentFirepowerMultiplier`: `Techno+0x158`-adjacent
 /// `FirepowerMultiplier`, the house bias, the FIREPOWER rank stage and an
 /// occupiable building's `OccupyDamageMultiplier=`.
-pub(crate) fn current_firepower_multiplier(
-    world: &Simulation,
+#[cfg(feature = "phobos")]
+fn current_firepower_multiplier(
+    interner: &StringInterner,
+    houses: &Houses,
     rules: &RuleSet,
     entity: &crate::sim::game_entity::GameEntity,
 ) -> f64 {
@@ -1129,11 +1164,10 @@ pub(crate) fn current_firepower_multiplier(
     use crate::util::native_x87::NativeF64Bits;
     let f64_bits = |bits: NativeF64Bits| f64::from_bits(bits.bits());
     let mut multiplier = f64_bits(entity.firepower_multiplier());
-    multiplier *= world
-        .houses
+    multiplier *= houses
         .get(&entity.owner())
         .map_or(1.0, |house| f64_bits(house.firepower_bias()));
-    if let Some(object) = world.interner.object_type(entity.type_ref(), rules) {
+    if let Some(object) = interner.object_type(entity.type_ref(), rules) {
         if has_weapon_ability(entity.veterancy.rank_kind(), object, Ability::Firepower) {
             multiplier *= rules.general.veteran_combat;
         }
@@ -1205,7 +1239,25 @@ pub(crate) fn techno_eligible(
 /// `AnimExt::CreateRandomAnim` (`Ext/Anim/Body.cpp:407..432`): one random
 /// entry constructed at the coordinates, owned by the firing house.
 fn spawn_anim_at_world_coord(
-    world: &mut Simulation,
+    object_placement_scope_depth: u32,
+    substrate: &mut ObjectSubstrate,
+    interner: &mut StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    ore_growth_config: &OreGrowthConfig,
+    ore_growth_state: &mut OreGrowthState,
+    session: &ScenarioSession,
+    rng: &mut SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    sounds: &mut FrameChannel<SimSoundEvent>,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    resolved_terrain: &mut Option<ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    overlay_grid: &mut Option<OverlayGrid>,
+    smudge_grid_slot: &mut Option<SmudgeGrid>,
+    dirty_cells: &mut DirtyCells,
+    alpha_shapes: &mut AlphaShapes,
     rules: &RuleSet,
     name: &str,
     coord: ProjectileCoord,
@@ -1216,24 +1268,89 @@ fn spawn_anim_at_world_coord(
         y: coord.y,
         z: coord.z,
     };
-    spawn_anim_at_coord(world, rules, name, world_coord, owner_house);
+    spawn_anim_at_coord(
+        object_placement_scope_depth,
+        substrate,
+        interner,
+        terrain_objects,
+        ore_growth_config,
+        ore_growth_state,
+        session,
+        rng,
+        native_unique_ids_slot,
+        lifecycle_test_events,
+        sounds,
+        projectiles,
+        waves,
+        resolved_terrain,
+        shared_cell_dummy,
+        overlay_grid,
+        smudge_grid_slot,
+        dirty_cells,
+        alpha_shapes,
+        rules,
+        name,
+        world_coord,
+        owner_house,
+    );
 }
 
 fn spawn_anim_at_coord(
-    world: &mut Simulation,
+    object_placement_scope_depth: u32,
+    substrate: &mut ObjectSubstrate,
+    interner: &mut StringInterner,
+    terrain_objects: &mut TerrainObjectStore,
+    ore_growth_config: &OreGrowthConfig,
+    ore_growth_state: &mut OreGrowthState,
+    session: &ScenarioSession,
+    rng: &mut SimRng,
+    native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    sounds: &mut FrameChannel<SimSoundEvent>,
+    projectiles: &mut ProjectileStore,
+    waves: &mut WaveStore,
+    resolved_terrain: &mut Option<ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
+    overlay_grid: &mut Option<OverlayGrid>,
+    smudge_grid_slot: &mut Option<SmudgeGrid>,
+    dirty_cells: &mut DirtyCells,
+    alpha_shapes: &mut AlphaShapes,
     rules: &RuleSet,
     name: &str,
     coord: crate::sim::anim_class::AnimWorldCoord,
     owner_house: Option<InternedId>,
 ) {
     let (rx, ry, sub_x, sub_y, z) = coord.to_cell_sub_z();
-    let type_name = world.interner.intern(name);
+    let type_name = interner.intern(name);
     let descriptor =
         crate::sim::components::AnimClassSpawnDescriptor::new(type_name, rx, ry, sub_x, sub_y, z);
-    match world.spawn_anim_at_world(rules, descriptor, coord) {
+    match spawn_anim_at_world(
+        object_placement_scope_depth,
+        substrate,
+        interner,
+        terrain_objects,
+        ore_growth_config,
+        ore_growth_state,
+        session,
+        rng,
+        native_unique_ids_slot,
+        lifecycle_test_events,
+        sounds,
+        projectiles,
+        waves,
+        resolved_terrain,
+        shared_cell_dummy,
+        overlay_grid,
+        smudge_grid_slot,
+        dirty_cells,
+        alpha_shapes,
+        rules,
+        descriptor,
+        coord,
+    ) {
         Ok(anim) => {
             if let Some(house) = owner_house {
-                world.substrate.set_anim_owner_house(anim, house);
+                substrate.set_anim_owner_house(anim, house);
             }
         }
         Err(error) => log::debug!("crit animation [{name}] did not construct: {error}"),
@@ -1245,8 +1362,8 @@ fn spawn_anim_at_coord(
 /// intended target within 64 leptons of the impact (Ares' quarter-cell
 /// tolerance).
 fn detonation_targets(
-    world: &Simulation,
-    rules: &RuleSet,
+    entities: &EntityStore,
+    terrain: Option<&ResolvedTerrainGrid>,
     warhead: &WarheadType,
     impact: ProjectileCoord,
     intended_target: Option<u64>,
@@ -1264,11 +1381,8 @@ fn detonation_targets(
     }
     intended_target
         .filter(|&id| {
-            world.substrate.entities.get(id).is_some_and(|target| {
-                let coords = crate::sim::movement::ground_pose::object_get_coords(
-                    target,
-                    world.resolved_terrain.as_ref(),
-                );
+            entities.get(id).is_some_and(|target| {
+                let coords = crate::sim::movement::ground_pose::object_get_coords(target, terrain);
                 let dx = i64::from(impact.x) - i64::from(coords.x);
                 let dy = i64::from(impact.y) - i64::from(coords.y);
                 let dz = i64::from(impact.z) - i64::from(coords.z);

@@ -14,9 +14,12 @@ use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::state::MatchPresentationState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 use crate::app::{App, PlatformState};
 use crate::ui::game_screen::GameScreen;
 use crate::ui::pause_menu::{InGameMenuState, ModalOutcome};
@@ -46,8 +49,11 @@ pub(crate) fn open(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) {
     if frontend.multiplayer_shell_runtime.lan_observer() {
         App::apply_in_game_modal_outcome(
@@ -57,8 +63,11 @@ pub(crate) fn open(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             ModalOutcome::LeaveMatch { destruct: false },
         );
         return;
@@ -78,8 +87,11 @@ pub(crate) fn open(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         if finished {
             InGameMenuState::Closed
         } else {
@@ -153,8 +165,11 @@ pub(super) fn pointer(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     down: Option<bool>,
 ) {
     let layout = layout(renderer, &frontend.screen);
@@ -164,13 +179,16 @@ pub(super) fn pointer(
     let rect = |id| rect_of(&layout, id);
     let events =
         super::dialog_page::route(ui, DIALOG, nodes, rect, super::dialog_page::no_sync, event);
-    for event in super::dialog_page::play_cues(
+    let mut sounds = UiSounds::default();
+    let events = super::dialog_page::take_cues(&mut sounds, events);
+    play_ui_sounds(
         frontend,
         match_state,
         process_assets,
         &mut audio.sfx_player,
-        events,
-    ) {
+        sounds,
+    );
+    for event in events {
         match event {
             PageEvent::Activated(0x5AE) => activate(
                 platform,
@@ -179,8 +197,11 @@ pub(super) fn pointer(
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
                 SurrenderButton::Ok,
             ),
             PageEvent::Activated(2) => activate(
@@ -190,8 +211,11 @@ pub(super) fn pointer(
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
                 SurrenderButton::Cancel,
             ),
             _ => {}
@@ -213,8 +237,11 @@ pub(crate) fn key(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) {
     activate(
         platform,
@@ -223,8 +250,11 @@ pub(crate) fn key(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         SurrenderButton::Cancel,
     );
 }
@@ -238,8 +268,11 @@ fn activate(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     button: SurrenderButton,
 ) {
     App::apply_in_game_modal_outcome(
@@ -249,8 +282,11 @@ fn activate(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         match button {
             SurrenderButton::Ok => ModalOutcome::LeaveMatch { destruct: true },
             SurrenderButton::Cancel => ModalOutcome::Enter(InGameMenuState::Closed),

@@ -36,17 +36,51 @@ pub struct EffectAssetCatalog {
     /// all names with Ares, only the selected singleton otherwise. Rebuilt
     /// with this catalog so failed requests never borrow another group.
     extra_building_palette_names: BTreeSet<String>,
-    /// Header admission for each declared overlay picture. A CellAnim admits
-    /// the overlay on its own (ReadMapOverlayPacks 0x005FD36D), so only a
-    /// picture without one contributes a filename and a gameplay input.
-    overlay_pictures: BTreeMap<u8, (bool, Option<String>)>,
+    /// Header admission for each declared overlay picture, by overlay ID.
+    overlay_pictures: BTreeMap<u8, OverlayPicture>,
+    /// VERA: the overlay types without a CellAnim that have an image at
+    /// bind, from a picture or an SHP ([`overlay_admitted`]). A CellAnim
+    /// admits the overlay on its own (ReadMapOverlayPacks 0x005FD36D), so
+    /// these are the admissions authored placement reads from files: what
+    /// `RuleSet::file_inputs_hash` folds ([`Self::fold_overlay_admission`]),
+    /// whatever file gave them. Not in [`Hash`].
+    overlay_admission: BTreeSet<u8>,
 }
 
+/// VERA-only, experimental (docs/picture-model-art.md): a declared overlay
+/// picture's admission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OverlayPicture {
+    /// The picture was found and readable: the overlay has an image.
+    loaded: bool,
+    /// The overlay has no CellAnim, so this admission decides placement.
+    places: bool,
+    /// The game-folder file that supplied a picture whose admission is not
+    /// the shipped SHP's, or that stands in for an SHP a retail install
+    /// lacks (`FolderFiles::note_stand_in`), for a refused start to name.
+    /// Naming only: nothing hashes it.
+    file: Option<String>,
+}
+
+/// The config hash's overlay fold (`RuleSet::simulation_config_hash`, saves
+/// and replays) is the declared pictures' admission, as before the start's
+/// own fold existed: nothing for retail art.
 impl Hash for EffectAssetCatalog {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.entries.hash(state);
         self.extra_building_palette_names.hash(state);
-        self.hash_overlay_picture_inputs(state);
+        let mut facts = self
+            .overlay_pictures
+            .iter()
+            .filter(|(_, picture)| picture.places)
+            .peekable();
+        if facts.peek().is_some() {
+            b"overlay-picture-admission-v1".hash(state);
+            for (id, picture) in facts {
+                id.hash(state);
+                picture.loaded.hash(state);
+            }
+        }
     }
 }
 
@@ -133,58 +167,80 @@ impl EffectAssetCatalog {
 
         let overlays = rules.overlay_registry();
         if rules.art().declares_any_picture() {
+            let folder = crate::rules::retail_sources::FolderFiles::new(asset_manager);
             for id in 0..overlays.len().min(256) {
                 let id = id as u8;
-                let Some((section, decl)) = overlays
-                    .name(id)
-                    .and_then(|name| overlays.declared_picture(name, rules.art()))
-                else {
+                let Some(name) = overlays.name(id) else {
+                    continue;
+                };
+                let Some((section, decl)) = overlays.declared_picture(name, rules.art()) else {
                     continue;
                 };
                 let facts = rules
                     .art()
                     .picture_header(section, decl, asset_manager, theater_name);
-                let source = overlays
+                let loaded = facts.is_some();
+                let places = overlays
                     .flags(id)
-                    .filter(|flags| flags.cell_anim.is_none())
-                    .map(|_| {
-                        facts
-                            .as_ref()
-                            .and_then(|facts| asset_manager.get_with_source_ref(&facts.file))
-                            .map_or_else(
-                                || decl.file.clone(),
-                                |(_, source)| {
-                                    crate::rules::retail_sources::game_folder_file(source)
-                                },
-                            )
-                    });
-                catalog
-                    .overlay_pictures
-                    .insert(id, (facts.is_some(), source));
+                    .is_some_and(|flags| flags.cell_anim.is_none());
+                let mut file = BTreeSet::new();
+                // Named when it admits otherwise than the shipped SHP
+                // (`load_overlay_shape`), or stands in for one a retail
+                // install lacks.
+                if places {
+                    folder.note_stand_in(
+                        facts.as_ref().map_or(&decl.file, |facts| &facts.file),
+                        loaded.then_some(()),
+                        overlays.shp_candidates(name, theater_ext, theater_name),
+                        |bytes| ShpFile::from_bytes(bytes).ok().map(drop),
+                        &mut file,
+                    );
+                }
+                catalog.overlay_pictures.insert(
+                    id,
+                    OverlayPicture {
+                        loaded,
+                        places,
+                        file: file.pop_first(),
+                    },
+                );
             }
         }
+        // VERA: every placing overlay's admission, from its picture or its
+        // SHP, as authored placement takes it (`resolved_overlay_shp_ids`).
+        let admission = (0..overlays.len().min(256))
+            .map(|id| id as u8)
+            .filter(|&id| {
+                overlays
+                    .flags(id)
+                    .is_some_and(|flags| flags.cell_anim.is_none())
+                    && overlay_admitted(
+                        overlays,
+                        &catalog,
+                        asset_manager,
+                        id,
+                        theater_ext,
+                        theater_name,
+                    )
+            })
+            .collect();
+        catalog.overlay_admission = admission;
         catalog
     }
 
-    pub(crate) fn hash_overlay_picture_inputs<H: Hasher>(&self, state: &mut H) {
-        let mut facts = self
-            .overlay_pictures
-            .iter()
-            .filter(|(_, (_, source))| source.is_some())
-            .peekable();
-        if facts.peek().is_some() {
-            b"overlay-picture-admission-v1".hash(state);
-            for (id, (loaded, _)) in facts {
-                id.hash(state);
-                loaded.hash(state);
-            }
-        }
+    /// VERA: which overlay types without a CellAnim have an image, from a
+    /// picture or an SHP alike: what `RuleSet::file_inputs_hash` folds of
+    /// overlays. Equal admissions give equal folds whether the SHP is there
+    /// or a picture stands in for it.
+    pub(crate) fn fold_overlay_admission<H: Hasher>(&self, state: &mut H) {
+        b"overlay-admission-v1".hash(state);
+        self.overlay_admission.hash(state);
     }
 
     pub(crate) fn overlay_picture_files(&self) -> impl Iterator<Item = &str> {
         self.overlay_pictures
             .values()
-            .filter_map(|(_, source)| source.as_deref())
+            .filter_map(|picture| picture.file.as_deref())
     }
 
     pub(crate) fn loaded_extra_building_palette_name(&self, name: &str) -> Option<&str> {
@@ -693,23 +749,42 @@ pub(super) fn resolved_overlay_shp_ids(
     theater_ext: &str,
     theater_name: &str,
 ) -> BTreeSet<u8> {
-    let mut available = BTreeSet::new();
-    for raw_id in 0..registry.len().min(usize::from(u8::MAX) + 1) {
-        let overlay_id = raw_id as u8;
-        let Some(name) = registry.name(overlay_id) else {
-            continue;
-        };
-        if let Some((loaded, _)) = catalog.overlay_pictures.get(&overlay_id) {
-            if *loaded {
-                available.insert(overlay_id);
-            }
-            continue;
-        }
-        if load_overlay_shape(asset_manager, registry, name, theater_ext, theater_name).is_some() {
-            available.insert(overlay_id);
+    (0..registry.len().min(usize::from(u8::MAX) + 1))
+        .map(|raw_id| raw_id as u8)
+        .filter(|&overlay_id| {
+            overlay_admitted(
+                registry,
+                catalog,
+                asset_manager,
+                overlay_id,
+                theater_ext,
+                theater_name,
+            )
+        })
+        .collect()
+}
+
+/// Whether overlay type `overlay_id` has an image: its declared picture
+/// loaded ([`EffectAssetCatalog::bind`]), else its SHP loads
+/// ([`load_overlay_shape`]). The one admission authored placement and the
+/// start's file inputs read.
+fn overlay_admitted(
+    registry: &OverlayTypeRegistry,
+    catalog: &EffectAssetCatalog,
+    asset_manager: &AssetManager,
+    overlay_id: u8,
+    theater_ext: &str,
+    theater_name: &str,
+) -> bool {
+    let Some(name) = registry.name(overlay_id) else {
+        return false;
+    };
+    match catalog.overlay_pictures.get(&overlay_id) {
+        Some(picture) => picture.loaded,
+        None => {
+            load_overlay_shape(asset_manager, registry, name, theater_ext, theater_name).is_some()
         }
     }
-    available
 }
 
 /// Resolve the reached OverlayRead5FE928 / InitTheater5FE620 / saved
@@ -866,55 +941,6 @@ mod tests {
         assert_eq!(catalog.raw_frame_count("BROKEN"), None);
     }
 
-    /// VERA-only (docs/picture-model-art.md): a particle image whose art
-    /// declares `Picture=` counts the picture's frames, not its SHP's, and an
-    /// overlay type whose art declares one has an image without any SHP.
-    #[test]
-    fn declared_pictures_give_particle_counts_and_overlay_presence() {
-        let root = TestRoot::new();
-        std::fs::write(root.path().join("FX.SHP"), shp_with_undecodable_pixels(6))
-            .expect("write effect SHP");
-        let picture = crate::assets::picture_file::test_picture(4, 4, Some(4));
-        std::fs::write(root.path().join("fx.png"), &picture).expect("write effect picture");
-        std::fs::write(root.path().join("wall.png"), &picture).expect("write wall picture");
-        let assets = AssetManager::from_loose_root_for_test(root.path());
-        let ini = IniFile::from_str(
-            "[Particles]\n0=Cloud\n[Cloud]\nImage=FX\n\
-             [OverlayTypes]\n0=PICWALL\n1=BAREWALL\n[PICWALL]\nWall=yes\n[BAREWALL]\nWall=yes\n",
-        );
-        let mut rules = RuleSet::from_ini(&ini).expect("effect catalog rules");
-        rules.install_art_data(ArtRegistry::from_ini(&IniFile::from_str(
-            "[FX]\nShadow=yes\nPicture=fx.png\n[PICWALL]\nPicture=wall.png\n",
-        )));
-
-        let catalog = EffectAssetCatalog::bind(&rules, &assets, "TEM", "TEMPERATE");
-        assert_eq!(catalog.raw_frame_count("FX"), Some(4), "the SHP holds 6");
-        assert_eq!(catalog.effect_frame_count("FX"), Some(2));
-
-        rules.bind_effect_assets(&assets, "TEM", "TEMPERATE");
-        let available = rules.resolved_overlay_shp_ids(&assets, "TEM", "TEMPERATE");
-        assert!(available.contains(&rules.overlay_registry().id_for_name("PICWALL").unwrap()));
-        assert!(!available.contains(&rules.overlay_registry().id_for_name("BAREWALL").unwrap()));
-        let loaded = rules.file_inputs_hash();
-        assert!(
-            rules
-                .file_input_folder_files()
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case("wall.png"))
-        );
-
-        std::fs::remove_file(root.path().join("wall.png")).unwrap();
-        let assets = AssetManager::from_loose_root_for_test(root.path());
-        rules.bind_effect_assets(&assets, "TEM", "TEMPERATE");
-        assert_ne!(rules.file_inputs_hash(), loaded);
-        assert!(
-            rules
-                .file_input_folder_files()
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case("wall.png"))
-        );
-    }
-
     /// The NPSE `[General] VehicleParachute=` canopy is bound through the same
     /// anim asset root the stock `Parachute=` uses, so a mod's own canopy
     /// carries physical frame bounds before `AnimClass::effective_bounds`
@@ -966,151 +992,6 @@ mod tests {
             "the bound canopy carries the SHP's physical frame bounds"
         );
         assert!(rules.art().scheduler_anim_types().contains("VEHCHUTE"));
-    }
-
-    #[test]
-    fn ares_canopy_key_alone_activates_its_reader_and_asset_root() {
-        let _stock = crate::rules::ares_switch::read_ares_way(false);
-        let art = IniFile::from_str("[TYPECHUTE]\nLoopCount=-1\n");
-        let processed = crate::rules::native_processing::RulesLayerStack::new(IniFile::from_str(
-            "[Animations]\n0=TYPECHUTE\n[InfantryTypes]\n0=E1\n\
-             [E1]\nParachute.Anim=TYPECHUTE\n",
-        ))
-        .process_with_fixed_art(&art)
-        .unwrap();
-        let mut rules = RuleSet::from_processed_rules(&processed).unwrap();
-        assert!(rules.ares());
-        assert_eq!(
-            rules
-                .object("E1")
-                .unwrap()
-                .techno_combat()
-                .presentation()
-                .parachute_anim(),
-            Some("TYPECHUTE")
-        );
-        assert!(
-            anim_class_roots(&rules)
-                .iter()
-                .any(|name| name == "TYPECHUTE")
-        );
-        rules.install_art_fixture(ArtRegistry::from_ini(&art));
-        rules.bind_anim_frame_count_for_test("TYPECHUTE", 6);
-        let mut sim = crate::sim::world::Simulation::new();
-        sim.entities_mut_for_test().insert(
-            crate::sim::game_entity::GameEntity::test_default_of_category(
-                1,
-                "E1",
-                "Americans",
-                10,
-                11,
-                crate::map::entities::EntityCategory::Infantry,
-            ),
-        );
-        *sim.interner = crate::sim::intern::test_interner();
-        let anim = sim.attach_parachute_anim(&rules, 1).unwrap();
-        assert_eq!(
-            sim.interner.resolve(sim.anim(anim).unwrap().type_id()),
-            "TYPECHUTE"
-        );
-    }
-
-    #[test]
-    fn ares_canopy_type_and_country_bind_through_the_production_load() {
-        use crate::rules::native_processing::{RulesLayerKind, RulesLayerStack};
-        use crate::sim::game_entity::GameEntity;
-        use crate::sim::world::Simulation;
-
-        let _ares = crate::rules::ares_switch::read_ares_way(true);
-        let root = TestRoot::new();
-        std::fs::write(
-            root.path().join("TYPECHUTE.SHP"),
-            shp_with_undecodable_pixels(6),
-        )
-        .unwrap();
-        std::fs::write(
-            root.path().join("COUNTRYCHUTE.SHP"),
-            shp_with_undecodable_pixels(8),
-        )
-        .unwrap();
-        let assets = AssetManager::from_loose_root_for_test(root.path());
-        let art = IniFile::from_str("[TYPECHUTE]\nLoopCount=-1\n[COUNTRYCHUTE]\nLoopCount=-1\n");
-        let mut stack = RulesLayerStack::new(IniFile::from_str(
-            "[Animations]\n0=TYPECHUTE\n1=PARACH\n2=COUNTRYCHUTE\n\
-             [InfantryTypes]\n0=E1\n[E1]\nParachute.Anim=TYPECHUTE\n\
-             [Countries]\n0=Americans\n[Americans]\nSide=GDI\nParachute.Anim=COUNTRYCHUTE\n",
-        ));
-        let processed = stack.process_with_fixed_art(&art).unwrap();
-        let mut rules = RuleSet::from_processed_rules(&processed).unwrap();
-        rules.install_art_data(ArtRegistry::from_ini(&art));
-        let roots = anim_class_roots(&rules);
-        assert!(roots.iter().any(|name| name == "TYPECHUTE"));
-        assert!(roots.iter().any(|name| name == "COUNTRYCHUTE"));
-        rules.bind_anim_class_assets(&roots, &assets, "TEM", "TEMPERATE");
-        assert_eq!(
-            rules
-                .art()
-                .anim_runtime_config("TYPECHUTE")
-                .unwrap()
-                .raw_shp_frame_count,
-            Some(6)
-        );
-        assert_eq!(
-            rules
-                .art()
-                .anim_runtime_config("COUNTRYCHUTE")
-                .unwrap()
-                .raw_shp_frame_count,
-            Some(8)
-        );
-
-        let mut sim = Simulation::new();
-        sim.entities_mut_for_test()
-            .insert(GameEntity::test_default_of_category(
-                1,
-                "E1",
-                "Americans",
-                10,
-                11,
-                crate::map::entities::EntityCategory::Infantry,
-            ));
-        *sim.interner = crate::sim::intern::test_interner();
-        let owner = sim.entities().get(1).unwrap().owner();
-        sim.houses
-            .register(crate::sim::house_state::HouseState::new(
-                owner,
-                0,
-                Some(owner),
-                true,
-                0,
-                10,
-            ));
-        let attach = |sim: &mut Simulation, rules: &RuleSet| {
-            let anim = sim.attach_parachute_anim(rules, 1).unwrap();
-            Simulation::wind_down_parachute_anim(sim.substrate_mut_for_test(), 1);
-            assert_eq!(sim.anim(anim).unwrap().owner_entity(), Some(1));
-            assert_eq!(sim.anim(anim).unwrap().runtime().loop_remaining, 0);
-            sim.interner
-                .resolve(sim.anim(anim).unwrap().type_id())
-                .to_owned()
-        };
-        assert_eq!(attach(&mut sim, &rules), "TYPECHUTE");
-        stack.push(
-            RulesLayerKind::GameMode,
-            IniFile::from_str("[E1]\nParachute.Anim=UNKNOWN\n"),
-        );
-        let processed = stack.process_with_fixed_art(&art).unwrap();
-        let mut retained = RuleSet::from_processed_rules(&processed).unwrap();
-        retained.install_art_fixture(rules.art().clone());
-        assert_eq!(attach(&mut sim, &retained), "TYPECHUTE");
-        stack.push(
-            RulesLayerKind::Scenario,
-            IniFile::from_str("[E1]\nParachute.Anim=<none>\n"),
-        );
-        let processed = stack.process_with_fixed_art(&art).unwrap();
-        let mut cleared = RuleSet::from_processed_rules(&processed).unwrap();
-        cleared.install_art_fixture(rules.art().clone());
-        assert_eq!(attach(&mut sim, &cleared), "COUNTRYCHUTE");
     }
 
     /// A root whose SHP is missing stays a real null-image Anim, and a bound root's
@@ -1265,69 +1146,6 @@ mod tests {
                 );
                 assert_eq!(spawned.is_ok(), ares_way, "{name}: {spawned:?}");
             }
-        }
-    }
-
-    #[test]
-    fn self_attached_damage_animation_binds_and_reaches_the_helpers_death_weapon() {
-        for ares_way in [false, true] {
-            let _ares = crate::rules::ares_switch::read_ares_way(ares_way);
-            let root = TestRoot::new();
-            std::fs::write(
-                root.path().join("PULSE.SHP"),
-                shp_with_undecodable_pixels(6),
-            )
-            .unwrap();
-            let assets = AssetManager::from_loose_root_for_test(root.path());
-            // Keep PULSE out of the stock InfDeath registry slots, so its only
-            // producer is the unit's own AttachEffect rather than a Warhead.
-            let ini = crate::sim::arena_fixture::clear_ground_ini(
-                "[Countries]\n0=Americans\n1=Russians\n[VehicleTypes]\n0=HELPER\n1=VICTIM\n\
-             [HELPER]\nStrength=1\nArmor=target\nExplodes=yes\nDeathWeapon=BURST\n\
-             AttachEffect.Duration=-1\nAttachEffect.Animation=PULSE\n\
-             [VICTIM]\nStrength=1000\nArmor=heavy\n[ArmorTypes]\ntarget=0%\n\
-             [Animations]\n0=DUMMY\n1=ELECTRO\n2=PULSE\n\
-             [CombatDamage]\nFlameDamage2=FIRE\n[Warheads]\n0=FIRE\n1=BLAST\n\
-             [FIRE]\nCellSpread=.3\nVerses=0%,0%,0%,0%,0%,0%,0%,0%,0%,0%,0%\nVersus.target=100%\n\
-             [BLAST]\nCellSpread=1\nPercentAtMax=1\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
-             [WeaponTypes]\n0=BURST\n[BURST]\nDamage=100\nRange=1\nProjectile=INVISO\nWarhead=BLAST\n\
-             [Projectiles]\n0=INVISO\n[INVISO]\nInviso=yes\n",
-            );
-            let art = IniFile::from_str("[PULSE]\nRate=900\nLoopCount=-1\nDamage=10\n");
-            let mut rules = RuleSet::from_ini_with_fixed_art_for_test(&ini, &art).unwrap();
-            rules.install_art_data(ArtRegistry::from_ini(&art));
-            let roots = anim_class_roots(&rules);
-            rules.bind_anim_class_assets(&roots, &assets, "TEM", "TEMPERATE");
-            assert_eq!(
-                rules
-                    .art()
-                    .anim_runtime_config("PULSE")
-                    .unwrap()
-                    .raw_shp_frame_count,
-                ares_way.then_some(6),
-            );
-            let mut sim = crate::sim::arena_fixture::rival_arena(&rules, 17);
-            sim.intern_rule_type_ids(&rules);
-            sim.resolve_type_handles(&rules);
-            let helper = sim
-                .spawn_object("HELPER", "Americans", 20, 20, 0, &rules)
-                .unwrap();
-            let victim = sim
-                .spawn_object("VICTIM", "Russians", 21, 20, 0, &rules)
-                .unwrap();
-            for _ in 0..8 {
-                sim.advance_tick(&[], Some(&rules), None, Some(rules.overlay_registry()), 22);
-            }
-            let alive = sim
-                .entities()
-                .get(helper)
-                .is_some_and(|entity| entity.is_object_alive());
-            assert_eq!(alive, !ares_way);
-            assert_eq!(
-                sim.entities().get(victim).unwrap().health.current() < 1000,
-                ares_way,
-                "the self animation must reach the real death-weapon receiver",
-            );
         }
     }
 

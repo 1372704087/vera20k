@@ -9,8 +9,9 @@ use super::*;
 use crate::app::frontend::shell_layout::setups_layout;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSound, UiSounds};
 use crate::map::rmg::{SeedDescription, saved_seeds};
 use crate::ui::shell::saved_file_input::{self, BrowserInputResult};
 use crate::ui::skirmish_shell::SkirmishShellState;
@@ -31,7 +32,7 @@ impl App {
     pub(super) fn open_skirmish_setups(
         renderer: &RendererState,
         frontend: &mut FrontendState,
-        process_assets: &ProcessAssets,
+        strings: &Strings,
     ) {
         let rows = frontend
             .multiplayer_shell_runtime
@@ -48,8 +49,8 @@ impl App {
         let maps = frontend.scenario_catalog.shell_maps();
         let map = maps.get(frontend.skirmish_shell_state.selected_map_idx);
         let map_name = map.map(|map| map.display_name.trim()).unwrap_or_default();
-        let empty = process_assets.csf_label("TXT_EMPTY_SLOT", "[EMPTY SLOT]");
-        let visible_rows = saved_browser_rows(&setups_layout(renderer, &frontend.screen));
+        let empty = strings.label("TXT_EMPTY_SLOT", "[EMPTY SLOT]");
+        let visible_rows = saved_browser_rows(&setups_layout(renderer, frontend));
         let mut browser = SavedSeedBrowserState::open_rows(
             SavedSeedMode::Save,
             rows,
@@ -73,24 +74,30 @@ impl App {
         skirmish_shell.setups_browser = None;
     }
 
+    /// Android: BACK on a setup prompt dismisses the box and stays on the page.
+    /// The box's own button keeps its flow (the Saved notice leaves there); a
+    /// confirmation answers No, so BACK never saves or deletes by itself.
+    pub(super) fn dismiss_skirmish_setups_prompt(state: &mut AppState) {
+        if let Some(browser) = state.frontend.skirmish_shell_state.setups_browser.as_mut() {
+            let _ = browser.take_prompt();
+        }
+        state.platform.window.request_redraw();
+    }
+
     fn show_setups_prompt(
         skirmish_shell: &mut SkirmishShellState,
-        process_assets: &ProcessAssets,
+        strings: &Strings,
         purpose: SetupPurpose,
         body: String,
         confirm: bool,
     ) {
-        let prompt = Self::saved_browser_prompt(process_assets, purpose, body, confirm);
+        let prompt = Self::saved_browser_prompt(strings, purpose, body, confirm);
         if let Some(browser) = skirmish_shell.setups_browser.as_mut() {
             browser.show_prompt(prompt);
         }
     }
 
-    fn save_skirmish_setup(
-        frontend: &mut FrontendState,
-        process_assets: &ProcessAssets,
-        name: &str,
-    ) {
+    fn save_skirmish_setup(frontend: &mut FrontendState, strings: &Strings, name: &str) {
         frontend.multiplayer_shell_runtime.save_named_setup(
             name,
             saved_seeds::new_slot_file_time(crate::util::time::SystemTime::now()),
@@ -100,18 +107,14 @@ impl App {
         let body = crate::i18n::tr_fill("VERA:SetupSaved", &[("name", &name)]);
         Self::show_setups_prompt(
             &mut frontend.skirmish_shell_state,
-            process_assets,
+            strings,
             SetupPurpose::Saved,
             body,
             false,
         );
     }
 
-    fn load_skirmish_setup(
-        frontend: &mut FrontendState,
-        process_assets: &ProcessAssets,
-        name: &str,
-    ) {
+    fn load_skirmish_setup(frontend: &mut FrontendState, strings: &Strings, name: &str) {
         let loaded = frontend.multiplayer_shell_runtime.load_named_setup(
             name,
             &mut frontend.skirmish_shell_state,
@@ -128,7 +131,7 @@ impl App {
                 let body = crate::i18n::tr_fill("VERA:SetupMapMissing", &[("name", &name)]);
                 Self::show_setups_prompt(
                     &mut frontend.skirmish_shell_state,
-                    process_assets,
+                    strings,
                     SetupPurpose::Error,
                     body,
                     false,
@@ -139,7 +142,7 @@ impl App {
 
     fn apply_skirmish_setups_outcome(
         frontend: &mut FrontendState,
-        process_assets: &ProcessAssets,
+        strings: &Strings,
         outcome: SetupOutcome,
     ) {
         match outcome {
@@ -148,11 +151,11 @@ impl App {
             SetupOutcome::Save { description, .. } => {
                 let name = String::from_utf16_lossy(description.units());
                 if name.trim().is_empty() {
-                    let body = process_assets
-                        .csf_label("TXT_MUSTENTER_DESCRIPTION", "You must enter a description!");
+                    let body =
+                        strings.label("TXT_MUSTENTER_DESCRIPTION", "You must enter a description!");
                     Self::show_setups_prompt(
                         &mut frontend.skirmish_shell_state,
-                        process_assets,
+                        strings,
                         SetupPurpose::EmptyDescription,
                         body,
                         false,
@@ -165,22 +168,22 @@ impl App {
                     };
                     Self::show_setups_prompt(
                         &mut frontend.skirmish_shell_state,
-                        process_assets,
+                        strings,
                         purpose,
                         body,
                         true,
                     );
                 } else {
-                    Self::save_skirmish_setup(frontend, process_assets, &name);
+                    Self::save_skirmish_setup(frontend, strings, &name);
                 }
             }
-            SetupOutcome::Load(name) => Self::load_skirmish_setup(frontend, process_assets, &name),
+            SetupOutcome::Load(name) => Self::load_skirmish_setup(frontend, strings, &name),
             SetupOutcome::Delete(name) => {
                 let body = crate::i18n::tr_fill("VERA:SetupDelete", &[("name", &name)]);
                 let purpose = SetupPurpose::Delete { file_name: name };
                 Self::show_setups_prompt(
                     &mut frontend.skirmish_shell_state,
-                    process_assets,
+                    strings,
                     purpose,
                     body,
                     true,
@@ -192,7 +195,7 @@ impl App {
     fn resolve_skirmish_setups_prompt(
         renderer: &RendererState,
         frontend: &mut FrontendState,
-        process_assets: &ProcessAssets,
+        strings: &Strings,
         affirmative: bool,
     ) {
         let Some(browser) = frontend.skirmish_shell_state.setups_browser.as_mut() else {
@@ -205,10 +208,10 @@ impl App {
             SetupPurpose::EmptyDescription => browser.focus_edit(),
             SetupPurpose::Saved => Self::close_skirmish_setups(&mut frontend.skirmish_shell_state),
             SetupPurpose::Overwrite { file_name, .. } if affirmative => {
-                Self::save_skirmish_setup(frontend, process_assets, &file_name);
+                Self::save_skirmish_setup(frontend, strings, &file_name);
             }
             SetupPurpose::Delete { file_name } if affirmative => {
-                let rows = saved_browser_rows(&setups_layout(renderer, &frontend.screen));
+                let rows = saved_browser_rows(&setups_layout(renderer, frontend));
                 (frontend.multiplayer_shell_runtime).delete_named_setup(&file_name);
                 if let Some(browser) = frontend.skirmish_shell_state.setups_browser.as_mut() {
                     browser.remove_entry(&file_name, rows);
@@ -219,37 +222,34 @@ impl App {
     }
 
     fn apply_skirmish_setups_input(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
-        match_state: &MatchState,
-        process_assets: &ProcessAssets,
-        sfx_player: &mut Option<SfxPlayer>,
+        strings: &Strings,
+        sounds: &mut UiSounds,
         results: Vec<BrowserInputResult<String>>,
     ) {
         for result in results {
             match result {
                 BrowserInputResult::Outcome(outcome) => {
-                    Self::apply_skirmish_setups_outcome(frontend, process_assets, outcome)
+                    Self::apply_skirmish_setups_outcome(frontend, strings, outcome)
                 }
                 BrowserInputResult::PromptAnswer(answer) => {
-                    Self::resolve_skirmish_setups_prompt(renderer, frontend, process_assets, answer)
+                    Self::resolve_skirmish_setups_prompt(renderer, frontend, strings, answer)
                 }
-                BrowserInputResult::Cue(cue) => {
-                    Self::play_page_cue(frontend, match_state, process_assets, sfx_player, cue)
-                }
+                BrowserInputResult::Cue(cue) => sounds.push(UiSound::from(cue)),
             }
         }
         window.request_redraw();
     }
 
     pub(super) fn handle_skirmish_setups_key(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         match_state: &MatchState,
-        process_assets: &ProcessAssets,
-        sfx_player: &mut Option<SfxPlayer>,
+        strings: &Strings,
+        sounds: &mut UiSounds,
         code: Option<KeyCode>,
         text: Option<&str>,
     ) {
@@ -258,22 +258,14 @@ impl App {
         };
         // Esc leaves the page through Back when no message box is up.
         let results = saved_file_input::key(browser, code, text);
-        Self::apply_skirmish_setups_input(
-            window,
-            renderer,
-            frontend,
-            match_state,
-            process_assets,
-            sfx_player,
-            results,
-        );
+        Self::apply_skirmish_setups_input(window, renderer, frontend, strings, sounds, results);
         Self::update_skirmish_setups_scroll(
             window,
             renderer,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
+            strings,
+            sounds,
             false,
         );
     }
@@ -281,12 +273,12 @@ impl App {
     /// Each frame, and on a pointer move: the scroll repeat, a held thumb
     /// and the edit's scroll.
     pub(super) fn update_skirmish_setups_scroll(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         match_state: &MatchState,
-        process_assets: &ProcessAssets,
-        sfx_player: &mut Option<SfxPlayer>,
+        strings: &Strings,
+        sounds: &mut UiSounds,
         pointer_moved: bool,
     ) {
         if pointer_moved {
@@ -295,12 +287,12 @@ impl App {
                 renderer,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
+                strings,
+                sounds,
                 None,
             );
         }
-        let layout = setups_layout(renderer, &frontend.screen);
+        let layout = setups_layout(renderer, frontend);
         let extent = (
             renderer.render_width(&frontend.screen),
             renderer.render_height(&frontend.screen),
@@ -312,15 +304,15 @@ impl App {
     }
 
     pub(super) fn skirmish_setups_pointer(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         match_state: &MatchState,
-        process_assets: &ProcessAssets,
-        sfx_player: &mut Option<SfxPlayer>,
+        strings: &Strings,
+        sounds: &mut UiSounds,
         down: Option<bool>,
     ) {
-        let layout = setups_layout(renderer, &frontend.screen);
+        let layout = setups_layout(renderer, frontend);
         let extent = (
             renderer.render_width(&frontend.screen),
             renderer.render_height(&frontend.screen),
@@ -330,14 +322,6 @@ impl App {
             return;
         };
         let results = saved_file_input::pointer(browser, &layout, extent, pointer, down);
-        Self::apply_skirmish_setups_input(
-            window,
-            renderer,
-            frontend,
-            match_state,
-            process_assets,
-            sfx_player,
-            results,
-        );
+        Self::apply_skirmish_setups_input(window, renderer, frontend, strings, sounds, results);
     }
 }

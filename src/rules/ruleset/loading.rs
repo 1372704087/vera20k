@@ -55,14 +55,10 @@ impl RuleSet {
         rules.ares_kept_off = processed.ares_inputs().kept_off(&reads);
         rules.phobos = crate::rules::phobos_switch::decide(&reads, processed.phobos_required());
         rules.kratos = processed.kratos_inputs().decide(&reads);
-        rules.npatch = processed.npatch_inputs().decide(&reads);
-        if rules.phobos() && !rules.ares {
-            for (category, name, retained) in processed.super_weapon_techno_states() {
-                if let Some(handle) = rules.object_category_index.get(category, name) {
-                    rules.object_list[handle.0 as usize].bind_phobos_designator_ranges(retained);
-                }
-            }
-        }
+        let npatch_inputs = processed.npatch_inputs();
+        let npatch_global = rules.general.npatch_enabled;
+        rules.npatch = npatch_inputs.decide(npatch_global, &reads);
+        rules.npatch_fixes = npatch_inputs.fixes(npatch_global);
         rules.reads_ares_way = processed.native_registry_state().reads_ares_way();
         rules.apply_ra2(crate::util::ra2_launch::enabled());
         Ok(rules)
@@ -2215,6 +2211,7 @@ impl RuleSet {
             phobos: false,
             kratos: false,
             npatch: false,
+            npatch_fixes: false,
             ra2: false,
             reads_ares_way: false,
             ares_global_controls: processed.ares_global_controls().clone(),

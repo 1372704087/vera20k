@@ -1,12 +1,12 @@
 <img src="docs/images/new-conscirpt-hero-image.png" alt="Ảnh bìa VERA20K" width="100%">
 
 <p align="center" dir="ltr">
-  <strong>Tiếng Việt</strong> · <a href="README.sv.md" lang="sv">Svenska</a> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <a href="README.zh-TW.md" lang="zh-TW">繁體中文</a> · <a href="README.de.md" lang="de">Deutsch</a> · <a href="README.ar.md" lang="ar" dir="rtl">العربية</a> · <a href="README.es.md" lang="es">Español</a> · <a href="README.ja.md" lang="ja">日本語</a> · <a href="README.ru.md" lang="ru">Русский</a> · <a href="README.th.md" lang="th">ไทย</a> · <a href="README.tr.md" lang="tr">Türkçe</a> · <a href="README.md" lang="en">English</a>
+  <strong>Tiếng Việt</strong> · <a href="README.sv.md" lang="sv">Svenska</a> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <a href="README.zh-TW.md" lang="zh-TW">繁體中文</a> · <a href="README.de.md" lang="de">Deutsch</a> · <a href="README.ar.md" lang="ar" dir="rtl">العربية</a> · <a href="README.es.md" lang="es">Español</a> · <a href="README.ja.md" lang="ja">日本語</a> · <a href="README.ko.md" lang="ko">한국어</a> · <a href="README.ru.md" lang="ru">Русский</a> · <a href="README.th.md" lang="th">ไทย</a> · <a href="README.tr.md" lang="tr">Türkçe</a> · <a href="README.md" lang="en">English</a>
 </p>
 <p align="center" dir="ltr">
   <a href="https://github.com/YuriPlanet/vera20k/actions/workflows/linux.yml?query=branch%3Amain" title="Lần chạy gần nhất của bài kiểm thử thư viện trên Linux (chạy thủ công)"><img src="https://github.com/YuriPlanet/vera20k/actions/workflows/linux.yml/badge.svg?branch=main" alt="Kiểm thử thư viện trên Linux" height="23" align="middle"></a>
   <a href="https://github.com/YuriPlanet/vera20k/actions/workflows/windows.yml?query=branch%3Amain" title="Lần chạy gần nhất của bài kiểm thử thư viện trên Windows (chạy thủ công)"><img src="https://github.com/YuriPlanet/vera20k/actions/workflows/windows.yml/badge.svg?branch=main" alt="Kiểm thử thư viện trên Windows" height="23" align="middle"></a>
-  <a href="https://discord.gg/kmjRUn5m5F"><img src="https://raster.shields.io/badge/dynamic/xml.png?url=https://badgen.net/discord/online-members/kmjRUn5m5F&amp;query=substring-after%28/%2A/%40aria-label%2C%20%27%3A%20%27%29&amp;label=VERA20K%20Discord&amp;style=flat&amp;color=5865F2&amp;logo=discord&amp;logoColor=white&amp;cacheSeconds=3600" alt="Tham gia Discord" height="23" align="middle"></a>
+  <a href="https://discord.gg/kmjRUn5m5F"><img src="https://img.shields.io/badge/dynamic/xml?url=https://badgen.net/discord/online-members/kmjRUn5m5F&amp;query=substring-after%28/%2A/%40aria-label%2C%20%27%3A%20%27%29&amp;label=VERA20K%20Discord&amp;style=flat&amp;color=5865F2&amp;logo=discord&amp;logoColor=white&amp;cacheSeconds=3600" alt="Tham gia Discord" height="23" align="middle"></a>
   <img src="https://img.shields.io/badge/VERA20K_QQ-1097193563-1EBAFC?style=flat&amp;logo=qq&amp;logoColor=white" alt="Nhóm QQ (VERA20K)" height="23" align="middle">
   <img src="https://img.shields.io/badge/RA20K.com_QQ-319832195-1EBAFC?style=flat&amp;logo=qq&amp;logoColor=white" alt="Nhóm QQ (RA20K.com)" height="23" align="middle">
 </p>
@@ -31,12 +31,11 @@ dự án.
 
 Gặp khó khăn? Xem [trang trợ giúp](https://vera20k.org/help) (tiếng Anh).
 
-## Mục tiêu dự án
+Chơi trên Nintendo Switch? Hãy thử [bản homebrew không chính thức](https://gitee.com/chumenzuoguai/vera20k-switch/releases) của chumenzuoguai.
 
-1. Giữ nguyên lối chơi, hình ảnh và không khí của Red Alert 2: Yuri's Revenge gốc.
-2. Hỗ trợ những trận đánh lớn hơn trên bản đồ 500×500 với tối đa **20.000 đơn vị**, **120 ô người chơi** trong chế độ Skirmish ngoại tuyến và **30 ô** khi chơi qua mạng LAN hoặc Internet.
-3. Đưa vào các tính năng RTS quen thuộc và cả một số tính năng chưa từng có.
-4. Client chơi mạng tích hợp sẵn
+## Tình trạng
+
+Chế độ Skirmish và các trận qua LAN hoặc Internet đã chơi được. VERA20K còn có những tính năng mà bản gốc chưa từng có, như lệnh đội hình, biến dạng địa hình và chế độ RA2. Mod và bản đồ cũng có thể thêm mã riêng bằng [mô-đun Wasm](docs/wasm-modules/guide.md). Các chiến dịch vẫn chưa xong. Tiếp theo, chúng tôi muốn làm xong chúng, giúp các trận lớn chạy tốt trên máy tính cũ và thêm chế độ chơi và tính năng mới. Chúng tôi cũng muốn sửa lỗi, cải thiện trình tạo bản đồ ngẫu nhiên và làm giao diện tốt hơn, nhất là cho phần chơi nhiều người.
 
 ## Đóng góp
 
@@ -85,6 +84,8 @@ cp config.toml.example config.toml
 cargo run --release --bin vera20k
 ```
 
+Giờ thì trò chơi sẽ khởi động. Chúc bạn phát triển và thử nghiệm vui vẻ!
+
 ## Cách chúng tôi làm việc
 
 Phần lớn mã được viết bởi các AI coding agent. Chúng dùng Ghidra để nghiên cứu engine gốc, sau đó
@@ -109,7 +110,8 @@ trong `VERA.INI`. Các tùy chọn riêng của VERA nằm trong mục `[VERA]`.
 
 Thiết lập phòng chờ, mod và bản đồ có thể thay đổi luật chơi của từng trận. Mod và bản đồ có thể
 dùng tệp INI để bật các tính năng của [Ares](docs/ares.md), [Phobos](docs/phobos.md) và [Kratos](docs/kratos.md) mà VERA20K
-hỗ trợ. Mod cũng có thể bật Ares bằng cách kèm theo tệp `ares.mix`. Phobos có trong mọi bản dựng và được bật từ tệp INI của mod hoặc bản đồ.
+hỗ trợ. Mod cũng có thể bật Ares bằng cách kèm theo tệp `ares.mix`. Một số tính năng của Phobos
+chưa có trong trò chơi vì vẫn chưa được chuyển sang.
 
 Để tự làm mod, hãy bắt đầu với [hướng dẫn làm mod](docs/modding.md).
 
@@ -137,6 +139,26 @@ Các hình thức chi trả cho người đóng góp:
   <a href="https://www.youtube.com/@haojunyang2337"><img src="docs/images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang"></a>
   VERA20K được giới thiệu trên kênh <a href="https://www.youtube.com/@haojunyang2337">HaoJun Yang</a>.<br>
   <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 trên VERA20K 0.41</a><br clear="all">
+</p>
+
+## Trình chỉnh sửa bản đồ
+
+<p>
+  <a href="https://github.com/996666925/ra2-map-editor"><img src="https://ra2.diy/favicon.svg" width="64" height="64" align="left" alt="YR Map Editor"></a>
+  <a href="https://github.com/996666925/ra2-map-editor">YR Map Editor</a><br>
+  Tạo bản đồ cho Yuri’s Revenge rồi chơi thử trong VERA20K.<br clear="all">
+</p>
+
+<p>
+  <a href="https://play.thaira2.com/fa2/"><img src="https://play.thaira2.com/fa2/assets/fa2/logo.png" width="64" height="64" align="left" alt="RA2:YR web map editor"></a>
+  <a href="https://play.thaira2.com/fa2/">RA2:YR web map editor</a> của THAI RA2 LOVERS<br>
+  Tạo bản đồ cho Yuri’s Revenge ngay trong trình duyệt bằng tệp game của bạn.<br clear="all">
+</p>
+
+<p>
+  <a href="https://github.com/handama/FA2sp/releases"><img src="https://avatars.githubusercontent.com/u/55939089?s=128" width="64" height="64" align="left" alt="handama"></a>
+  <a href="https://github.com/handama/FA2sp/releases">FA2sp HDM Edition</a> của handama<br>
+  Tạo bản đồ cho Yuri’s Revenge trên Windows, với nhiều công cụ và bản sửa lỗi bổ sung.<br clear="all">
 </p>
 
 ## Ghi công và pháp lý

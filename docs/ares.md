@@ -59,7 +59,7 @@ started with.
 A save records no Ares capability; a save from an older build with the retired `ares`
 feature does not load.
 
-Ares combines with the `phobos` build feature and with NPatch, which every build holds and whose
+Ares combines with Phobos and with NPatch, which every build holds and whose
 game data switches on, and every implemented feature must keep working when they are present.
 The rule and the pattern for two extensions touching one native site are in
 [NPatch](npatch.md#cross-extension-compatibility).
@@ -75,7 +75,7 @@ Campaign, observer and generated-map presentation retain their existing paths;
 country row flags and status use the country presentation chain, and this
 support does not certify whole-frame parity.
 
-For offline CnCNet campaign launches, every game passes the client's explicit `Scenario`
+For offline CnCNet campaign launches using the game's BATTLEMD catalog, VERA passes the client's explicit `Scenario`
 independently of campaign record 0, as the upstream spawner's
 `StartScenario(ScenarioName, 1, 0)` call does. The retained first record supplies its real CD,
 final movie and continuation identity even when its authored Scenario differs. `CampaignID`
@@ -85,6 +85,13 @@ game keeps the Side 0/1 admission. This does not change named campaigns in VERA'
 The [native prefix controls](../tools/input_oracle/campaign_start_prefix.md) demonstrate
 filename/index/CD independence; they do not certify the installed legacy mod spawner,
 complete mission loading or all downstream campaign extensions.
+
+When a mod supplies a launcher mission list, a matching `Scenario` starts the
+listed mission with its CD and final movie. Disabled missions are refused.
+Loose mission maps come from the files selected when the mod was opened.
+Unlisted external scenarios such as a generated `spawnmap.ini` retain record
+0 for metadata, including when its own mission is disabled. An unlisted nested
+scenario must resolve inside the launch file's directory.
 
 Supported extensions:
 
@@ -296,9 +303,10 @@ Supported extensions:
   airburst, `StartInMultiplayer.Types` and `.WithConst`, the aircraft `Dock=`
   click, HunterSeeker flight and terrain fire.
 - [Building hooks](ares-building-hooks.md): the `Wall=` any-wall query, gates on
-  walls, trench lines and trench traversal (event 0x60), custom foundation
-  pips, Ares tunnels (`[TunnelTypes]`, `Tunnel=`), `Passengers.Allowed` and
-  `Passengers.Disallowed`, and the firestorm zone rebuild.
+  walls, trench lines, the trench frame and trench traversal (event 0x60),
+  custom foundation pips, Ares tunnels (`[TunnelTypes]`, `Tunnel=`),
+  `Passengers.Allowed` and `Passengers.Disallowed`, and the firestorm zone
+  rebuild.
 - [Reverse engineering, unit selling and the Secret Lab](ares-reverse-engineering.md):
   grinder reverse engineering with its trigger events and
   `SpyEffect.UndoReverseEngineer`, `UnitSell`/`Unsellable` sales on a depot,

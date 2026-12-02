@@ -14,6 +14,7 @@ use crate::util::time::Instant;
 use anyhow::Result;
 use vera20k_gui::Prop;
 
+use crate::app::frontend::main_menu_shell_render as main_menu;
 use crate::app::frontend::menu_page_render::{
     FamilyFrame, PanelState, encode_family_page, family_art_ready, page_tree,
 };
@@ -22,11 +23,13 @@ use crate::app::frontend::shell_pass::TexturedDraw;
 use crate::app::frontend::skirmish_shell_render::gui_paint::{GuiStyle, PageArt, paint_gui_into};
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::hud_paint::{HudPaint, Material};
+use crate::render::movie_backdrop::WidePage;
 use crate::render::shell_paint::{
     self, DIALOG_BACKGROUND_DEPTH, PARENT_BACKGROUND_DEPTH, SHELL_TEXT_RGB_ENABLED,
 };
@@ -44,17 +47,13 @@ pub(crate) fn render_campaign_score_page(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> Result<bool> {
     if frontend.campaign_score_page.is_none()
-        || !family_art_ready(
-            renderer,
-            frontend,
-            process_assets,
-            &persistence.options_profile,
-        )
+        || !family_art_ready(renderer, frontend, process_assets, settings)
     {
         return Ok(false);
     }
@@ -111,7 +110,8 @@ pub(crate) fn render_campaign_score_page(
         } else {
             page.poll_emblem_animation(now)
         };
-        (page.layout(width, height, fills_window), frame)
+        let wide = frontend.wide_menus;
+        (page.layout(width, height, fills_window, wide), frame)
     };
     let rect_of = |id| layout.control_rect(id);
     let mut tree = page_tree(
@@ -133,7 +133,7 @@ pub(crate) fn render_campaign_score_page(
     let status = hovered
         .and_then(|id| dialog.control(id))
         .and_then(|control| control.tooltip_key)
-        .map(|key| process_assets.csf_text(key))
+        .map(|key| strings.text(key))
         .unwrap_or_default();
 
     {
@@ -206,7 +206,7 @@ pub(crate) fn render_campaign_score_page(
             &renderer.bit_font,
             frontend,
             match_state,
-            process_assets,
+            strings,
             None,
             gui,
             root,
@@ -235,7 +235,20 @@ pub(crate) fn render_campaign_score_page(
         &tree,
     );
     frame.over = paint;
-    if let Some(art) = frontend.campaign_score_art.as_ref() {
+    let art = frontend.campaign_score_art.as_ref();
+    // VERA's wide page has the player's picture for the side in SCRBK's
+    // place, or else SCRBK and that blurred beside it.
+    let picture = layout.page.is_wide().then(|| {
+        let page = WidePage::campaign_score(campaign_page.side);
+        let background = layout.background;
+        main_menu::wide_aligned_draws(renderer, frontend, &layout.page, background, page)
+    });
+    let pictured = matches!(picture, Some(Some(_)));
+    frame.wide = picture.map(|picture| {
+        let blurred = || art.and_then(|art| art.wide_background.as_ref());
+        picture.unwrap_or_else(|| main_menu::wide_blurred_draws(&layout.page, blurred()))
+    });
+    if let Some(art) = art {
         let background = layout.background;
         let mut background_sprites = Vec::with_capacity(1);
         // Paint mode 1's `Background_Overlay` (`0x0072E730` from
@@ -252,10 +265,12 @@ pub(crate) fn render_campaign_score_page(
             [background.w as f32, background.h as f32],
             PARENT_BACKGROUND_DEPTH,
         );
-        frame.under.push(TexturedDraw {
-            texture: &art.texture,
-            instances: background_sprites,
-        });
+        if !pictured {
+            frame.under.push(TexturedDraw {
+                texture: &art.texture,
+                instances: background_sprites,
+            });
+        }
         if let (Some(strip), Some(frame_index)) = (art.scrt.as_ref(), scrt_frame)
             && let Some(entry) = strip.frames.get(frame_index).copied()
         {
@@ -284,15 +299,15 @@ pub(crate) fn render_campaign_score_page(
             });
         }
     } else {
-        frame.backdrop = true;
+        frame.backdrop = !layout.page.is_wide();
     }
     encode_family_page(
         platform,
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         encoder,
         destination,
         frame,

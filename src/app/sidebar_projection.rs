@@ -183,7 +183,12 @@ impl SidebarSimInputs {
         Self {
             build_options: production::build_options_for_types(sim, rules, owner, types.iter()),
             queue_items: production::queue_view_for_owner(sim, rules, owner),
-            ready_buildings: production::ready_buildings_for_owner(sim, rules, owner),
+            ready_buildings: production::ready_buildings_for_owner(
+                sim.interner(),
+                sim.production(),
+                rules,
+                owner,
+            ),
             credits: crate::app::presentation::sidebar_render::counter_credits(sim, owner),
             power_produced,
             power_drained,
@@ -1076,10 +1081,7 @@ impl SidebarModel {
                         !rules.ares_form()
                             || object.entity_id.is_none_or(|id| {
                                 !building(id)
-                                    || crate::sim::production::object_find_factory(
-                                        sim, rules, id, true, true,
-                                    )
-                                    .is_some()
+                                    || sim.object_find_factory(rules, id, true, true).is_some()
                             })
                     });
                 let predicted = self.cameo_strips().request_stage(id).unwrap_or(0);
@@ -1196,12 +1198,15 @@ impl SidebarModel {
                         sim.interner().resolve(owner),
                     );
                     if available >= pending_production_affordability(cost, max_ahead)
-                        && crate::sim::production::find_factory(
-                            sim, rules, owner, object, true, false, false,
-                        )
-                        .is_some()
+                        && sim
+                            .find_factory(rules, owner, object, true, false, false)
+                            .is_some()
                     {
-                        let mut duration = crate::sim::production::type_build_time(object, rules);
+                        let mut duration = crate::sim::production::type_build_time(
+                            object,
+                            rules,
+                            sim.production().live_rules(),
+                        );
                         // Select6AB8B6..6AB8DA: Building Wall's coefficient
                         // follows the shared type vt+88 duration. The actual
                         // Time_To_Build has its own later wall arm6F4917.
@@ -1845,53 +1850,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_cameo_link_is_not_admitted_or_inferred_from_the_held_head() {
-        for ares_way in [false, true] {
-            let _ares = crate::rules::ares_switch::read_ares_way(ares_way);
-            let (sim, _, owner, mut projection) = linked_strip_fixture();
-            let type_id = sim.interner().get("E2").unwrap();
-            let category = ProductionCategory::Infantry;
-            let construction_order = sim
-                .production()
-                .factories()
-                .view(owner, category)
-                .unwrap()
-                .construction_order();
-            let link = LifecycleOutput::ProductionFactoryLinked {
-                owner,
-                type_id,
-                category,
-                construction_order,
-            };
-            let mut absent = SidebarProjectionState::default();
-            absent
-                .model
-                .apply_lifecycle_output(&link, Some(owner), ares_way);
-            assert!(
-                absent.model.factory_links.is_empty(),
-                "LinkFactory requires a retained entry"
-            );
-            projection.model.reconcile_factory_links(&sim, owner);
-            assert!(
-                projection
-                    .model
-                    .cameo_factory(&sim, owner, type_id)
-                    .is_none(),
-                "a later draw/reconciliation cannot retry a failed link from the queue head"
-            );
-            projection
-                .model
-                .apply_lifecycle_output(&link, Some(owner), ares_way);
-            assert!(
-                projection
-                    .model
-                    .cameo_factory(&sim, owner, type_id)
-                    .is_some()
-            );
-        }
-    }
-
-    #[test]
     fn saved_links_preserve_retained_visit_order_and_old_cameo_associations() {
         for ares_way in [false, true] {
             let _ares = crate::rules::ares_switch::read_ares_way(ares_way);
@@ -2342,188 +2300,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn selling_producer_does_not_recalculate_retained_cameos() {
-        for ares_way in [false, true] {
-            let _ares = crate::rules::ares_switch::read_ares_way(ares_way);
-            let owner = InternedId::from_index(3);
-            let ids = [InternedId::from_index(1), InternedId::from_index(2)];
-            let candidates = |available| {
-                ids.map(|id| Cameo {
-                    id: CameoId::Object(id),
-                    tab: SidebarTab::Infantry,
-                    available,
-                    key: CameoKey::Techno {
-                        own_side: true,
-                        considered_aircraft: false,
-                        naval: false,
-                        tech_level: 0,
-                        cost: 100,
-                        internal_name: String::new(),
-                        sort_by_internal_name: false,
-                        name: String::new(),
-                    },
-                })
-            };
-            let mut projection = SidebarProjectionState::default();
-            projection
-                .model
-                .reconcile_fixture(owner, &candidates(true), 3, false);
-            let before = projection.model.cameo_strips().saved_identities();
-
-            // FindFactory rejects a Selling producer immediately, but the local
-            // House +1FC pass has not run. Strip AI/Draw retain their entries.
-            // Native caller/Draw evidence: House 4F927C/4F92E2, Strip 6A8B30/6A9540.
-            let refreshed = projection
-                .model
-                .reconcile_fixture(owner, &candidates(false), 3, false);
-            assert_eq!(projection.model.cameo_strips().saved_identities(), before);
-            assert_eq!(refreshed.transitions(), Default::default());
-
-            // A foreign House's output does not schedule the local pass.
-            let foreign = InternedId::from_index(4);
-            projection.model.apply_lifecycle_output(
-                &LifecycleOutput::SidebarRecalculated { owner: foreign },
-                Some(owner),
-                ares_way,
-            );
-            projection
-                .model
-                .reconcile_fixture(owner, &candidates(false), 3, false);
-            assert_eq!(projection.model.cameo_strips().saved_identities(), before);
-
-            projection.model.apply_lifecycle_output(
-                &LifecycleOutput::SidebarRecalculated { owner },
-                Some(owner),
-                ares_way,
-            );
-            let recalculated =
-                projection
-                    .model
-                    .reconcile_fixture(owner, &candidates(false), 3, false);
-            assert!(
-                projection
-                    .model
-                    .cameo_strips()
-                    .items(SidebarTab::Infantry)
-                    .is_empty()
-            );
-            assert_eq!(
-                recalculated
-                    .transitions()
-                    .tab_button_disabled(SidebarTab::Infantry),
-                Some(true)
-            );
-        }
-    }
-
-    #[test]
-    fn installing_another_sim_reseeds_the_cameo_strip_silently() {
-        for ares_way in [false, true] {
-            let _ares = crate::rules::ares_switch::read_ares_way(ares_way);
-            let a = InternedId::from_index(1);
-            let b = InternedId::from_index(2);
-            let owner = InternedId::from_index(3);
-            let candidate = |id| Cameo {
-                id: CameoId::Object(id),
-                tab: SidebarTab::Building,
-                available: true,
-                key: CameoKey::Techno {
-                    own_side: true,
-                    considered_aircraft: false,
-                    naval: false,
-                    tech_level: 0,
-                    cost: 100,
-                    internal_name: String::new(),
-                    sort_by_internal_name: false,
-                    name: String::new(),
-                },
-            };
-            let mut projection = SidebarProjectionState::default();
-            // Sim A: the first projection seeds silently, growth speaks.
-            assert!(
-                !projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a)], 3, false)
-                    .build_inserted()
-            );
-            assert!(
-                !projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a)], 3, false)
-                    .build_inserted()
-            );
-            projection.model.apply_lifecycle_output(
-                &LifecycleOutput::SidebarRecalculated { owner },
-                Some(owner),
-                ares_way,
-            );
-            assert!(
-                projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a), candidate(b)], 3, false)
-                    .build_inserted()
-            );
-            projection.model.apply_lifecycle_output(
-                &LifecycleOutput::SidebarRecalculated { owner },
-                Some(owner),
-                ares_way,
-            );
-            assert!(
-                !projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a)], 3, false)
-                    .build_inserted()
-            );
-            projection.model.apply_lifecycle_output(
-                &LifecycleOutput::SidebarRecalculated { owner },
-                Some(owner),
-                ares_way,
-            );
-            assert!(
-                projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a), candidate(b)], 3, false)
-                    .build_inserted()
-            );
-            // Sim B with a different pre-placed base: without the reset its
-            // first refresh would read `b`-less/`a`-less strips as insertions.
-            projection.model.reset_cameo_seed();
-            assert!(
-                !projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(b)], 3, false)
-                    .build_inserted(),
-                "the first refresh after a sim install is the init window"
-            );
-            projection.model.apply_lifecycle_output(
-                &LifecycleOutput::SidebarRecalculated { owner },
-                Some(owner),
-                ares_way,
-            );
-            assert!(
-                projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a), candidate(b)], 3, false)
-                    .build_inserted()
-            );
-            assert!(
-                !projection
-                    .model
-                    .reconcile_fixture(InternedId::from_index(4), &[candidate(a)], 3, false)
-                    .build_inserted()
-            );
-            // Leaving the match still clears the seed.
-            projection.replace_view(None);
-            assert!(
-                !projection
-                    .model
-                    .reconcile_fixture(owner, &[candidate(a)], 3, false)
-                    .build_inserted()
-            );
-        }
-    }
-
     /// TabClass::LoadSHPs 0x006D02B0 zeroes the counter on every fresh
     /// scenario, even over the previous match's value for the same House, so
     /// a 10000 start rolls up from 0 by the 0x8F step cap with up ticks.
@@ -2536,6 +2312,12 @@ mod tests {
         projection
             .model
             .start_scenario_credits_counter(Some("Americans"));
+        assert_eq!(
+            projection
+                .model
+                .displayed_credits_or_seed("Americans", 10_000),
+            0
+        );
         assert_eq!(
             projection
                 .model

@@ -156,6 +156,7 @@ check a mod's terms before you use it here. VERA20k doesn't support such mods.
 | `veraui.ini` | Lays out the match screen: which edge the sidebar and the command bar sit on, where the sidebar's parts sit, which it has, and how big it is. See [interface layout](interface-layout.md). |
 | `mod.ini` | Supplies display information, resource filenames and extension requirements. Optional. |
 | An `hd_art` folder | An HD art pack: 2x pictures the game draws instead of the original art when HD art is on. Players need not share it. See [HD art](hd-art.md). |
+| A `widescreen` folder | Pictures for the widescreen menus, score pages and loading screens. See [widescreen pictures](widescreen.md). |
 | `mod-files.txt` | Lists the mod's files, so players can check their copy. The game writes it for you: see [Check a mod's files](#check-a-mods-files). Optional. |
 
 #### Mods distributed in parts
@@ -268,19 +269,28 @@ The folder name is only the choice saved by the menu. Its loading rules come fro
 
 An extracted CnCNet client folder can go straight into `Mods`. Put the folder
 containing `Resources/ClientDefinitions.ini` and the game archives there, then
-choose it as above. VERA uses its `MPMapsPath` catalog. A client whose files
-use other names declares them in `mod.ini`; VERA doesn't guess them. A folder
+choose it as above. VERA uses its `MPMapsPath` catalog. It can read static
+filename changes from a DLL’s patch table, or use the names supplied in
+`mod.ini`. See [INI roots and archive names](ini-roots.md). A folder
 that ships the Ares DLL and its injection list uses VERA's own Ares reader.
 VERA also uses the client theme's `splashScreen.png` and skirmish lobby
 background when present. It reads the configured `BackgroundTexture` from
 `SkirmishLobby.ini` or looks for `gamelobbybg.png`, and draws its setup controls
 over the artwork.
 
-This import opens offline Skirmish with the supported maps and modes. It applies
-their plain mode INIs and uses VERA's game options. Client-only forced settings,
-random maps, campaigns specific to the client, and multiplayer through the
-imported catalog are outside this path. An explicit loading section in
-`mod.ini` takes precedence over the client folder's files.
+In **Single Player → New Campaign**, VERA shows the missions listed by the
+client, in the order the author chose. VERA reads the client’s battle list in
+`INI/`, including `BattleFSFileName` and numbered campaign buttons. A story
+selector can name a separate list for each entry in `[ChapterButtons]`.
+Select a mission and press
+**Start**. The map itself must be present as a readable file or in a mounted
+game archive. The client folder does not need a multiplayer map list for this.
+
+Offline Skirmish uses the supported maps and modes from the multiplayer
+catalog. A missing or unreadable catalog leaves those maps unavailable.
+Client-only forced settings, random maps and multiplayer through the imported
+catalog remain outside this path. An explicit loading section in `mod.ini`
+takes precedence over the client folder's files.
 
 The menu keeps your choice in `config.toml`, as a `mod` line under `[paths]`, and makes
 the file beside the program if there is none yet. You can write the line yourself:
@@ -406,7 +416,10 @@ mod's.
 Put your version in your mod's folder under the same name, such as `rulesmd.ini` or
 `aimd.ini`. To add new units, buildings or weapons, add them to `rulesmd.ini` and
 `artmd.ini` as in the original, and put their art in the same folder. A mod using other
-root names declares them in `[Files]`.
+root names declares them in `[Files]`. A sound or music track can also be replaced by an
+Ogg Opus file named after it, such as `igisea.opus`; see [Opus sounds and music](opus-audio.md).
+Art can also be a PNG picture or a 3D model (`.glb`) declared in `artmd.ini`; see the
+[picture and model tutorial](picture-model-tutorial.md).
 
 ### Add to every map
 
@@ -493,14 +506,19 @@ sounds there aren't compared.
 Players who don't have your map are asked whether to download it when they join your
 online room. When a match can't start because the files differ, each player's game says
 what it changes from the original game (its mod, or files such as a loose `rulesmd.ini`),
-or that it plays the original, so the difference is in another player's game.
+or that it plays the original, so the difference is in another player's game. It also
+says when the game's own files aren't the original game's: Yuri's Revenge without its
+1.001 patch, or an `expandmd01.mix` or `ra2md.mix` that holds other rules. Such a player
+can only play with players whose files are the same, and hears so when they open the
+online lobby. Installing the patch, or repairing or reinstalling the game, fixes it.
 
 Quick Match pairs you with anyone on the same VERA20k version, so it plays the original
 game, without anyone's Terrain Deformation, Superweapon Limit or Building Production Queue. With a mod in use it tells
 you to pick **No mod** in the Mods menu first. It also names
 any files in the game folder that change the original rules, such as a
-loose `rulesmd.ini`, or an `expandmd99.mix` an old mod left there. Terrain files there
-don't matter: its matches read the original terrain.
+loose `rulesmd.ini`, or an `expandmd99.mix` an old mod left there, and tells you to
+install patch 1.001 or repair the game when the game's own files aren't the original
+game's. Terrain files there don't matter: its matches read the original terrain.
 
 ## Sharing your mod
 

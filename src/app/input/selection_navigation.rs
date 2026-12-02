@@ -7,12 +7,12 @@ use crate::app::PlatformState;
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::app::types::CategoryNavigationKind;
+use crate::app::ui_sound::UiSounds;
 use crate::assets::csf_file::{CsfArg, format_csf};
-use crate::audio::sfx::SfxPlayer;
 use crate::map::entities::EntityCategory;
 use crate::sim::combat::health_category;
 
@@ -97,9 +97,9 @@ pub(super) fn execute_object_navigation(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     direction: ObjectDirection,
 ) {
     // Next/Previous Object (0x00536610/0x00536A80) first call
@@ -136,9 +136,9 @@ pub(super) fn execute_object_navigation(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         SelectionMutation {
             clear: true,
             select: vec![id],
@@ -151,7 +151,7 @@ pub(super) fn execute_object_navigation(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
     );
     platform.window.request_redraw();
     // No selected-action-line timer start, Scenario draw or Detach in this path.
@@ -255,9 +255,9 @@ pub(super) fn execute_combatant_selection(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) {
     if match_state
         .sim_runtime
@@ -288,7 +288,7 @@ pub(super) fn execute_combatant_selection(
                 renderer,
                 &frontend.screen,
                 match_state,
-                persistence,
+                settings,
             ),
             &super::map_entity_creation_order(sim.entities()),
             &selected,
@@ -302,9 +302,9 @@ pub(super) fn execute_combatant_selection(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         result.mutation,
         super::SelectionVoicePolicy::EveryAdded,
     );
@@ -331,8 +331,8 @@ pub(super) fn execute_combatant_selection(
         diag,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         outcome.csf_key(),
     );
     super::apply_selection_action_line_policy(
@@ -528,9 +528,9 @@ pub(super) fn execute_category_navigation(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     kind: CategoryNavigationKind,
 ) {
     // Reject before asking the presentation owner for its tactical array.
@@ -561,7 +561,7 @@ pub(super) fn execute_category_navigation(
             renderer,
             &frontend.screen,
             match_state,
-            persistence,
+            settings,
         )
     } else {
         Vec::new()
@@ -590,9 +590,9 @@ pub(super) fn execute_category_navigation(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         result.mutation,
         super::SelectionVoicePolicy::EveryAdded,
     );
@@ -613,7 +613,7 @@ pub(super) fn execute_category_navigation(
         entity_navigation_category(sim, rules, *id, kind)
             .is_some_and(|category| category != result.category)
     });
-    let label = process_assets.csf_text(if mixed {
+    let label = strings.text(if mixed {
         "MSG:Mixed"
     } else {
         category_key(kind, result.category)
@@ -634,9 +634,9 @@ pub(super) fn execute_category_navigation(
         selected.len(),
         worth,
         &label,
-        &process_assets.csf_text("MSG:NavEmpty"),
-        &process_assets.csf_text("MSG:NoUnitsSel"),
-        &process_assets.csf_text("MSG:UnitsWorth"),
+        &strings.text("MSG:NavEmpty"),
+        &strings.text("MSG:NoUnitsSel"),
+        &strings.text("MSG:UnitsWorth"),
     );
     crate::app::input::messages::post_selection_navigation_text(
         platform,
@@ -644,7 +644,7 @@ pub(super) fn execute_category_navigation(
         diag,
         frontend,
         match_state,
-        persistence,
+        settings,
         &text,
     );
     let input = &mut match_state.input;

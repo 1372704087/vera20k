@@ -1,12 +1,12 @@
 <img src="docs/images/new-conscirpt-hero-image.png" alt="VERA20K hero image" width="100%">
 
 <p align="center" dir="ltr">
-  <a href="README.vi.md" lang="vi">Tiếng Việt</a> · <a href="README.sv.md" lang="sv">Svenska</a> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <a href="README.zh-TW.md" lang="zh-TW">繁體中文</a> · <a href="README.de.md" lang="de">Deutsch</a> · <a href="README.ar.md" lang="ar" dir="rtl">العربية</a> · <a href="README.es.md" lang="es">Español</a> · <a href="README.ja.md" lang="ja">日本語</a> · <a href="README.ru.md" lang="ru">Русский</a> · <a href="README.th.md" lang="th">ไทย</a> · <a href="README.tr.md" lang="tr">Türkçe</a> · <strong>English</strong>
+  <a href="README.vi.md" lang="vi">Tiếng Việt</a> · <a href="README.sv.md" lang="sv">Svenska</a> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <a href="README.zh-TW.md" lang="zh-TW">繁體中文</a> · <a href="README.de.md" lang="de">Deutsch</a> · <a href="README.ar.md" lang="ar" dir="rtl">العربية</a> · <a href="README.es.md" lang="es">Español</a> · <a href="README.ja.md" lang="ja">日本語</a> · <a href="README.ko.md" lang="ko">한국어</a> · <a href="README.ru.md" lang="ru">Русский</a> · <a href="README.th.md" lang="th">ไทย</a> · <a href="README.tr.md" lang="tr">Türkçe</a> · <strong>English</strong>
 </p>
 <p align="center" dir="ltr">
   <a href="https://github.com/YuriPlanet/vera20k/actions/workflows/linux.yml?query=branch%3Amain" title="Latest Linux library test run (run manually)"><img src="https://github.com/YuriPlanet/vera20k/actions/workflows/linux.yml/badge.svg?branch=main" alt="Linux library tests" height="23" align="middle"></a>
   <a href="https://github.com/YuriPlanet/vera20k/actions/workflows/windows.yml?query=branch%3Amain" title="Latest Windows library test run (run manually)"><img src="https://github.com/YuriPlanet/vera20k/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows library tests" height="23" align="middle"></a>
-  <a href="https://discord.gg/kmjRUn5m5F"><img src="https://raster.shields.io/badge/dynamic/xml.png?url=https://badgen.net/discord/online-members/kmjRUn5m5F&amp;query=substring-after%28/%2A/%40aria-label%2C%20%27%3A%20%27%29&amp;label=VERA20K%20Discord&amp;style=flat&amp;color=5865F2&amp;logo=discord&amp;logoColor=white&amp;cacheSeconds=3600" alt="Join Discord" height="23" align="middle"></a>
+  <a href="https://discord.gg/kmjRUn5m5F"><img src="https://img.shields.io/badge/dynamic/xml?url=https://badgen.net/discord/online-members/kmjRUn5m5F&amp;query=substring-after%28/%2A/%40aria-label%2C%20%27%3A%20%27%29&amp;label=VERA20K%20Discord&amp;style=flat&amp;color=5865F2&amp;logo=discord&amp;logoColor=white&amp;cacheSeconds=3600" alt="Join Discord" height="23" align="middle"></a>
   <img src="https://img.shields.io/badge/VERA20K_QQ-1097193563-1EBAFC?style=flat&amp;logo=qq&amp;logoColor=white" alt="QQ group (VERA20K)" height="23" align="middle">
   <img src="https://img.shields.io/badge/RA20K.com_QQ-319832195-1EBAFC?style=flat&amp;logo=qq&amp;logoColor=white" alt="QQ group (RA20K.com)" height="23" align="middle">
 </p>
@@ -31,12 +31,11 @@ VERA20K is made by gamers, for gamers, and gamers have the final say in where it
 
 Stuck? See the [help page](https://vera20k.org/help).
 
-## Project goals
+On a Nintendo Switch? Try the unofficial [homebrew port](https://gitee.com/chumenzuoguai/vera20k-switch/releases) by chumenzuoguai.
 
-1. Keep the gameplay, visuals and atmosphere of the original Red Alert 2: Yuri's Revenge.
-2. Support bigger battles on 500×500 maps with up to **20,000 units**, **120 player slots** in offline Skirmish and **30** on LAN or online.
-3. Incorporate known RTS features and some never seen before.
-4. Integrated multiplayer client
+## Status
+
+Skirmish, LAN and online matches work, and VERA20K already has features the original never had, such as formation orders, terrain deformation and a Red Alert 2 mode. Mods and maps can also add their own code with [Wasm modules](docs/wasm-modules/guide.md). The campaigns aren't finished yet. Next we want to finish them, make big battles run well on older PCs and add new game modes and features. We also want to fix bugs, improve the random map generator and make the UI better, especially for multiplayer.
 
 ## Contributing
 
@@ -84,6 +83,8 @@ cp config.toml.example config.toml
 cargo run --release --bin vera20k
 ```
 
+The game should now start up. Have fun developing and testing!
+
 ## How we work
 
 Most of the code is written by AI coding agents. They use Ghidra to study the original
@@ -108,7 +109,8 @@ sound, graphics and controls or turn on VERA features. The game saves your prefe
 
 Lobby settings, mods and maps can change the rules for a match. Mods and maps can enable supported
 [Ares](docs/ares.md), [Phobos](docs/phobos.md) and [Kratos](docs/kratos.md) features through their
-INI files. A mod can also enable Ares by including `ares.mix`. Phobos is part of every build and switches on from a mod's or map's INI.
+INI files. A mod can also enable Ares by including `ares.mix`. Some Phobos features are not in the
+game yet: they still wait to be ported.
 
 To create a mod, start with the [modding guide](docs/modding.md).
 
@@ -136,6 +138,26 @@ Payouts to contributors:
   <a href="https://www.youtube.com/@haojunyang2337"><img src="docs/images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang"></a>
   VERA20K is featured on <a href="https://www.youtube.com/@haojunyang2337">HaoJun Yang</a>.<br>
   <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 in VERA20K 0.41</a><br clear="all">
+</p>
+
+## Map editors
+
+<p>
+  <a href="https://github.com/996666925/ra2-map-editor"><img src="https://ra2.diy/favicon.svg" width="64" height="64" align="left" alt="YR Map Editor"></a>
+  <a href="https://github.com/996666925/ra2-map-editor">YR Map Editor</a><br>
+  Create Yuri’s Revenge maps and playtest them in VERA20K.<br clear="all">
+</p>
+
+<p>
+  <a href="https://play.thaira2.com/fa2/"><img src="https://play.thaira2.com/fa2/assets/fa2/logo.png" width="64" height="64" align="left" alt="RA2:YR web map editor"></a>
+  <a href="https://play.thaira2.com/fa2/">RA2:YR web map editor</a> by THAI RA2 LOVERS<br>
+  Make Yuri’s Revenge maps in your browser with your own game files.<br clear="all">
+</p>
+
+<p>
+  <a href="https://github.com/handama/FA2sp/releases"><img src="https://avatars.githubusercontent.com/u/55939089?s=128" width="64" height="64" align="left" alt="handama"></a>
+  <a href="https://github.com/handama/FA2sp/releases">FA2sp HDM Edition</a> by handama<br>
+  Make Yuri’s Revenge maps on Windows, with many extra tools and fixes.<br clear="all">
 </p>
 
 ## Credits and legal

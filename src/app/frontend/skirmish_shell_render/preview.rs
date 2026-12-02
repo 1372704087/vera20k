@@ -9,10 +9,11 @@ use std::path::Path;
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::state::MatchInputState;
 use crate::app::loading::init::MapMenuEntry;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::assets::asset_manager::AssetManager;
 use crate::map::preview::{DecodedPreview, PreviewSourceBounds};
 use crate::render::batch::{BatchTexture, SpriteInstance};
@@ -74,7 +75,7 @@ impl SkirmishPreviewTexture {
     /// `source` as a texture of its own size, a chooser map's thumbnail by
     /// default; none when the device cannot hold it.
     fn upload(renderer: &RendererState, source: DecodedPreview) -> Option<Self> {
-        let limit = renderer.gpu.device.limits().max_texture_dimension_2d;
+        let limit = renderer.gpu.device().limits().max_texture_dimension_2d;
         if !preview_fits_texture(source.width, source.height, source.rgba.len(), limit) {
             return None;
         }
@@ -269,7 +270,7 @@ pub(super) fn selected_preview_texture_is_current(
     skirmish_preview_texture: &Option<
         crate::app::frontend::skirmish_shell_render::SkirmishPreviewTexture,
     >,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     selected_map_idx: usize,
     preview_box: RectPx,
 ) -> bool {
@@ -280,7 +281,7 @@ pub(super) fn selected_preview_texture_is_current(
         cached.setup_preview_generation.is_none()
             && cached.received_preview.is_none()
             && cached.selected_map_idx == selected_map_idx
-            && cached.hd_setting == persistence.hd_map_previews(platform.capture_choices())
+            && cached.hd_setting == settings.shows_hd_map_previews(platform.capture.choices())
             && cached
                 .hd_picture
                 .is_none_or(|size| size == (preview_box.w, preview_box.h))
@@ -434,6 +435,19 @@ pub(super) fn ensure_random_map_setup_preview_texture(
     true
 }
 
+/// The file name of the record the preview box belongs to: what
+/// [`crate::app::map_picture::picture_for_map`] asks the picture for. The
+/// chooser's selection when it is up, the setup page's otherwise, both
+/// through the same index ([`preview_map_idx`]).
+pub(super) fn selected_record_file_name(frontend: &FrontendState) -> Option<&str> {
+    let index = preview_map_idx(frontend)?;
+    frontend
+        .scenario_catalog
+        .records()
+        .get(index)
+        .map(|record| record.file_name.as_str())
+}
+
 /// The map the preview shows: while Choose Map shows, its highlighted map
 /// (the loop callback `0x005E66F0` reloads the preview for every new
 /// highlight and restores the session's map afterwards); otherwise the
@@ -466,7 +480,7 @@ pub(super) fn ensure_selected_preview_texture(
     renderer: &RendererState,
     frontend: &mut FrontendState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     preview_box: RectPx,
 ) {
     if ensure_random_map_setup_preview_texture(renderer, frontend) {
@@ -481,7 +495,7 @@ pub(super) fn ensure_selected_preview_texture(
         renderer,
         frontend,
         process_assets,
-        persistence,
+        settings,
         selected_map_idx,
         preview_box,
     );
@@ -494,7 +508,7 @@ pub(super) fn ensure_map_preview_texture(
     renderer: &RendererState,
     frontend: &mut FrontendState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     selected_map_idx: usize,
     preview_box: RectPx,
 ) {
@@ -517,14 +531,14 @@ pub(super) fn ensure_map_preview_texture(
         && selected_preview_texture_is_current(
             platform,
             &frontend.skirmish_preview_texture,
-            persistence,
+            settings,
             selected_map_idx,
             preview_box,
         )
     {
         return;
     }
-    let hd_setting = persistence.hd_map_previews(platform.capture_choices());
+    let hd_setting = settings.shows_hd_map_previews(platform.capture.choices());
     let ra2_dir = crate::app::state::ra2_dir(platform, process_assets);
     let decoded = selected_entry
         .as_ref()
@@ -547,7 +561,7 @@ pub(super) fn ensure_map_preview_texture(
             picture.width,
             picture.height,
             picture.rgba.len(),
-            renderer.gpu.device.limits().max_texture_dimension_2d,
+            renderer.gpu.device().limits().max_texture_dimension_2d,
         )
     {
         // The picture shows the place of the map's own preview in that
@@ -611,8 +625,8 @@ fn picture_texture(
         None => (picture.width, picture.height, picture.rgba.as_slice()),
     };
     let (_, texture) = renderer.batch_renderer.create_updatable_texture(
-        &renderer.gpu.device,
-        &renderer.gpu.queue,
+        renderer.gpu.device(),
+        renderer.gpu.queue(),
         rgba,
         width,
         height,
@@ -705,6 +719,7 @@ pub(super) fn ensure_zoom_texture(
     frontend: &mut FrontendState,
     input: &MatchInputState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     scale: ShellScale,
     shown: bool,
 ) -> Option<ZoomLayout> {
@@ -732,6 +747,7 @@ pub(super) fn ensure_zoom_texture(
                     platform,
                     shared,
                     process_assets,
+                    strings,
                     preview.selected_map_idx,
                 )
             });

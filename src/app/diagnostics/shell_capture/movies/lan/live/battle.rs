@@ -3,9 +3,11 @@
 
 use super::*;
 use crate::app::input::entity_pick::PickSource;
-use crate::app::input::hotkeys::{self, HotkeyCommand, HotkeyResolution};
+use crate::app::input::hotkeys::{HotkeyCommand, HotkeyResolution};
 use crate::app::input::{commands, dispatch, keyboard};
 use crate::app::match_runtime::sim_host::SimWrite;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 use crate::sim::combat::TargetKind;
 use crate::sim::command::{
     ArchiveRecord, Command, MegaMissionOrder, MegaMissionRecord, MegaMissionTarget, ObjectAction,
@@ -327,8 +329,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         false,
                     )?;
@@ -349,8 +354,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         true,
                     )?;
@@ -391,8 +399,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         false,
                     )?;
@@ -415,8 +426,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         true,
                     )?;
@@ -435,8 +449,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         true,
                     )?;
@@ -459,8 +476,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         false,
                     )?;
@@ -484,8 +504,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPOWR",
                         false,
                     )?;
@@ -503,17 +526,25 @@ impl BattleOpening {
                         self.yard.context("yard")?,
                         "GAPOWR",
                     )?;
+                    let mut sounds = UiSounds::default();
                     commands::place_ready_building_at_cell(
                         &state.platform,
                         &state.renderer,
                         &state.diag,
                         &state.frontend,
                         &mut state.match_state,
-                        &state.process_assets,
-                        &mut state.audio.sfx_player,
-                        &state.persistence,
+                        &state.strings,
+                        &mut sounds,
+                        &state.settings,
                         "GAPOWR",
                         cursor,
+                    );
+                    play_ui_sounds(
+                        &state.frontend,
+                        &state.match_state,
+                        &state.process_assets,
+                        &mut state.audio.sfx_player,
+                        sounds,
                     );
                     action = Some("complete GAPOWR cameo and tactical PLACE");
                     self.step = Step::Placing;
@@ -538,8 +569,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPILE",
                         false,
                     )?;
@@ -571,8 +605,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "GAPILE",
                         false,
                     )?;
@@ -590,17 +627,25 @@ impl BattleOpening {
                         self.yard.context("yard")?,
                         "GAPILE",
                     )?;
+                    let mut sounds = UiSounds::default();
                     commands::place_ready_building_at_cell(
                         &state.platform,
                         &state.renderer,
                         &state.diag,
                         &state.frontend,
                         &mut state.match_state,
-                        &state.process_assets,
-                        &mut state.audio.sfx_player,
-                        &state.persistence,
+                        &state.strings,
+                        &mut sounds,
+                        &state.settings,
                         "GAPILE",
                         cursor,
+                    );
+                    play_ui_sounds(
+                        &state.frontend,
+                        &state.match_state,
+                        &state.process_assets,
+                        &mut state.audio.sfx_player,
+                        sounds,
                     );
                     self.step = Step::BarracksPlacing;
                     action = Some("ready GAPILE cameo and tactical PLACE");
@@ -667,8 +712,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "E1",
                         false,
                     )?;
@@ -692,8 +740,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "E1",
                         false,
                     )?;
@@ -933,8 +984,11 @@ impl BattleOpening {
                         &mut state.frontend,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &mut state.audio,
-                        &mut state.persistence,
+                        &state.persistence,
+                        &mut state.settings,
+                        &state.startup,
                         "E1",
                         false,
                     )?;
@@ -959,8 +1013,11 @@ impl BattleOpening {
                     &mut state.frontend,
                     &mut state.match_state,
                     &state.process_assets,
+                    &state.strings,
                     &mut state.audio,
-                    &mut state.persistence,
+                    &state.persistence,
+                    &mut state.settings,
+                    &state.startup,
                     "E1",
                     false,
                 )?;
@@ -1623,8 +1680,15 @@ impl BattleOpening {
                         "SELL did not retain selling producer and unfinished head/successor"
                     );
                     observation.refund = Some(
-                        crate::sim::production::techno_refund(sim, rules, producer)
-                            .context("live seller refund")?,
+                        crate::sim::production::techno_refund(
+                            sim.entities(),
+                            sim.interner(),
+                            sim.session(),
+                            sim.houses(),
+                            rules,
+                            producer,
+                        )
+                        .context("live seller refund")?,
                     );
                     observation.crew_count = Some(usize::try_from(
                         sim.building_survivor_count(rules, producer),
@@ -3257,7 +3321,7 @@ pub(super) fn prepare_latency_view(state: &mut AppState) -> Result<(u64, (u16, u
         &state.renderer,
         &state.frontend.screen,
         &mut state.match_state,
-        &state.persistence,
+        &state.settings,
         from.0,
         from.1,
     );
@@ -3293,7 +3357,7 @@ pub(super) fn latency_move_with_mouse(
         &state.renderer,
         &state.frontend.screen,
         &state.match_state.match_presentation,
-        &state.persistence,
+        &state.settings,
     );
     let offsets = [(6, 0), (-6, 0), (0, 6), (0, -6)];
     let to = offsets
@@ -3345,7 +3409,7 @@ pub(super) fn latency_move_with_mouse(
             &state.renderer,
             &state.frontend.screen,
             &state.match_state.match_presentation,
-            &state.persistence,
+            &state.settings,
         ),
     )?;
     point_at_cursor(state, cursor);
@@ -3590,9 +3654,7 @@ fn force_fire_with_mouse(state: &mut AppState, gi: u64, target: u64) -> Result<(
     // The ordinary window handler and literal-key capture both enter this
     // physical-key owner; no direct modifier-view assignment belongs here.
     let modifier_edge = |state: &mut AppState, pressed| {
-        hotkeys::record_modifier_key(
-            &mut state.platform.held_modifier_keys,
-            &mut state.platform.live_modifiers,
+        state.platform.modifiers.record_key(
             &mut state.match_state.input.hotkey_modifiers,
             KeyCode::ControlLeft,
             pressed,
@@ -3785,7 +3847,7 @@ fn point_at_ground(state: &mut AppState, cell: (u16, u16)) -> Result<()> {
         &state.renderer,
         &state.frontend.screen,
         &mut state.match_state,
-        &state.persistence,
+        &state.settings,
         cell.0,
         cell.1,
     );
@@ -3946,8 +4008,11 @@ fn cameo(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     type_id: &str,
     right: bool,
 ) -> Result<()> {
@@ -3975,8 +4040,11 @@ fn cameo(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         SidebarAction::CameoPress {
             type_id: type_id.into(),
             right,
@@ -4021,7 +4089,7 @@ fn point_at_entity(state: &mut AppState, id: u64) -> Result<Option<u64>> {
         &state.renderer,
         &state.frontend.screen,
         &mut state.match_state,
-        &state.persistence,
+        &state.settings,
         cell.0,
         cell.1,
     );

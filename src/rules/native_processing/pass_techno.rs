@@ -21,6 +21,7 @@ impl RulesPassProcessor {
         fixed_eva: &EvaRegistry,
     ) {
         let ares_way = crate::rules::ares_switch::ares_way();
+        let npatch_fixes = self.npatch_fixes;
         let mut index = 0;
         while index < self.family_len(family) {
             // `0x005240BD` clears +C8F on every pass, before the section
@@ -108,7 +109,7 @@ impl RulesPassProcessor {
                 }
                 if family == RulesTypeFamily::Infantry {
                     let member = read_member(&mut self.families, family, index);
-                    member.infantry_pips.apply_pass(&raw);
+                    member.infantry_pips.apply_pass(&raw, npatch_fixes);
                     member.infantry_civilian = raw.read_bool("Civilian", member.infantry_civilian);
                     // `effective` holds every pass so far, so its `Cyborg` is
                     // the retained +EAC; `0x005243E5..0x005243E7` only sets.
@@ -1284,6 +1285,11 @@ impl RulesPassProcessor {
         if image.is_empty() {
             return None;
         }
-        self.resolve_scalar_from(fixed_art.section(image)?, key, family, 0x80)
+        self.resolve_scalar_from(
+            crate::rules::art_data::sim_art_section(fixed_art, image)?,
+            key,
+            family,
+            0x80,
+        )
     }
 }

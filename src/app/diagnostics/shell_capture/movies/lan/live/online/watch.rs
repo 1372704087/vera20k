@@ -117,7 +117,7 @@ impl LiveRoundFlow {
                 &state.frontend,
                 &mut state.match_state,
                 &mut state.audio.sfx_player,
-                &state.persistence,
+                &state.settings,
                 frame,
             ),
             Step::Panning => self.pan_watched_view(
@@ -126,7 +126,7 @@ impl LiveRoundFlow {
                 &mut state.renderer,
                 &state.frontend,
                 &mut state.match_state,
-                &state.persistence,
+                &state.settings,
                 frame,
             ),
             Step::Followed => self.leave_watched_match(
@@ -172,7 +172,8 @@ impl LiveRoundFlow {
             .iter()
             .enumerate()
             .find_map(|(row, game)| {
-                let watch = matches.get(game.record).filter(|_| game.watch)?;
+                let watch =
+                    (matches.get(game.record)).filter(|watch| game.watch && watch.watchable)?;
                 watch
                     .names
                     .iter()
@@ -261,7 +262,7 @@ impl LiveRoundFlow {
         frontend: &FrontendState,
         match_state: &mut MatchState,
         sfx_player: &mut Option<SfxPlayer>,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         frame: u32,
     ) -> Result<()> {
         ensure!(
@@ -363,7 +364,7 @@ impl LiveRoundFlow {
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
         )?);
         run.advance(Step::Panning);
         Ok(())
@@ -379,7 +380,7 @@ impl LiveRoundFlow {
         renderer: &mut RendererState,
         frontend: &FrontendState,
         match_state: &mut MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         frame: u32,
     ) -> Result<()> {
         let from = run.pan_from.context("right drag start")?;
@@ -402,7 +403,7 @@ impl LiveRoundFlow {
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
             MouseButton::Right,
             false,
         );
@@ -548,7 +549,7 @@ fn begin_pan(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Result<(f32, f32)> {
     MoviesCapture::restore_neutral_pointer(&renderer.gpu, &mut match_state.input);
     ensure!(
@@ -557,7 +558,7 @@ fn begin_pan(
             renderer,
             &frontend.screen,
             match_state,
-            persistence
+            settings
         ),
         "the resting pointer is off the battlefield"
     );
@@ -567,7 +568,7 @@ fn begin_pan(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         MouseButton::Right,
         true,
     );

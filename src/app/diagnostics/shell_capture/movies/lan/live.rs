@@ -22,6 +22,7 @@ fn setup_control_at_row(
             &state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
         )
         .context("setup view")?
         .first_row
@@ -37,6 +38,7 @@ fn setup_control_at_row(
             &state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
         )
         .context("setup view")?;
         if let Some(combo) = view.combos.iter().find(|combo| {
@@ -574,6 +576,7 @@ impl LiveLanCapture {
                 &state.frontend,
                 &state.match_state,
                 &state.process_assets,
+                &state.strings,
             )
             .context("isolation setup choices")?;
             let choices = &view.combo(control).context("local Country combo")?.choices;
@@ -689,6 +692,7 @@ impl LiveLanCapture {
             &state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
         )
         .context("Side list view")?;
         let value = view
@@ -786,6 +790,7 @@ impl LiveLanCapture {
             &state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
         )
         .context("start-choice view")?;
         let combo = view.combo(control).context("local Start combo")?;
@@ -961,7 +966,7 @@ impl LiveLanCapture {
                             &state.renderer,
                             &state.frontend,
                             &state.match_state,
-                            &state.persistence,
+                            &state.settings,
                         ),
                         self.latency.is_some(),
                     )? =>
@@ -1008,7 +1013,7 @@ impl LiveLanCapture {
                 let name = if self.host() { HOST_NAME } else { GUEST_NAME };
                 lobby_click(
                     state,
-                    lobby::layout(&state.renderer.gpu)
+                    lobby::layout(&state.renderer.gpu, state.frontend.wide_menus)
                         .rect(crate::ui::lan_shell::NAME)
                         .unwrap_or_default(),
                 );
@@ -1020,7 +1025,7 @@ impl LiveLanCapture {
                 if state.frontend.multiplayer_shell_runtime.lan_observer() {
                     lobby_click(
                         state,
-                        lobby::layout(&state.renderer.gpu)
+                        lobby::layout(&state.renderer.gpu, state.frontend.wide_menus)
                             .rect(crate::ui::lan_shell::OBSERVER_TOGGLE)
                             .unwrap_or_default(),
                     );
@@ -1048,7 +1053,7 @@ impl LiveLanCapture {
                 if let Some(index) = found {
                     // Index0 is BB's synthetic no-game row. Drive its normal
                     // selection handler, which emits the real query packet.
-                    let layout = lobby::layout(&state.renderer.gpu);
+                    let layout = lobby::layout(&state.renderer.gpu, state.frontend.wide_menus);
                     let lobby_state = &state.frontend.lan.as_ref().context("BB")?.lobby;
                     let top = lobby::list_top(
                         &state.frontend.shell_controller,
@@ -1276,7 +1281,7 @@ impl LiveLanCapture {
             })
             .context("retail network map with enough starts")?;
         setup::commit_map_selection(
-            state.platform.game_config.as_ref(),
+            state.platform.game_config(),
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
@@ -1327,6 +1332,7 @@ impl LiveLanCapture {
                 &state.frontend,
                 &state.match_state,
                 &state.process_assets,
+                &state.strings,
             )
             .and_then(|view| view.combo(control).cloned())
             .is_some_and(|combo| {
@@ -1638,7 +1644,7 @@ impl LiveLanCapture {
                 &mut state.match_state.input,
             );
             if let Some(failure) = self.failure.as_mut() {
-                failure.arm(&state.frontend, &state.match_state, &state.process_assets)?;
+                failure.arm(&state.frontend, &state.match_state, &state.strings)?;
                 self.event(
                     frame,
                     if self.target.desync_failure() {
@@ -1894,7 +1900,10 @@ fn click_main_menu(
     state: &mut AppState,
     control: crate::ui::main_menu_shell::MainMenuControlId,
 ) -> Result<()> {
-    let layout = crate::app::frontend::shell_layout::main_menu_layout(&state.renderer.gpu);
+    let layout = crate::app::frontend::shell_layout::main_menu_layout(
+        &state.renderer.gpu,
+        state.settings.wide_main_menu(),
+    );
     let rect = layout
         .buttons
         .iter()

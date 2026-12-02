@@ -9,12 +9,12 @@ use crate::app::PlatformState;
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::shell_wol::WolVisit;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::UiSounds;
 use crate::ui::chat_translation::{ChatLanguage, ChatReply, MARKER, without_note};
 use crate::ui::lan_shell::LanChatLine;
 
@@ -49,7 +49,7 @@ pub(crate) fn received(
     let shown_in = localized
         .then(|| ChatLanguage::of_interface(&crate::i18n::selected_language()))
         .flatten();
-    let chat = options_profile.chat_translation;
+    let chat = options_profile.chat_translation();
     let in_match = matches!(line, TranslatedLine::Match { .. });
     let Some(target) = chat.target(text, in_match, shown_in) else {
         return;
@@ -79,15 +79,16 @@ pub(super) fn show(
     platform: &PlatformState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     diag: &DiagnosticsState,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     line: TranslatedLine,
     target: ChatLanguage,
     reply: &ChatReply,
 ) {
-    let chat = persistence.options_profile.chat_translation;
+    let chat = settings.chat_translation();
     if !chat.shows(target, reply) {
         return;
     }
@@ -110,6 +111,7 @@ pub(super) fn show(
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     line,
                 );
             } else if super::lobby::visiting(frontend.wol.as_ref()) {
@@ -118,6 +120,7 @@ pub(super) fn show(
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     line,
                     None,
                 );
@@ -133,9 +136,9 @@ pub(super) fn show(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
                 &name,
                 &format!("{MARKER}{translated}"),
                 rgb,

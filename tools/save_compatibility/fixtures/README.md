@@ -37,7 +37,13 @@ and executes the saved command before it accepts the fixture.
 | `main-c3609b58a.sav` | `c3609b58a` (per-house driver policy, PR #4576) | `skirmish` |
 | `main-2ccbb749.sav` | `2ccbb749a6` (Phobos merge resolution) | `skirmish` |
 | `main-a17a144ca.sav` | `a17a144ca` (shared Chronosphere and Temporal warp-out flag) | `temporal` |
-| `main-8cb10d8608.sav` | `8cb10d8608` (latest upstream and Phobos merge) | `skirmish` |
+| `npatch-1ec2905bba.sav` | `1ec2905bba` (NPatch launch setting and NPExt fixes) | `skirmish` |
+| `v0.4.3.sav` | `f0e5a0ebb` | `skirmish` |
+| `main-91a672bbb.sav` | `91a672bbb` (Wasm module house production, PR #5410; unit sensor cells, PR #4890) | `skirmish` |
+| `main-3d1927ff9.sav` | `3d1927ff9` (No Harvester Auto-Attack) | `skirmish` |
+| `sparse-349f00aba.sav` | `349f00aba` (sparse building facts) | `skirmish` |
+| `main-384dc4046.sav` | `384dc4046` (one map owner) | `skirmish` |
+| `storms-272bc4f52.sav` | `272bc4f52` (concurrent Lightning Storms, PR #5388) | `skirmish` |
 
 The Kratos writer revision is in PR #5080. In a fresh clone, fetch it with
 `git fetch origin pull/5080/head` before checking out `bc55c35e7`. The Wasm
@@ -72,6 +78,22 @@ The image-states scenario registers the authored `COMPATGLOW` animation and
 a `POST` overlay using the same picture. The writer at `eb05f451e` included
 both types' image state in the rules digest before the alternate-theater ART
 flag existed. Its test checks both registries after conversion.
+
+The `1ec2905bba` writer is in PR #5250: fetch `pull/5250/head` before checking
+out the revision. Its `0xC3475E7D` layout is the first with the NPatch launch
+setting and NPExt fields; the sparse-state writer reads it at the same
+positional bytes under layout `0xE0334F41`, and the map owner's writer under
+`0xB3B99F82`.
+
+`v0.4.3.sav` comes from the v0.4.3 release commit and shares that layout. The
+`91a672bbb` writer on main adds the Wasm modules' house production state
+(RFC 0001 0.3.0) and the cell each unit's sensor circle sits at, layout
+`0x990DEC1E`. The `3d1927ff9` writer adds VERA's No Harvester Auto-Attack
+match option, layout `0xD9EF86C1`. The `384dc4046` writer nests the world's
+MapClass fields in one `WorldMap` at the same positional bytes, layout
+`0xB3B99F82`. The concurrent Lightning Storms writer `272bc4f52` is in PR #5388:
+fetch `pull/5388/head` before checking it out. It adds the extra storms,
+layout `0xD7451610`.
 
 The `a17a144ca` fixture represents a unit after Chronosphere arrival with a live
 erase head and a clear warp-out flag. The shooter still holds its Attack order.

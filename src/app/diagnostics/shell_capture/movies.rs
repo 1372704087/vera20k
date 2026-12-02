@@ -6,6 +6,8 @@
 use super::*;
 use crate::app::App;
 use crate::app::shell_route::ShellRoute;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 use crate::ui::campaign_shell::CampaignSide;
 use serde_json::{Value, json};
 
@@ -86,6 +88,10 @@ pub(super) enum MoviesTarget {
     },
     /// Exit Game through the production teardown slide, then state 6.
     ExitConfirm,
+    /// Main Menu -> Options -> Keyboard, then its category `list` open.
+    Keyboard0xA3 {
+        list: bool,
+    },
     /// Main Menu -> Options -> Mods: VERA's page settled, then `press`.
     Mods {
         press: ModsPress,
@@ -108,6 +114,8 @@ pub(super) enum MoviesTarget {
         hold_over: Option<(i32, i32)>,
         entry_tick: Option<u32>,
     },
+    /// An imported catalog row selected on the normal campaign page.
+    CatalogFirstLive(usize),
     /// Normal campaign emblem admission, through the movie/loading continuation.
     CampaignStart {
         side: CampaignSide,
@@ -120,6 +128,8 @@ pub(super) enum MoviesTarget {
     LoadSavedGame0xB7 {
         entry_tick: Option<u32>,
         check_sidebar: bool,
+        /// Put a two-button question over the page; it answers nothing.
+        browser_box: bool,
     },
     /// Main Menu -> Options: dialog `0xD5` settled, or held at `entry_tick`
     /// of its entry slide.
@@ -144,6 +154,28 @@ pub(super) enum MoviesTarget {
         hover: Option<(i32, i32)>,
         press: WolPress,
     },
+}
+
+impl MoviesTarget {
+    fn captures_client_catalog(self, process_assets: &ProcessAssets) -> bool {
+        matches!(
+            self,
+            Self::CatalogFirstLive(_)
+                | Self::Campaign0x94 {
+                    press: None,
+                    hold_over: None,
+                    entry_tick: None,
+                }
+        ) && process_assets.client_campaigns().is_some()
+    }
+
+    fn campaign_start(self) -> Option<CampaignStartTarget> {
+        match self {
+            Self::CatalogFirstLive(_) => Some(CampaignStartTarget::FirstLive),
+            Self::CampaignStart { target, .. } => Some(target),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,10 +229,11 @@ enum Phase {
     MainMenu,
     Page,
     List,
-    /// Options is opening on the way to the Mods page: its Mods button is
+    /// Options is opening on the way to the Mods or Keyboard page, whose button is
     /// pressed once it has settled.
     ModsOptions,
     Mods,
+    Keyboard,
     Credits,
     Movie,
     Exit,
@@ -336,7 +369,10 @@ impl MoviesCapture {
     /// The Mods page's row and button for `press`, through the ordinary
     /// pointer handlers. Check Files then waits for its reading thread.
     fn press_mod_row_and(state: &mut AppState, press: ModsPress) -> Result<()> {
-        let layout = crate::app::frontend::shell_layout::mods_layout(&state.renderer.gpu);
+        let layout = crate::app::frontend::shell_layout::mods_layout(
+            &state.renderer.gpu,
+            state.frontend.wide_menus,
+        );
         let mods = &state.frontend.mods;
         let page = mods.page.as_ref().context("the Mods page has no list")?;
         let (geometry, view) = crate::app::frontend::movies_credits_render::family_list_view(
@@ -398,7 +434,8 @@ impl MoviesCapture {
                     &state.renderer,
                     &mut state.frontend,
                     &state.process_assets,
-                    &state.persistence.options_profile,
+                    &state.strings,
+                    &state.settings,
                 );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
@@ -407,8 +444,69 @@ impl MoviesCapture {
         Ok(())
     }
 
+    fn press_catalog_row(state: &mut AppState, index: usize) -> Result<()> {
+        use crate::app::frontend::movies_credits_render::family_list_view;
+        use crate::ui::campaign_shell::{CAMPAIGN_DIALOG, catalog};
+        use crate::ui::movies_credits_shell::family_list_selected;
+        let view = |state: &AppState| {
+            family_list_view(&state.frontend.shell_controller, CAMPAIGN_DIALOG)
+                .context("campaign list missing")
+        };
+        let (geometry, list) = view(state)?;
+        if !(list.top..list.top + geometry.visible_rows).contains(&index) {
+            // Three rows per notch. Land on, or just before, the requested row.
+            let notches = if index > list.top {
+                -(((index - list.top) / 3) as f32)
+            } else {
+                (list.top - index).div_ceil(3) as f32
+            };
+            App::campaign_catalog_wheel(&mut state.frontend, notches);
+        }
+        let (geometry, list) = view(state)?;
+        let visible = index
+            .checked_sub(list.top)
+            .filter(|row| *row < geometry.visible_rows)
+            .context("mission is outside the scrolled list")?;
+        let start = crate::app::frontend::shell_layout::campaign_catalog_layout(
+            &state.renderer.gpu,
+            state.frontend.wide_menus,
+        )
+        .page
+        .button_rect(catalog::START)
+        .context("campaign Start missing")?;
+        for rect in [geometry.row(visible), start] {
+            state.match_state.input.cursor_x = (rect.x + rect.w / 2) as f32;
+            state.match_state.input.cursor_y = (rect.y + rect.h / 2) as f32;
+            App::handle_campaign_mouse_move(
+                &state.renderer.gpu,
+                &mut state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+            );
+            App::handle_campaign_mouse_down(
+                &state.renderer.gpu,
+                &mut state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+            );
+            App::handle_campaign_mouse_up(state);
+            ensure!(
+                family_list_selected(&state.frontend.shell_controller, CAMPAIGN_DIALOG)
+                    == Some(index),
+                "mission row press selected a different mission"
+            );
+        }
+        ensure!(
+            state.frontend.shell_exit.is_some(),
+            "Start did not leave the campaign list"
+        );
+        Ok(())
+    }
+
     pub(super) fn restore_neutral_pointer(gpu: &GpuContext, input: &mut MatchInputState) {
-        let config = &gpu.config;
+        let config = gpu.config();
         // A scaled window (VERA's room's capture) rests it at its centre.
         let (x, y) = match (config.width, config.height) {
             (EXPECTED_WIDTH, EXPECTED_HEIGHT) | (640, 480) => {
@@ -440,7 +538,7 @@ impl MoviesCapture {
         if self.phase == Phase::SavedGameButtonsChecked {
             return Ok(());
         }
-        if matches!(self.target, MoviesTarget::CampaignStart { .. }) && !self.saves_isolated {
+        if self.target.campaign_start().is_some() && !self.saves_isolated {
             state
                 .persistence
                 .isolate_capture_saves(&self.restart_save_directory)?;
@@ -469,23 +567,31 @@ impl MoviesCapture {
                 &state.renderer,
                 &state.frontend.screen,
                 &state.match_state,
-                &state.persistence,
+                &state.settings,
             )?);
             let owner = crate::app::input::commands::preferred_local_owner_name(&state.match_state)
                 .context("initial save control has no local player")?;
             // The ordinary Options producer queues this before the admitted
             // frame. The automatic file must contain its consumed value.
+            let mut sounds = UiSounds::default();
             crate::app::input::commands::schedule_command(
                 &state.platform,
                 &state.renderer,
                 &state.diag,
                 &state.frontend,
                 &mut state.match_state,
-                &state.process_assets,
-                &mut state.audio.sfx_player,
-                &state.persistence,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
                 &owner,
                 crate::sim::command::Command::SetGameSpeed { speed: 2 },
+            );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
             );
             crate::app::match_runtime::sim_tick::advance_in_game_runtime_exact_step(state)?;
             self.route.push(
@@ -515,8 +621,8 @@ impl MoviesCapture {
         if self.phase == Phase::CampaignInitialSaved {
             return Ok(());
         }
-        let starting_campaign = matches!(self.target, MoviesTarget::CampaignStart { .. })
-            && self.phase == Phase::CampaignStarting;
+        let starting_campaign =
+            self.target.campaign_start().is_some() && self.phase == Phase::CampaignStarting;
         let aborting_campaign = matches!(
             self.target,
             MoviesTarget::CampaignStart {
@@ -541,6 +647,21 @@ impl MoviesCapture {
             "movies capture encountered the shell fallback"
         );
         if starting_campaign {
+            if let MoviesTarget::CatalogFirstLive(row) = self.target
+                && let Some(notice) = state.frontend.shell_message_box.as_ref()
+            {
+                let mission = state
+                    .process_assets
+                    .client_campaigns()
+                    .and_then(|rows| rows.get(row))
+                    .context("selected catalog mission is missing")?;
+                bail!(
+                    "Campaign row {row} ({} / {}) returned to the shell: {}",
+                    mission.id,
+                    mission.scenario,
+                    notice.shell_box.body
+                );
+            }
             if let Some(startup) =
                 crate::app::loading::pump::loading_campaign_startup(&state.frontend)
             {
@@ -566,17 +687,17 @@ impl MoviesCapture {
                 // Play_Movie5BED40 accepts only the ordinary bare Escape release.
                 // Present one actual frame before taking that handler.
                 ensure!(
-                    state.platform.live_modifiers.is_empty(),
+                    state.platform.modifiers.live().is_empty(),
                     "movie skip requires bare Escape"
                 );
                 App::fullscreen_movie_key(
-                    state.platform.live_modifiers,
+                    state.platform.modifiers.live(),
                     &mut state.frontend.fullscreen_movie,
                     winit::keyboard::KeyCode::Escape,
                     true,
                 );
                 App::fullscreen_movie_key(
-                    state.platform.live_modifiers,
+                    state.platform.modifiers.live(),
                     &mut state.frontend.fullscreen_movie,
                     winit::keyboard::KeyCode::Escape,
                     false,
@@ -602,7 +723,7 @@ impl MoviesCapture {
                     &state.renderer,
                     &state.frontend.screen,
                     &state.match_state,
-                    &state.persistence,
+                    &state.settings,
                 )?);
                 self.route
                     .push(json!({"frame": frame, "action": "first live observed", "tick": 0}));
@@ -632,7 +753,7 @@ impl MoviesCapture {
                     &state.renderer,
                     &state.frontend.screen,
                     &state.match_state,
-                    &state.persistence,
+                    &state.settings,
                 )?);
                 self.restart = Some(campaign_restart::RestartCapture::begin(
                     target,
@@ -666,10 +787,12 @@ impl MoviesCapture {
                     &state.renderer,
                     &state.frontend,
                     &state.match_state,
-                    &state.persistence,
+                    &state.settings,
                 )
                 .scaled_as_reference();
-                if steady_main_menu_capture_ready(snapshot)? {
+                let window_cursor = self.target.captures_client_catalog(&state.process_assets)
+                    && state.platform.pointer.os_cursor_visible() == Some(true);
+                if main_menu_capture_ready(snapshot, false, window_cursor)? {
                     let exit_phase = match self.target {
                         MoviesTarget::ExitConfirm => Some(Phase::Exit),
                         MoviesTarget::SlideOut {
@@ -714,7 +837,10 @@ impl MoviesCapture {
                         self.phase = Phase::NetworkLeaving;
                         return Ok(());
                     }
-                    if matches!(self.target, MoviesTarget::Mods { .. }) {
+                    if matches!(
+                        self.target,
+                        MoviesTarget::Mods { .. } | MoviesTarget::Keyboard0xA3 { .. }
+                    ) {
                         self.route
                             .push(json!({"dialog": 0xe2, "frame": frame, "action": "Options"}));
                         App::handle_main_menu_shell_action(
@@ -745,6 +871,7 @@ impl MoviesCapture {
                         self.target,
                         MoviesTarget::Campaign0x94 { .. }
                             | MoviesTarget::CampaignStart { .. }
+                            | MoviesTarget::CatalogFirstLive(_)
                             | MoviesTarget::CampaignBack
                             | MoviesTarget::LoadSavedGame0xB7 { .. }
                     ) {
@@ -802,13 +929,12 @@ impl MoviesCapture {
                             crate::ui::movies_credits_shell::MoviesCreditsAction::PlayMovies
                         }
                         MoviesTarget::FullList { .. } => {
-                            state.persistence.options_profile.movie_progress =
-                                crate::ui::movies_credits_shell::MovieProgress {
-                                    soviet: 7,
-                                    allied: 7,
-                                };
+                            use crate::ui::movies_credits_shell::MovieCatalog;
+                            let catalog = MovieCatalog::for_launch();
+                            let progress = catalog.full_progress();
+                            state.settings.unlock_every_movie(catalog);
                             self.route.push(json!({"frame": frame,
-                                "action": "diagnostic movie progress override", "progress": [7, 7]}));
+                                "action": "diagnostic movie progress override", "progress": [progress.soviet, progress.allied]}));
                             self.phase = Phase::List;
                             crate::ui::movies_credits_shell::MoviesCreditsAction::PlayMovies
                         }
@@ -822,9 +948,11 @@ impl MoviesCapture {
                         }
                         MoviesTarget::ExitConfirm
                         | MoviesTarget::Mods { .. }
+                        | MoviesTarget::Keyboard0xA3 { .. }
                         | MoviesTarget::SlideOut { .. }
                         | MoviesTarget::Campaign0x94 { .. }
                         | MoviesTarget::CampaignStart { .. }
+                        | MoviesTarget::CatalogFirstLive(_)
                         | MoviesTarget::CampaignBack
                         | MoviesTarget::LoadSavedGame0xB7 { .. }
                         | MoviesTarget::Options0xD5 { .. }
@@ -841,7 +969,7 @@ impl MoviesCapture {
                     let step = App::handle_movies_credits_action(
                         &state.renderer.gpu,
                         &mut state.frontend,
-                        &state.persistence.options_profile,
+                        &state.settings,
                         action,
                     );
                     if let Some(step) = step {
@@ -918,6 +1046,7 @@ impl MoviesCapture {
                 let MoviesTarget::LoadSavedGame0xB7 {
                     entry_tick,
                     check_sidebar,
+                    browser_box,
                 } = self.target
                 else {
                     bail!("load phase without a load target");
@@ -972,6 +1101,17 @@ impl MoviesCapture {
                         &state.renderer.gpu,
                         &mut state.match_state.input,
                     );
+                    if browser_box
+                        && let Some(browser) = state.frontend.load_saved_game.as_mut()
+                    {
+                        use crate::ui::skirmish_shell as skirmish;
+                        browser.show_prompt(skirmish::SavedSeedPrompt {
+                            purpose: skirmish::SavedSeedPromptPurpose::Error,
+                            body: "This box loads nothing.".into(),
+                            affirmative: "Yes".into(),
+                            negative: Some("No".into()),
+                        });
+                    }
                     App::handle_load_saved_game_mouse_move(state);
                     self.route.push(
                         json!({"dialog": 0xb7, "frame": frame, "action": "pointer at neutral"}),
@@ -1025,7 +1165,7 @@ impl MoviesCapture {
                         &state.platform,
                         &state.renderer,
                         &state.frontend.screen,
-                        &state.persistence.options_profile,
+                        &state.settings,
                         showing,
                     );
                     let rect = layout
@@ -1085,9 +1225,31 @@ impl MoviesCapture {
                         self.phase = Phase::CampaignStarting;
                         return Ok(());
                     }
-                    let layout = crate::ui::campaign_shell::compute_layout(
-                        state.renderer.gpu.config.width,
-                        state.renderer.gpu.config.height,
+                    if let MoviesTarget::CatalogFirstLive(index) = self.target {
+                        let row = state
+                            .process_assets
+                            .client_campaigns()
+                            .and_then(|rows| rows.get(index))
+                            .context("campaign catalog has no such row")?;
+                        ensure!(row.enabled, "campaign catalog row {index} is disabled");
+                        log::info!(
+                            "Campaign capture selecting row {index}: {} ({})",
+                            row.id,
+                            row.scenario
+                        );
+                        self.route.push(json!({"dialog": 0x94, "frame": frame, "action": "select mission row and press Start",
+                            "row": index, "id": row.id, "title": row.description, "scenario": row.scenario}));
+                        Self::press_catalog_row(state, index)?;
+                        Self::restore_neutral_pointer(
+                            &state.renderer.gpu,
+                            &mut state.match_state.input,
+                        );
+                        self.phase = Phase::CampaignStarting;
+                        return Ok(());
+                    }
+                    let layout = crate::app::frontend::shell_layout::campaign_layout(
+                        &state.renderer.gpu,
+                        state.frontend.wide_menus,
                     );
                     if let MoviesTarget::CampaignStart { side, .. } = self.target {
                         let rect = layout.emblem(side);
@@ -1171,6 +1333,18 @@ impl MoviesCapture {
                         ..
                     } = self.target
                     {
+                        // The press on the 800x600 slider, on this window's.
+                        let point = {
+                            let at = crate::ui::campaign_shell::compute_layout(800, 600).slider;
+                            let (slider, grow) = (layout.slider, layout.scale.factor());
+                            let on = |from: i32, at: i32, to: i32| {
+                                to + ((from - at) as f32 * grow).round() as i32
+                            };
+                            (
+                                on(point.0, at.x, slider.x),
+                                on(point.1, at.y, slider.y),
+                            )
+                        };
                         state.match_state.input.cursor_x = point.0 as f32;
                         state.match_state.input.cursor_y = point.1 as f32;
                         if let Some(over) = hold_over {
@@ -1254,7 +1428,7 @@ impl MoviesCapture {
                 self.route.push(
                     json!({"dialog": 0x94, "frame": frame, "action": "emblem release",
                     "emblem": side.emblem(), "campaign": side.campaign_name(),
-                    "difficulty": state.persistence.options_profile.difficulty}),
+                    "difficulty": state.settings.difficulty()}),
                 );
                 Self::restore_neutral_pointer(&state.renderer.gpu, &mut state.match_state.input);
                 self.phase = Phase::CampaignStarting;
@@ -1281,12 +1455,26 @@ impl MoviesCapture {
                         &state.platform,
                         &state.renderer,
                         &state.frontend.screen,
-                        &state.persistence.options_profile,
+                        &state.settings,
                         showing,
                     );
+                    let keyboard = matches!(self.target, MoviesTarget::Keyboard0xA3 { .. });
+                    let (result, action, next) = if keyboard {
+                        (
+                            LauncherParentResult::Keyboard,
+                            "Keyboard through ordinary pointer handler",
+                            Phase::Keyboard,
+                        )
+                    } else {
+                        (
+                            LauncherParentResult::Mods,
+                            "Mods through ordinary pointer handler",
+                            Phase::Mods,
+                        )
+                    };
                     let rect = layout
-                        .button_rect(LauncherButton::Exit(LauncherParentResult::Mods))
-                        .context("D5 Mods button")?;
+                        .button_rect(LauncherButton::Exit(result))
+                        .context("D5 page button")?;
                     state.match_state.input.cursor_x = (rect.x + rect.w / 2) as f32;
                     state.match_state.input.cursor_y = (rect.y + rect.h / 2) as f32;
                     App::handle_launcher_options_mouse(state, None);
@@ -1294,11 +1482,45 @@ impl MoviesCapture {
                     App::handle_launcher_options_mouse(state, Some(false));
                     ensure!(
                         state.frontend.shell_exit.is_some(),
-                        "Mods did not start the 0xD5 teardown slide"
+                        "the page's button did not start the 0xD5 teardown slide"
                     );
                     self.route.push(json!({"dialog": 0xd5, "frame": frame,
-                        "action": "Mods through ordinary pointer handler"}));
-                    self.phase = Phase::Mods;
+                        "action": action}));
+                    self.phase = next;
+                }
+            }
+            (Phase::Keyboard, _) => {
+                use crate::ui::shell::keyboard::KeyboardControl;
+                if state.frontend.keyboard_dialog.is_some()
+                    && Self::slide_settled(&state.frontend, ShellSlideKind::Keyboard)
+                {
+                    if self.target == (MoviesTarget::Keyboard0xA3 { list: true }) {
+                        let rect = crate::app::input::keyboard::layout(
+                            &state.platform,
+                            &state.renderer,
+                            &state.frontend,
+                            &state.match_state,
+                            &state.settings,
+                        )
+                        .and_then(|layout| layout.rect(KeyboardControl::Category.id()))
+                        .context("A3 category")?;
+                        state.match_state.input.cursor_x = (rect.x + rect.w / 2) as f32;
+                        state.match_state.input.cursor_y = (rect.y + rect.h / 2) as f32;
+                        let left = winit::event::MouseButton::Left;
+                        crate::app::input::keyboard::mouse(state, left, true);
+                        crate::app::input::keyboard::mouse(state, left, false);
+                        ensure!(
+                            (state.frontend.keyboard_dialog.as_ref())
+                                .is_some_and(|dialog| dialog.category_open()),
+                            "the category list did not open"
+                        );
+                    }
+                    Self::restore_neutral_pointer(
+                        &state.renderer.gpu,
+                        &mut state.match_state.input,
+                    );
+                    crate::app::input::keyboard::cursor_moved(state);
+                    self.phase = Phase::Settling(SETTLE_FRAMES);
                 }
             }
             (Phase::Mods, PresentedShell::Mods) => {
@@ -1331,36 +1553,62 @@ impl MoviesCapture {
                     // The list's pointer handler, its step applied at the call
                     // as the routing applies it.
                     let list_mouse = |state: &mut AppState, down: Option<bool>| {
+                        let mut sounds = UiSounds::default();
                         let step = App::handle_movie_list_mouse(
                             &state.renderer.gpu,
                             &mut state.frontend,
                             &state.match_state,
+                            &mut sounds,
+                            state.settings.wide_main_menu(),
+                            down,
+                        );
+                        play_ui_sounds(
+                            &state.frontend,
+                            &state.match_state,
                             &state.process_assets,
                             &mut state.audio.sfx_player,
-                            down,
+                            sounds,
                         );
                         if let Some(step) = step {
                             App::apply_step(state, step);
                         }
                     };
+                    // The points are the 800x600 list's; a larger window's
+                    // list grows them with it.
+                    let list = crate::app::frontend::shell_layout::movie_list_layout(
+                        &state.renderer.gpu,
+                        state.settings.wide_main_menu(),
+                    )
+                    .list;
+                    let base =
+                        crate::ui::movies_credits_shell::compute_movie_list_layout(800, 600).list;
+                    let on_list = |(x, y): (f32, f32)| {
+                        let grow = list.w as f32 / base.w as f32;
+                        (
+                            list.x as f32 + (x - base.x as f32) * grow,
+                            list.y as f32 + (y - base.y as f32) * grow,
+                        )
+                    };
                     if let MoviesTarget::FullList { down_presses } = self.target {
-                        state.match_state.input.cursor_x = LIST_DOWN_ARROW_POINT.0;
-                        state.match_state.input.cursor_y = LIST_DOWN_ARROW_POINT.1;
+                        let point = on_list(LIST_DOWN_ARROW_POINT);
+                        state.match_state.input.cursor_x = point.0;
+                        state.match_state.input.cursor_y = point.1;
                         for _ in 0..down_presses {
                             list_mouse(state, Some(true));
                             list_mouse(state, Some(false));
                         }
                         self.route.push(json!({"dialog": 0x129, "frame": frame,
                             "action": "press down arrow", "count": down_presses,
-                            "point": [LIST_DOWN_ARROW_POINT.0, LIST_DOWN_ARROW_POINT.1]}));
+                            "point": [point.0, point.1]}));
                     }
                     if self.target == MoviesTarget::List0x129Selected {
-                        state.match_state.input.cursor_x = LIST_ROW0_POINT.0;
-                        state.match_state.input.cursor_y = LIST_ROW0_POINT.1;
+                        let point = on_list(LIST_ROW0_POINT);
+                        state.match_state.input.cursor_x = point.0;
+                        state.match_state.input.cursor_y = point.1;
                         list_mouse(state, Some(true));
                         list_mouse(state, Some(false));
                         self.route.push(json!({"dialog": 0x129, "frame": frame,
-                            "action": "press row", "point": [LIST_ROW0_POINT.0, LIST_ROW0_POINT.1]}));
+                            "action": "press row", "point": [point.0, point.1]}));
                     }
                     // The native helper recenters the pointer after each click;
                     // hover over the list writes its status help.
@@ -1506,7 +1754,7 @@ impl MoviesCapture {
                 match press {
                     WolPress::MyInformation => {
                         ensure!(
-                            wol_api_missing_shown(&state.frontend.wol, &state.process_assets),
+                            wol_api_missing_shown(&state.frontend.wol, &state.strings),
                             "the WOL action did not show TXT_APIMISSING"
                         );
                         Self::restore_neutral_pointer(
@@ -1551,7 +1799,7 @@ impl MoviesCapture {
                     &state.renderer,
                     &state.frontend,
                     &state.match_state,
-                    &state.persistence,
+                    &state.settings,
                 ))? {
                     self.route
                         .push(json!({"dialog": 0xe2, "frame": frame, "action": "settled"}));
@@ -1671,7 +1919,7 @@ impl MoviesCapture {
                         &state.renderer,
                         &state.frontend,
                         &state.match_state,
-                        &state.persistence,
+                        &state.settings,
                     ))? {
                         let cleanup = campaign_abort_cleanup_receipt(
                             &state.frontend,
@@ -1696,7 +1944,9 @@ impl MoviesCapture {
         frontend: &FrontendState,
         match_state: &MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<bool> {
         if matches!(
             self.target,
@@ -1733,19 +1983,19 @@ impl MoviesCapture {
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
             ));
         }
         if let Some(restart) = self.restart.as_ref() {
-            return restart.ready(platform, renderer, frontend, match_state, persistence);
+            return restart.ready(platform, renderer, frontend, match_state, settings);
         }
-        if let MoviesTarget::CampaignStart { side, target } = self.target {
+        if let Some(target) = self.target.campaign_start() {
             if target == CampaignStartTarget::InitialSaved
                 && self.phase == Phase::CampaignInitialSaved
             {
                 initial_save_receipt(
                     match_state,
-                    process_assets,
+                    strings,
                     &persistence.repository,
                     &self.restart_save_directory,
                 )?;
@@ -1754,7 +2004,21 @@ impl MoviesCapture {
             if self.phase != Phase::CampaignStarting {
                 return Ok(false);
             }
-            if target.explicit_scenario().is_none()
+            if let MoviesTarget::CatalogFirstLive(row) = self.target
+                && let Some(startup) = crate::app::loading::pump::loading_campaign_startup(frontend)
+            {
+                let expected = process_assets
+                    .client_campaigns()
+                    .and_then(|rows| rows.get(row))
+                    .context("campaign catalog unavailable during loading")?;
+                ensure!(
+                    startup.campaign_index() == row
+                        && startup.scenario().eq_ignore_ascii_case(&expected.scenario),
+                    "loading admitted a different mission than the selected catalog row"
+                );
+            }
+            if let MoviesTarget::CampaignStart { side, .. } = self.target
+                && target.explicit_scenario().is_none()
                 && let Some(startup) = crate::app::loading::pump::loading_campaign_startup(frontend)
             {
                 ensure!(
@@ -1791,7 +2055,7 @@ impl MoviesCapture {
                         renderer,
                         &frontend.screen,
                         match_state,
-                        persistence,
+                        settings,
                     )?;
                     Ok(true)
                 }
@@ -1803,13 +2067,7 @@ impl MoviesCapture {
                     self.opening
                         .as_ref()
                         .context("opening capture missing")?
-                        .ready(
-                            platform,
-                            renderer,
-                            &frontend.screen,
-                            match_state,
-                            persistence,
-                        )
+                        .ready(platform, renderer, &frontend.screen, match_state, settings)
                 }
                 CampaignStartTarget::AbortReturn => unreachable!("handled above"),
                 // The restart driver takes over at the first live frame.
@@ -1848,6 +2106,7 @@ impl MoviesCapture {
             | MoviesTarget::Mods {
                 press: ModsPress::Nothing,
             }
+            | MoviesTarget::Keyboard0xA3 { .. }
             | MoviesTarget::List0x129
             | MoviesTarget::List0x129Selected
             | MoviesTarget::FullList { .. }
@@ -1879,6 +2138,7 @@ impl MoviesCapture {
             }
             MoviesTarget::Credits { .. }
             | MoviesTarget::CampaignStart { .. }
+            | MoviesTarget::CatalogFirstLive(_)
             | MoviesTarget::SneakPeek { .. }
             | MoviesTarget::ExitConfirm
             | MoviesTarget::SlideOut { .. }
@@ -1903,6 +2163,8 @@ impl MoviesCapture {
         }
         let expected = match self.target {
             MoviesTarget::Page0x101 => frontend.shell_route == ShellRoute::MoviesAndCredits,
+            MoviesTarget::Keyboard0xA3 { list } => (frontend.keyboard_dialog.as_ref())
+                .is_some_and(|dialog| dialog.category_open() == list),
             MoviesTarget::Mods { press } => {
                 frontend.shell_route == ShellRoute::Mods
                     && frontend.mods.page.is_some()
@@ -1930,7 +2192,7 @@ impl MoviesCapture {
             MoviesTarget::WolWelcome {
                 press: WolPress::MyInformation,
                 ..
-            } => wol_api_missing_shown(&frontend.wol, process_assets),
+            } => wol_api_missing_shown(&frontend.wol, strings),
             MoviesTarget::WolWelcome { entry_tick, .. } => {
                 frontend.shell_route == ShellRoute::Wol
                     && entry_tick.is_none_or(|target| {
@@ -1988,7 +2250,9 @@ impl MoviesCapture {
                     })
             }
             MoviesTarget::ListBackFirstFrame => unreachable!("handled above"),
-            MoviesTarget::CampaignStart { .. } => unreachable!("handled above"),
+            MoviesTarget::CampaignStart { .. } | MoviesTarget::CatalogFirstLive(_) => {
+                unreachable!("handled above")
+            }
             MoviesTarget::CampaignBack => {
                 frontend.screen == GameScreen::MainMenu
                     && frontend.shell_route == ShellRoute::SinglePlayer
@@ -2013,8 +2277,10 @@ impl MoviesCapture {
         frontend: &FrontendState,
         match_state: &MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         sfx_player: &Option<SfxPlayer>,
         persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<Value> {
         let mut manifest = json!({
             "schema_version": "vera20k.movies-shell-capture.v1",
@@ -2027,6 +2293,26 @@ impl MoviesCapture {
             "frame": {"path": FRAME_FILE_NAME, "byte_length": pixels.len(),
                 "sha256": crate::util::sha256::sha256_hex(pixels)}
         });
+        if self.target.captures_client_catalog(process_assets) {
+            // A window-system arrow is outside the texture readback. The game
+            // can also hide its pointer in a mission's opening sequence.
+            let policy = if platform.pointer.os_cursor_visible() == Some(true) {
+                "system-cursor-outside-readback"
+            } else if crate::app::state::use_software_cursor(
+                platform,
+                renderer,
+                frontend,
+                match_state,
+                settings,
+            ) && match_state.input.cursor_visibility.is_visible()
+            {
+                "software-composited"
+            } else {
+                "hidden"
+            };
+            let (x, y) = match_state.input.cursor_px();
+            manifest["cursor"] = json!({"x": x, "y": y, "policy": policy});
+        }
         if let MoviesTarget::WolWelcome {
             provider,
             press: WolPress::None,
@@ -2047,7 +2333,7 @@ impl MoviesCapture {
                 "button_ids": button_ids
             });
         }
-        if let MoviesTarget::CampaignStart { target, .. } = self.target {
+        if let Some(target) = self.target.campaign_start() {
             let startup = crate::app::loading::pump::loading_campaign_startup(frontend)
                 .map(campaign_startup_receipt)
                 .or_else(|| self.observed_campaign_startup.clone())
@@ -2128,7 +2414,7 @@ impl MoviesCapture {
                         renderer,
                         &frontend.screen,
                         match_state,
-                        persistence,
+                        settings,
                     )?
                 }
                 CampaignStartTarget::InitialSaved => installed_campaign_runtime_receipt(
@@ -2136,7 +2422,7 @@ impl MoviesCapture {
                     renderer,
                     &frontend.screen,
                     match_state,
-                    persistence,
+                    settings,
                 )?,
                 CampaignStartTarget::AbortReturn | CampaignStartTarget::Restart(_) => self
                     .observed_campaign_runtime
@@ -2147,7 +2433,7 @@ impl MoviesCapture {
                     renderer,
                     &frontend.screen,
                     match_state,
-                    persistence,
+                    settings,
                 )?,
             };
             if matches!(target, CampaignStartTarget::Restart(target) if target.next_scenario().is_some())
@@ -2165,7 +2451,7 @@ impl MoviesCapture {
                     renderer,
                     &frontend.screen,
                     match_state,
-                    persistence,
+                    settings,
                 )?;
             }
             if target == CampaignStartTarget::AbortReturn {
@@ -2176,7 +2462,7 @@ impl MoviesCapture {
             if target == CampaignStartTarget::InitialSaved {
                 manifest["initial_save"] = initial_save_receipt(
                     match_state,
-                    process_assets,
+                    strings,
                     &persistence.repository,
                     &self.restart_save_directory,
                 )?;
@@ -2194,7 +2480,7 @@ impl MoviesCapture {
                     match_state,
                     process_assets,
                     sfx_player,
-                    persistence,
+                    settings,
                 )?;
                 manifest["coverage"]["first_live"] =
                     json!("tick-zero installation observed before exact production steps");
@@ -2226,7 +2512,7 @@ impl MoviesCapture {
             manifest["lan"] = lan.receipt(frontend, match_state)?;
         }
         if let Some(wol) = self.wol.as_ref() {
-            manifest["wol"] = wol.receipt(&platform.game_config, frontend);
+            manifest["wol"] = wol.receipt(platform.game_config(), frontend);
         }
         Ok(manifest)
     }
@@ -2263,15 +2549,16 @@ impl MoviesCapture {
 
         matches!(
             self.target,
-            MoviesTarget::CampaignStart {
-                target: CampaignStartTarget::FirstLive
-                    | CampaignStartTarget::InitialSaved
-                    | CampaignStartTarget::ExplicitFirstLive(_)
-                    | CampaignStartTarget::AbortReturn
-                    | CampaignStartTarget::Opening(_)
-                    | CampaignStartTarget::Restart(_),
-                ..
-            }
+            MoviesTarget::CatalogFirstLive(_)
+                | MoviesTarget::CampaignStart {
+                    target: CampaignStartTarget::FirstLive
+                        | CampaignStartTarget::InitialSaved
+                        | CampaignStartTarget::ExplicitFirstLive(_)
+                        | CampaignStartTarget::AbortReturn
+                        | CampaignStartTarget::Opening(_)
+                        | CampaignStartTarget::Restart(_),
+                    ..
+                }
         ) && matches!(
             self.phase,
             Phase::CampaignStarting | Phase::CampaignInitialSaved
@@ -2280,8 +2567,8 @@ impl MoviesCapture {
 }
 
 /// The visit shows `0xD0` with `TXT_APIMISSING` over the backdrop.
-fn wol_api_missing_shown(wol: &Option<WolVisit>, process_assets: &ProcessAssets) -> bool {
-    let expected = process_assets.csf_label("TXT_APIMISSING", "TXT_APIMISSING");
+fn wol_api_missing_shown(wol: &Option<WolVisit>, strings: &Strings) -> bool {
+    let expected = strings.label("TXT_APIMISSING", "TXT_APIMISSING");
     wol.as_ref()
         .and_then(|visit| visit.message())
         .is_some_and(|message| message.body == expected)
@@ -2327,7 +2614,7 @@ fn check_loaded_sidebar_buttons(state: &mut AppState) -> Result<()> {
         .context("loaded match has no sidebar view")?;
         let rect = crate::app::state::sidebar_frame(
             &state.platform,
-            &state.persistence,
+            &state.settings,
             &state.renderer,
             &state.frontend.screen,
             &state.match_state.match_presentation.sidebar_layout_spec,
@@ -2349,8 +2636,11 @@ fn check_loaded_sidebar_buttons(state: &mut AppState) -> Result<()> {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &mut state.persistence,
+            &state.persistence,
+            &mut state.settings,
+            &state.startup,
             InGameMenuState::Closed,
         );
     }
@@ -2371,9 +2661,9 @@ fn set_window_pointer_to_rect_center(
 ) -> [i32; 2] {
     let point = [rect.x + rect.w / 2, rect.y + rect.h / 2];
     input.cursor_x =
-        point[0] as f32 * renderer.render_width(screen) as f32 / renderer.gpu.config.width as f32;
-    input.cursor_y =
-        point[1] as f32 * renderer.render_height(screen) as f32 / renderer.gpu.config.height as f32;
+        point[0] as f32 * renderer.render_width(screen) as f32 / renderer.gpu.config().width as f32;
+    input.cursor_y = point[1] as f32 * renderer.render_height(screen) as f32
+        / renderer.gpu.config().height as f32;
     point
 }
 
@@ -2527,7 +2817,7 @@ fn campaign_runtime_receipt(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Result<Value> {
     ensure!(
         match_state
@@ -2536,12 +2826,12 @@ fn campaign_runtime_receipt(
             .is_some_and(|runtime| runtime.simulation.session().tick() == 0),
         "first live capture passed simulation tick zero"
     );
-    installed_campaign_runtime_receipt(platform, renderer, screen, match_state, persistence)
+    installed_campaign_runtime_receipt(platform, renderer, screen, match_state, settings)
 }
 
 fn initial_save_receipt(
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     repository: &SaveRepository,
     directory: &Path,
 ) -> Result<Value> {
@@ -2581,7 +2871,7 @@ fn initial_save_receipt(
     );
     let browser = App::open_saved_game_rows(
         match_state,
-        process_assets,
+        strings,
         repository,
         crate::ui::skirmish_shell::SavedSeedMode::Save,
         8,
@@ -2609,7 +2899,7 @@ fn installed_campaign_runtime_receipt(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Result<Value> {
     let runtime = match_state
         .sim_runtime
@@ -2724,7 +3014,7 @@ fn installed_campaign_runtime_receipt(
         "rng": {"main": rng_receipt(&rng.main), "scenario": rng_receipt(&rng.scenario), "mapgen": rng_receipt(&rng.mapgen)},
         "camera": {"world_pixel_origin": [match_state.input.camera_x, match_state.input.camera_y],
             "zoom": match_state.input.zoom_level,
-            "tactical_centre_cell": crate::app::input::camera::tactical_centre_cell(platform, renderer, screen, match_state, persistence),
+            "tactical_centre_cell": crate::app::input::camera::tactical_centre_cell(platform, renderer, screen, match_state, settings),
             "view_bookmarks": (0..crate::app::input::camera::VIEW_BOOKMARK_SLOTS)
                 .map(|slot| match_state.input.view_bookmarks.get(slot)).collect::<Vec<_>>()},
     }))

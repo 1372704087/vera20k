@@ -31,14 +31,13 @@ use crate::app::frontend::state::FrontendState;
 use crate::app::frontend::state::ShellMessageBox;
 use crate::app::input::state::MatchInputState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::render::bit_font::BitFont;
 use crate::render::gpu::GpuContext;
 use crate::ui::shell::controller::DialogController;
-use winit::window::Window;
 
 #[derive(Debug)]
 pub(crate) enum Dialog {
@@ -548,7 +547,7 @@ pub(super) fn cursor_moved(
 
 /// Three rows a wheel notch.
 pub(super) fn wheel(
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     renderer: &RendererState,
     frontend: &mut FrontendState,
     lines: f32,
@@ -568,7 +567,7 @@ pub(super) fn wheel(
 
 /// A held arrow's repeat; the deadline of the next one.
 fn poll_scroll(
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     renderer: &RendererState,
     frontend: &mut FrontendState,
 ) -> Option<Instant> {
@@ -593,7 +592,7 @@ pub(super) fn enter(message_box: Option<&ShellMessageBox>) -> Option<bool> {
 
 impl App {
     pub(super) fn open_add_mod(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
@@ -614,7 +613,7 @@ impl App {
     /// inside the app's own storage on Android and a desktop mod's folder is
     /// the same operation.
     pub(super) fn open_append_import(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
@@ -638,7 +637,7 @@ impl App {
     /// that arrives after Add Mod closed is deleted.
     #[cfg(target_os = "android")]
     fn drain_picked_part(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
@@ -680,7 +679,7 @@ impl App {
     }
 
     fn show_import_selection(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
@@ -703,7 +702,7 @@ impl App {
 
     /// `shell_box` for `dialog`, in place of any box already open.
     fn show_import_box(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
@@ -727,7 +726,7 @@ impl App {
     }
 
     pub(super) fn mod_import_drop(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
@@ -828,6 +827,7 @@ impl App {
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         options_profile: &RetailOptionsProfile,
         dialog: Dialog,
         answer: usize,
@@ -866,6 +866,7 @@ impl App {
                     renderer,
                     frontend,
                     process_assets,
+                    strings,
                     options_profile,
                     plan,
                     action == 0,
@@ -889,6 +890,7 @@ impl App {
                 renderer,
                 frontend,
                 process_assets,
+                strings,
                 options_profile,
             ),
             2 if selection.choosing_kind() => Self::browse_mod_parts(
@@ -925,7 +927,7 @@ impl App {
         folders: bool,
     ) {
         crate::app::input::hardware_cursor::give_back_arrow(platform);
-        crate::app::input::cursor::release_cursor_confinement(platform);
+        platform.release_cursor_confinement();
         // Android picks through the system file manager, which answers later:
         // the part joins the selection in `drain_picked_part`.
         #[cfg(target_os = "android")]
@@ -975,17 +977,19 @@ impl App {
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         options_profile: &RetailOptionsProfile,
         plan: ModImport,
         play: bool,
         append: Option<String>,
     ) {
-        let Some(config) = platform.game_config.as_ref() else {
+        let Some(config) = platform.game_config() else {
             Self::mod_import_failed(
                 &platform.window,
                 renderer,
                 frontend,
                 process_assets,
+                strings,
                 options_profile,
                 anyhow::anyhow!("The game settings could not be read"),
             );
@@ -1011,6 +1015,7 @@ impl App {
                 renderer,
                 frontend,
                 process_assets,
+                strings,
                 options_profile,
                 anyhow::anyhow!("The import worker could not start"),
             );
@@ -1035,8 +1040,10 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
+        exit: &mut crate::app::process_exit::ProcessExit,
     ) -> Option<Instant> {
         #[cfg(target_os = "android")]
         Self::drain_picked_part(
@@ -1044,7 +1051,7 @@ impl App {
             renderer,
             frontend,
             process_assets,
-            &persistence.options_profile,
+            settings,
         );
         let ShellMessageBoxPurpose::ModImport(dialog) =
             &frontend.shell_message_box.as_ref()?.purpose
@@ -1075,13 +1082,14 @@ impl App {
             Prepared::Append { folder, files } => Ok((folder, Some(files.publish()?))),
         }) {
             Ok((folder, Some(count))) => {
-                Self::select_installed_mod(platform.game_config.as_ref(), frontend, &folder);
+                Self::select_installed_mod(platform.game_config(), frontend, &folder);
                 Self::mod_import_notice(
                     &platform.window,
                     renderer,
                     frontend,
                     process_assets,
-                    &persistence.options_profile,
+                    strings,
+                    settings,
                     tr_fill(
                         "VERA:ModAppended",
                         &[("mod", &folder), ("count", &count.to_string())],
@@ -1095,8 +1103,10 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
-                persistence,
+                settings,
+                exit,
                 folder,
                 play,
             ),
@@ -1105,7 +1115,8 @@ impl App {
                 renderer,
                 frontend,
                 process_assets,
-                &persistence.options_profile,
+                strings,
+                settings,
                 error,
             ),
         }
@@ -1119,17 +1130,19 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
+        exit: &mut crate::app::process_exit::ProcessExit,
         folder: String,
         play: bool,
     ) {
         // Android: the folder gets the id a pinned shortcut finds it by.
         #[cfg(target_os = "android")]
-        if let Some(config) = platform.game_config.as_ref() {
+        if let Some(config) = platform.game_config() {
             let _ = crate::app::mods::ensure_mod_id(&config.paths.mods_dir().join(&folder));
         }
-        Self::select_installed_mod(platform.game_config.as_ref(), frontend, &folder);
+        Self::select_installed_mod(platform.game_config(), frontend, &folder);
         let selected = Self::mods_selected(&frontend.shell_controller);
         if play && frontend.mods.switch_to(selected).is_some() {
             Self::answer_mod_restart(
@@ -1139,8 +1152,10 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
-                persistence,
+                settings,
+                exit,
                 Some(folder),
                 true,
             );
@@ -1166,16 +1181,18 @@ impl App {
             renderer,
             frontend,
             process_assets,
-            &persistence.options_profile,
+            strings,
+            settings,
             title,
         );
     }
 
     fn mod_import_failed(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         options_profile: &RetailOptionsProfile,
         error: anyhow::Error,
     ) {
@@ -1185,20 +1202,22 @@ impl App {
             renderer,
             frontend,
             process_assets,
+            strings,
             options_profile,
             tr_fill("VERA:ModImportFailed", &[("error", &error)]),
         );
     }
 
     fn mod_import_notice(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &RendererState,
         frontend: &mut FrontendState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         options_profile: &RetailOptionsProfile,
         title: String,
     ) {
-        let ok = process_assets.csf_label("TXT_OK", "OK");
+        let ok = strings.label("TXT_OK", "OK");
         Self::show_import_box(
             window,
             renderer,

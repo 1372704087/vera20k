@@ -16,10 +16,6 @@ use crate::rules::object_image::ImageTheater;
 #[cfg(test)]
 use crate::rules::object_type::ObjectCategory;
 #[cfg(test)]
-use crate::rules::prerequisite::Prerequisite;
-#[cfg(test)]
-use crate::rules::prerequisite::PrerequisiteGroup;
-#[cfg(test)]
 use crate::rules::projectile_type::ProjectileArtState;
 use crate::rules::ruleset::RuleSet;
 #[cfg(test)]
@@ -41,8 +37,6 @@ mod processed_type;
 mod registry_state;
 mod type_projections;
 
-#[cfg(test)]
-use ares_house_state::AresCountryState;
 use ares_house_state::{
     AresSideState, SideRegisteredTypes, default_curtain_modifiers, read_ares_type_ref,
     read_valueable_int_vector, read_valueable_type, read_valueable_type_vector,
@@ -308,6 +302,9 @@ pub struct RulesLayerStack {
     /// VERA: the player's Kratos setting (`AssetManager::kratos_setting`);
     /// Auto lets the game's data decide (`rules::kratos_switch`).
     kratos_setting: crate::util::kratos_launch::KratosSetting,
+    /// VERA: the player's NPatch setting (`AssetManager::npatch_setting`);
+    /// Auto lets the game's data decide (`rules::npatch_switch`).
+    npatch_setting: crate::util::npatch_launch::NpatchSetting,
 }
 
 impl RulesLayerStack {
@@ -325,6 +322,7 @@ impl RulesLayerStack {
             ares_keys_off: false,
             phobos_required: false,
             kratos_setting: crate::util::kratos_launch::KratosSetting::Auto,
+            npatch_setting: crate::util::npatch_launch::NpatchSetting::Auto,
         }
     }
 
@@ -366,6 +364,25 @@ impl RulesLayerStack {
     ) -> Self {
         self.kratos_setting = setting;
         self
+    }
+
+    /// VERA: the stack of a launch whose player chose an NPatch setting
+    /// (`util::npatch_launch::NpatchSetting`). The game's owner sets it from
+    /// the launch (`NativeRulesProcessOwner::startup_layers`); a stack built
+    /// without saying reads as Auto.
+    pub fn with_npatch_setting(
+        mut self,
+        setting: crate::util::npatch_launch::NpatchSetting,
+    ) -> Self {
+        self.npatch_setting = setting;
+        self
+    }
+
+    fn npatch_fixes(&self) -> bool {
+        crate::rules::npatch_switch::NPatchInputs::fixes_from_layers(
+            self.npatch_setting,
+            self.layers.iter().map(|layer| &layer.ini),
+        )
     }
 
     pub fn push(&mut self, kind: RulesLayerKind, ini: IniFile) {
@@ -557,6 +574,7 @@ impl RulesLayerStack {
             };
         let _ares_way = crate::rules::ares_switch::read_ares_way(registry_state.reads_ares_way);
         let mut processor = RulesPassProcessor::with_registry_state(registry_state);
+        processor.npatch_fixes = self.npatch_fixes();
         processor.image_theater = theater;
         let mut after_map_result = None;
         for (index, (kind, ini)) in self.iter_passes().enumerate() {
@@ -685,8 +703,10 @@ impl RulesLayerStack {
             &processor.ares_reads,
             self.kratos_setting,
         );
-        let npatch_inputs =
-            crate::rules::npatch_switch::NPatchInputs::from_passes(&processor.ares_reads);
+        let npatch_inputs = crate::rules::npatch_switch::NPatchInputs::from_passes(
+            &processor.ares_reads,
+            self.npatch_setting,
+        );
         let (ini, native_type_construction_trace) = processor.finish();
         ProcessedRulesLayers {
             ini,
@@ -875,9 +895,11 @@ pub(crate) fn process_native_campaign_rules_prepass(
     fixed_art: &IniFile,
     fixed_eva: &EvaRegistry,
     fixed_sounds: &SoundRegistry,
+    npatch_fixes: bool,
 ) -> Result<NativeTypeConstructionTrace, NativeRulesProcessingFailure> {
     let _ares_way = crate::rules::ares_switch::read_ares_way(registry_state.reads_ares_way);
     let mut processor = RulesPassProcessor::with_registry_state(registry_state);
+    processor.npatch_fixes = npatch_fixes;
     if let Some(ini) = scenario_named_ini
         && let Err(error) = processor.apply_pass(ini, fixed_art, fixed_eva, false, fixed_sounds)
     {

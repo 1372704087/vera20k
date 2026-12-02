@@ -203,7 +203,7 @@ pub(super) fn spawn_observation(
     entity: &crate::sim::game_entity::GameEntity,
     rules: &crate::rules::ruleset::RuleSet,
 ) -> Result<Value> {
-    let Some(manager) = entity.spawn_manager.as_ref() else {
+    let Some(manager) = entity.spawn_manager() else {
         return Ok(Value::Null);
     };
     let object = rules
@@ -689,8 +689,8 @@ pub(super) fn terrain_render_observation(
         .flatten();
     let a_center = center.and_then(|point| {
         a_source?.read_world(
-            &gpu.device,
-            &gpu.queue,
+            gpu.device(),
+            gpu.queue(),
             point[0],
             point[1],
             camera[0],

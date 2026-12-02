@@ -430,12 +430,16 @@ fn a_unit_owns_one_bolt_whose_source_follows_it() {
     // The stock `+0x6DC` slot admits one owned bolt.
     assert_eq!(owners, [Some(owner), None]);
 
-    bolts.follow_owners(|_| Some(ProjectileCoord::new(99, 1, 2)));
+    let host = SimHost::default();
+    bolts.live[0].owner_source = Some(ProjectileCoord::new(99, 1, 2));
+    bolts.follow_owners(&host);
     let sources: Vec<_> = bolts.live.iter().map(|bolt| bolt.birth.from.x).collect();
     assert_eq!(sources, [99, 20], "only the owned bolt follows");
-    bolts.follow_owners(|_| Some(ProjectileCoord::new(0, 0, 0)));
+    bolts.live[0].owner_source = Some(ProjectileCoord::new(0, 0, 0));
+    bolts.follow_owners(&host);
     assert_eq!(bolts.live[0].birth.from, ProjectileCoord::new(99, 1, 2));
-    bolts.follow_owners(|_| None);
+    bolts.live[0].owner_source = None;
+    bolts.follow_owners(&host);
     assert_eq!(bolts.live[0].birth.owner, None, "the gone Unit detaches");
     assert_eq!(bolts.live[0].birth.from, ProjectileCoord::new(99, 1, 2));
 
@@ -451,80 +455,56 @@ fn a_unit_owns_one_bolt_whose_source_follows_it() {
     );
 }
 
-/// The presentation registry starts every bolt at the native manager's
-/// seventeen-composite lifetime, independent of the birth's serialized decay.
 #[test]
-fn the_registry_uses_the_native_seventeen_composite_lifetime() {
-    let birth = ElectricBoltBirth {
-        frame: 0,
-        from: ProjectileCoord::new(0, 0, 0),
-        to: ProjectileCoord::new(0, 0, 0),
-        z_adjust: 0,
-        phase: 0,
-        alternate_color: false,
-        colors: [None; 3],
-        arcs: 8,
-        owner: None,
-        decay: 4,
+fn an_owned_bolt_follows_the_committed_muzzle_beside_a_lent_tick() {
+    use crate::rules::{ini_parser::IniFile, ruleset::RuleSet};
+    use crate::sim::combat::electric_bolt::ElectricBoltOwner;
+    use crate::sim::movement::ground_pose::object_location;
+    use crate::sim::runtime::{SimResources, SimRuntime};
+
+    let rules = RuleSet::from_ini(&IniFile::from_str(
+        "[VehicleTypes]\n0=TNK\n[TNK]\nStrength=100\n",
+    ))
+    .unwrap();
+    let mut sim = crate::sim::arena_fixture::rival_arena(&rules, 31);
+    sim.intern_rule_type_ids(&rules);
+    sim.resolve_type_handles(&rules);
+    let unit = sim
+        .spawn_object("TNK", "Americans", 10, 20, 0, &rules)
+        .unwrap();
+    let muzzle = object_location(sim.entities().get(unit).unwrap(), sim.resolved_terrain());
+    let initial = ProjectileCoord::new(muzzle.x, muzzle.y, muzzle.z);
+    let owner = ElectricBoltOwner {
+        unit,
+        weapon_index: 0,
     };
+    let (mut birth, _, _) = lifetime_bolt();
+    birth.owner = Some(owner);
     let mut bolts = ElectricBolts::default();
     bolts.create(birth);
-    assert_eq!(bolts.live[0].decay, 0x10000);
-}
 
-/// Phobos `EBoltZAdjust.ClampInitialDepthForBuilding`
-/// (`Ext/Rules/Body.cpp:279`, `Valueable<bool>`, constructor default **true**
-/// at `Body.h:720`) and the weapon's `Nullable<bool>`
-/// (`Ext/WeaponType/Body.cpp:132`, constructor unset `Body.h:157`),
-/// consumed at `Ext/EBolt/Hooks.cpp:196-200` (0x6FD4E4).
-#[test]
-fn the_ebolt_building_clamp_reads_audio_visual_and_a_weapon_overrides_it() {
-    use crate::rules::ini_parser::IniFile;
-    use crate::rules::phobos_beam_z_adjust::resolved_clamp;
-    use crate::rules::ruleset::RuleSet;
+    let mut host = SimHost::default();
+    host.install(Some(SimRuntime {
+        simulation: sim,
+        resources: SimResources::new(rules).into(),
+    }));
+    bolts.capture_owner_sources(&host);
+    assert!(host.lend(Box::new(move |runtime| {
+        let entity = runtime.simulation.entity_mut_for_test(unit).unwrap();
+        let mut location = muzzle;
+        location.z += 64;
+        entity.position.put_location(location);
+        Box::new(())
+    })));
+    bolts.follow_owners(&host);
+    assert_eq!(bolts.live[0].birth.owner, Some(owner));
+    assert_eq!(bolts.live[0].birth.from, initial);
 
-    let read = |text: &str| RuleSet::from_ini(&IniFile::from_str(text)).expect("rules read");
-
-    // An absent key keeps the constructor default, which is on.
-    let defaulted = read("[AudioVisual]\nEBoltZAdjust=-3\n");
-    assert_eq!(defaulted.phobos_beam_z_adjust.ebolt, -3);
-    assert!(
-        defaulted
-            .phobos_beam_z_adjust
-            .ebolt_clamp_initial_depth_for_building
-    );
-    // The key lives in [AudioVisual], not [General].
-    assert!(
-        read("[General]\nEBoltZAdjust.ClampInitialDepthForBuilding=no\n")
-            .phobos_beam_z_adjust
-            .ebolt_clamp_initial_depth_for_building,
-        "the clamp is read from [AudioVisual]"
-    );
-    assert!(
-        !read("[AudioVisual]\nEBoltZAdjust.ClampInitialDepthForBuilding=no\n")
-            .phobos_beam_z_adjust
-            .ebolt_clamp_initial_depth_for_building
-    );
-
-    // The weapon's own value wins over the global; unset inherits it
-    // (`Nullable<bool>::Get(global)`, `Ext/EBolt/Hooks.cpp:196-200`).
-    assert!(!resolved_clamp(Some(false), true));
-    assert!(resolved_clamp(Some(true), false));
-    assert!(resolved_clamp(None, true));
-
-    // Retail leaves both keys unset: the weapon inherits, the global keeps the
-    // constructor default, so the clamp stays on.
-    let Some(retail) = crate::rules::retail_ini_fixture::retail_battle_rules_for_map("XMP03T4.MAP")
-    else {
-        return;
-    };
-    let weapon = retail.rules.weapon("105mm").expect("105mm");
-    assert_eq!(weapon.phobos_ebolt_clamp_initial_depth_for_building, None);
-    assert!(
-        retail
-            .rules
-            .phobos_beam_z_adjust
-            .ebolt_clamp_initial_depth_for_building,
-        "retail leaves the clamp at its constructor default"
+    assert!(host.take_job_result().is_some());
+    host.ensure_frame();
+    bolts.follow_owners(&host);
+    assert_eq!(
+        bolts.live[0].birth.from,
+        ProjectileCoord::new(initial.x, initial.y, initial.z + 64)
     );
 }

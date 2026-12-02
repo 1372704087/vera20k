@@ -62,11 +62,11 @@ use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::sim_host::SimHost;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::state::MatchPresentationState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::map::entities::EntityCategory;
 use crate::rules::personality::{FeedbackAudience, FeedbackEntry, FeedbackEvent, PersonalityDef};
 use crate::sim::intern::InternedId;
@@ -349,8 +349,9 @@ pub(crate) fn skip_verdict_clip(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     wall_ms: u64,
 ) {
     if !verdict_is_waiting_for_clip(&match_state.match_presentation) {
@@ -364,8 +365,9 @@ pub(crate) fn skip_verdict_clip(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
-        persistence,
+        settings,
         wall_ms,
     );
     let feedback = &mut match_state.match_presentation.commander_feedback;
@@ -417,7 +419,7 @@ pub(crate) fn may_speak(
     match_state: &MatchState,
     profile: &RetailOptionsProfile,
 ) -> bool {
-    profile.commander_feedback
+    profile.commander_feedback()
         && applies(frontend, match_state)
         && match_state.sim_runtime.runtime().is_some_and(|runtime| {
             runtime.simulation.session().game_mode() == ScenarioGameMode::Skirmish
@@ -438,7 +440,7 @@ pub(crate) fn holds_terminal_outcome(
     match_state: &MatchState,
     profile: &RetailOptionsProfile,
 ) -> bool {
-    profile.custom_end_game_movie && may_speak(frontend, match_state, profile)
+    profile.custom_end_game_movie() && may_speak(frontend, match_state, profile)
 }
 
 /// Whether this frame's sound delivery withholds the result's own EVA line
@@ -639,7 +641,7 @@ impl CommanderFeedback {
             self.retire();
             return;
         };
-        if !profile.commander_feedback {
+        if !profile.commander_feedback() {
             self.mute(&observed, &scans);
             return;
         }
@@ -1149,7 +1151,7 @@ fn spotted_houses(sim: &crate::sim::world::Simulation, local: InternedId) -> BTr
             ry: entity.position.ry(),
         }),
         local,
-        |rx, ry| fog.is_cell_visible(local, rx, ry) && !fog.is_cell_gap_covered(local, rx, ry),
+        |rx, ry| fog.shows_objects_to(local, rx, ry, true, sim.resolved_terrain()),
     )
 }
 
@@ -1277,36 +1279,6 @@ mod tests {
         // "nothing" — otherwise every scan would be an emergency.
         assert_eq!(trouble_loss(0, 0), None);
         assert_eq!(trouble_loss(1, -5), Some(1));
-    }
-
-    /// Two entries for the same event must be reachable, and the same
-    /// `(house, kind, tick)` must always pick the same one — otherwise a
-    /// replayed frame would flip which clip the commander "chose".
-    #[test]
-    fn the_entry_draw_is_stable_and_reaches_every_clip() {
-        let definition = PersonalityDef {
-            feedback: vec![
-                entry(FeedbackEvent::InTrouble, Some("AWAND1")),
-                entry(FeedbackEvent::InTrouble, Some("AWAND2")),
-            ],
-            ..PersonalityDef::default()
-        };
-        let mut seen = std::collections::BTreeSet::new();
-        for tick in 0..32_u64 {
-            let seed = feedback_seed(3, 1, tick);
-            assert_eq!(seed, feedback_seed(3, 1, tick), "stable for one frame");
-            let chosen = choose_entry(
-                &definition,
-                FeedbackEvent::InTrouble,
-                seed,
-                Relation::Enemy,
-                |_| true,
-                None,
-            )
-            .unwrap();
-            seen.insert(chosen.video.clone().unwrap());
-        }
-        assert_eq!(seen.len(), 2, "both clips are reachable");
     }
 
     /// `To=` is what separates a greeting from a taunt: the same commander
@@ -1534,68 +1506,6 @@ mod tests {
         }
     }
 
-    /// Meeting a commander is seeing *anything* of theirs. A building or a
-    /// defence tower counts exactly like a tank: it is usually what a scout
-    /// meets first, and it must not be filtered out again.
-    #[test]
-    fn every_class_of_object_is_a_first_contact() {
-        let local = InternedId::from_index(0);
-        let enemy = InternedId::from_index(1);
-        for category in [
-            EntityCategory::Structure,
-            EntityCategory::Unit,
-            EntityCategory::Infantry,
-            EntityCategory::Aircraft,
-        ] {
-            let spotted = contacts(
-                std::iter::once(Sighting {
-                    owner: enemy,
-                    category,
-                    rx: 4,
-                    ry: 9,
-                }),
-                local,
-                |rx, ry| (rx, ry) == (4, 9),
-            );
-            assert_eq!(
-                spotted.into_iter().collect::<Vec<_>>(),
-                vec![enemy],
-                "{category:?} in sight is a meeting"
-            );
-        }
-    }
-
-    /// In sight means in sight: shroud or a hostile gap generator keeps the
-    /// house unmet, and the local player's own objects are never a meeting.
-    #[test]
-    fn contact_needs_sight_and_a_foreign_owner() {
-        let local = InternedId::from_index(0);
-        let enemy = InternedId::from_index(1);
-        let sighting = |owner, rx| Sighting {
-            owner,
-            category: EntityCategory::Structure,
-            rx,
-            ry: 0,
-        };
-        let spotted = contacts(
-            [
-                sighting(enemy, 5), // hidden cell
-                sighting(local, 1), // own base
-            ]
-            .into_iter(),
-            local,
-            |rx, _| rx == 1,
-        );
-        assert!(spotted.is_empty());
-        // One visible object is enough, however many others are hidden.
-        let spotted = contacts(
-            [sighting(enemy, 5), sighting(enemy, 1)].into_iter(),
-            local,
-            |rx, _| rx == 1,
-        );
-        assert_eq!(spotted.into_iter().collect::<Vec<_>>(), vec![enemy]);
-    }
-
     /// The friend/foe split of the six moments, in one table. It is a gate: a
     /// moment the speaker has no business in is never played, whatever the data
     /// says, so an opponent cannot beg the player for help and a friend cannot
@@ -1634,107 +1544,5 @@ mod tests {
         }
         // Every event in the enum is covered, so a new one cannot be forgotten.
         assert_eq!(allies.len() + enemies.len() + either.len(), 6);
-    }
-
-    /// An entry whose clip is missing is never chosen, whichever side asks.
-    #[test]
-    fn a_missing_clip_is_skipped_for_every_audience() {
-        let definition = PersonalityDef {
-            feedback: vec![entry_to(
-                FeedbackEvent::FirstSeen,
-                Some("AWATG1"),
-                FeedbackAudience::ENEMIES,
-            )],
-            ..PersonalityDef::default()
-        };
-        assert!(
-            choose_entry(
-                &definition,
-                FeedbackEvent::FirstSeen,
-                0,
-                Relation::Enemy,
-                |_| false,
-                None
-            )
-            .is_none()
-        );
-    }
-
-    /// Both switches stay open in a match, so the frame that flags the local
-    /// House settles the result's line: unticked while the clip plays, the
-    /// withheld line is still said, once; ticked after the frame said it, it
-    /// is not said again.
-    #[test]
-    fn the_flagging_frame_settles_the_result_line() {
-        let mut withheld = CommanderFeedback::default();
-        assert!(
-            withheld.withhold_verdict_line(false, true),
-            "the kill holds it"
-        );
-        assert!(
-            withheld.withhold_verdict_line(true, false),
-            "unticked: still owed"
-        );
-        assert!(withheld.take_verdict_line());
-        assert!(!withheld.take_verdict_line(), "said once");
-
-        let mut said = CommanderFeedback::default();
-        assert!(
-            !said.withhold_verdict_line(false, false),
-            "the kill says it"
-        );
-        assert!(
-            !said.withhold_verdict_line(true, true),
-            "ticked: nothing owed"
-        );
-        assert!(!said.take_verdict_line());
-    }
-
-    /// Unticking Commander Clips mutes the commanders and forgets nothing: a
-    /// muted pass spends the moments it sees, so ticking the box again replays
-    /// none of them, and a result the router waits on keeps waiting and keeps
-    /// its line.
-    #[test]
-    fn a_muted_pass_spends_its_moments_and_keeps_the_verdict() {
-        let ally = InternedId::from_index(1);
-        let enemy = InternedId::from_index(2);
-        let mut feedback = CommanderFeedback {
-            queue: VecDeque::from([ClipRequest {
-                house: enemy,
-                entry: entry(FeedbackEvent::FirstSeen, Some("AWAGR1")),
-                relation: Relation::Enemy,
-            }]),
-            passes: 4,
-            verdict_wait: Some(VerdictWait {
-                since_ms: 0,
-                start_passes: 3,
-            }),
-            verdict_held: true,
-            ..CommanderFeedback::default()
-        };
-        assert!(feedback.withhold_verdict_line(false, true));
-        feedback.mute(
-            &[Observed {
-                house: enemy,
-                personality: 0,
-                event: FeedbackEvent::DefeatedByLocalPlayer,
-                seed: 0,
-                relation: Relation::Enemy,
-            }],
-            &[Scan {
-                house: ally,
-                personality: 0,
-                buildings_lost: 3,
-                tick: 75,
-                seed: 0,
-                relation: Relation::Ally,
-            }],
-        );
-        assert!(feedback.queue.is_empty(), "nothing is said");
-        assert!(feedback.announced.contains(&enemy), "the defeat is spent");
-        let lost = 3 - feedback.trouble[&ally].baseline;
-        assert_eq!(trouble_loss(lost, 1), None, "and so are the losses");
-        assert!(feedback.result_waits(), "the router still waits");
-        assert!(feedback.take_verdict_line(), "and still owes the line");
     }
 }

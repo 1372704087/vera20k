@@ -244,6 +244,17 @@ impl HouseCostFactors {
         ))
     }
 
+    /// [`Self::adjust`] without the FactoryPlant product. NPATCH (#2960)
+    /// keeps a country's `Cost*Mult` on organic units while the industrial
+    /// plant no longer discounts them.
+    pub(crate) fn country_adjust(&self, cost: i32, slot: usize) -> i32 {
+        use crate::util::native_x87::MaskedX87Chop53 as X87;
+        X87::ftol_i32_low_masked(X87::mul(
+            X87::load_i32(cost),
+            X87::load_f32(self.country[slot]),
+        ))
+    }
+
     /// Ares `HouseClass_GetCostMult` (`10041780`, hook `0x0050BEB0`,
     /// resuming at its `ret 4` `0x0050BF1E`), the FactoryPlant factor every
     /// caller stores as a float: `1 - (1 - product) * FactoryPlant.Multiplier`,
@@ -1040,8 +1051,13 @@ pub struct RuleSet {
     kratos: bool,
     /// Whether NPatch plays in this game, decided once from the reads its
     /// processed rules and projection made by `rules::npatch_switch`. Read
-    /// through [`Self::npatch`].
+    /// through [`Self::npatch`]. Individual NPatch keys may turn this on so
+    /// their own feature runs.
     npatch: bool,
+    /// Whether NPatch's bug-fix chains apply. They need the explicit
+    /// `[General] NPatch=yes` master switch: one feature key must not
+    /// silently turn every NPExt fix on. Read through [`Self::npatch_fixes`].
+    npatch_fixes: bool,
     /// VERA: whether this game plays RA2 Mode (docs/ra2-mode.md), decided once
     /// at load from the launch's choice (`util::ra2_launch`). Read through
     /// [`Self::ra2`].

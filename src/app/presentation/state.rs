@@ -10,7 +10,7 @@
 use crate::util::time::Instant;
 use std::collections::{BTreeMap, HashMap};
 
-use crate::app::process_assets::ProcessAssets;
+use crate::app::strings::Strings;
 use crate::map::houses::{HouseColorMap, HouseRoster};
 use crate::map::overlay::TerrainObject;
 use crate::map::terrain::TerrainGrid;
@@ -432,7 +432,9 @@ pub(crate) struct MatchPresentationState {
     /// values, the speed context and whether the Game Speed row shows.
     /// `game_speed` mirrors the world's speed, which BBB's init reads again
     /// (`app::input::in_game_options`); a moved Game Speed on the menu's Game
-    /// Controls page queues an authoritative transition on close.
+    /// Controls page queues an authoritative transition on close. VERA: under
+    /// the relay's clock it is the speed players set there, and a moved one
+    /// asks the relay (relay README "Speed").
     pub(crate) in_game_options: crate::ui::shell::in_game_options_state::InGameOptionsState,
 }
 
@@ -775,12 +777,12 @@ pub(crate) struct StatusTexts {
 }
 
 impl StatusTexts {
-    pub(crate) fn resolve(process_assets: &ProcessAssets) -> Self {
+    pub(crate) fn resolve(strings: &Strings) -> Self {
         Self {
-            ready: process_assets.csf_label("TXT_READY", "Ready"),
-            hold: process_assets.csf_label("TXT_HOLD", "On Hold"),
-            charging: process_assets.csf_label("TXT_CHARGING", "Charging"),
-            active: process_assets.csf_label("TXT_FIRESTORM_ON", "Firestorm On"),
+            ready: strings.label("TXT_READY", "Ready"),
+            hold: strings.label("TXT_HOLD", "On Hold"),
+            charging: strings.label("TXT_CHARGING", "Charging"),
+            active: strings.label("TXT_FIRESTORM_ON", "Firestorm On"),
         }
     }
 }

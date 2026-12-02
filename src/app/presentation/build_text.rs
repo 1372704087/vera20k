@@ -15,7 +15,7 @@
 //! - Part of the app layer — may depend on everything.
 
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::phobos_version;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
@@ -61,17 +61,13 @@ pub(crate) fn build_instances(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
-    phobos: bool,
+    settings: &RetailOptionsProfile,
 ) -> (Vec<SpriteInstance>, Vec<SpriteInstance>) {
-    // `GScreenClass_DrawText @ 0x4F4583` owns two independent boards: the
-    // TESTING_BUILD version description and the `ShowGameTime` clock. Only the
-    // common on-screen admission is shared; each board has its own switch.
-    if !boards_admitted(
-        phobos,
-        screen,
-        platform.capture_client_size.is_some() && platform.capture_presentation.map_picture,
-    ) {
+    if !crate::rules::PHOBOS_ENABLED
+        || !phobos_version::SHOWS_DESCRIPTION
+        || *screen != GameScreen::InGame
+        || (platform.capture.running() && platform.capture.map_picture())
+    {
         return (Vec::new(), Vec::new());
     }
     let (view_width, _) = crate::app::input::camera::tactical_viewport_size(
@@ -79,7 +75,7 @@ pub(crate) fn build_instances(
         renderer,
         screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     // Screen-space lanes add back the world camera the UI shader subtracts,
     // and the battlefield's corner: `place` works in the view's own pixels.
@@ -88,7 +84,7 @@ pub(crate) fn build_instances(
         renderer,
         screen,
         match_state,
-        persistence,
+        settings,
     );
     let font = &renderer.bit_font;
     let mut fills = Vec::new();

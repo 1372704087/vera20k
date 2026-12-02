@@ -1,7 +1,7 @@
 # Optional Phobos warhead decloaking
 
-Phobos is in every build; turn it on from a game's data to choose per warhead whether a cloaked object
-it damages starts to uncloak.
+This Phobos feature is not ported yet, so no build has it. Once ported, it will
+choose per warhead whether a cloaked object it damages starts to uncloak.
 
 ```ini
 [General]                     ; rulesmd.ini

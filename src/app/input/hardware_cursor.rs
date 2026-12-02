@@ -28,7 +28,7 @@ use crate::app::PlatformState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::state::MatchInputState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::types::CursorId;
 use crate::render::cursor_atlas::OsCursorImage;
@@ -154,8 +154,8 @@ pub(crate) fn show(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
-    event_loop: &ActiveEventLoop,
+    settings: &RetailOptionsProfile,
+    run: &dyn crate::app::RunHost,
     arrow: bool,
 ) {
     let offered = platform.hardware_cursor.offered.take();
@@ -165,8 +165,8 @@ pub(crate) fn show(
             renderer,
             frontend,
             match_state,
-            persistence,
-            event_loop,
+            settings,
+            run,
             id,
             frame,
         )
@@ -200,8 +200,8 @@ fn prepare_image(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
-    event_loop: &ActiveEventLoop,
+    settings: &RetailOptionsProfile,
+    run: &dyn crate::app::RunHost,
     id: CursorId,
     frame: usize,
 ) -> Option<Shape> {
@@ -210,7 +210,7 @@ fn prepare_image(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
     ) * zoom_scale(renderer, &frontend.screen);
     let backing = platform.window.scale_factor();
     let art = match_state.match_presentation.software_cursor.as_ref()?;
@@ -227,7 +227,7 @@ fn prepare_image(
     }
     let Some(image) = art
         .os_image(id, frame, scale)
-        .and_then(|image| make_image(event_loop, &image, backing))
+        .and_then(|image| make_image(run.event_loop(), &image, backing))
     else {
         log::warn!("No window-system cursor image for {id:?}; drawing the cursor in the frame");
         cursor.failed = true;
@@ -241,12 +241,20 @@ fn prepare_image(
 }
 
 #[cfg(target_os = "macos")]
-fn make_image(_event_loop: &ActiveEventLoop, image: &OsCursorImage, backing: f64) -> Option<Image> {
+fn make_image(
+    _event_loop: Option<&ActiveEventLoop>,
+    image: &OsCursorImage,
+    backing: f64,
+) -> Option<Image> {
     Image::new(image, backing)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn make_image(event_loop: &ActiveEventLoop, image: &OsCursorImage, _backing: f64) -> Option<Image> {
+fn make_image(
+    event_loop: Option<&ActiveEventLoop>,
+    image: &OsCursorImage,
+    _backing: f64,
+) -> Option<Image> {
     let source = Image::from_rgba(
         image.rgba.clone(),
         image.width,
@@ -255,7 +263,7 @@ fn make_image(event_loop: &ActiveEventLoop, image: &OsCursorImage, _backing: f64
         image.hotspot.1,
     )
     .ok()?;
-    Some(event_loop.create_custom_cursor(source))
+    Some(event_loop?.create_custom_cursor(source))
 }
 
 fn apply(platform: &mut PlatformState, next: Shown) {
@@ -300,16 +308,16 @@ fn apply(platform: &mut PlatformState, next: Shown) {
     };
     // Asking winit is not free on Windows: `set_cursor_visible` runs
     // `refresh_os_cursor`, which clears any OS cursor clip winit does not own
-    // itself, so repeating the same answer every frame would tear
-    // `cursor_confined` down once per frame and let the pointer slip out of
-    // the window between two re-asserts. Hand over only a transition, then
-    // put the clip straight back.
-    if platform.os_cursor_visible != Some(window_visible) {
-        crate::app::input::cursor::set_os_cursor_visible(platform, window_visible);
-        crate::app::input::cursor::reassert_cursor_confinement(platform);
+    // itself, so repeating the same answer every frame would tear the cursor
+    // lock's clip down once per frame and let the pointer slip out of the
+    // window between two re-asserts. Hand over only a transition, then put
+    // the clip straight back.
+    if platform.pointer.os_cursor_visible() != Some(window_visible) {
+        platform.set_os_cursor_visible(window_visible);
+        platform.reassert_cursor_confinement();
     }
     #[cfg(target_os = "macos")]
-    super::mac_pointer::set_arrow_hidden(next == Shown::Hidden);
+    platform.pointer.set_arrow_hidden(next == Shown::Hidden);
 }
 
 #[cfg(all(test, tests_app_input_d_z))]

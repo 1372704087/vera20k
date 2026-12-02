@@ -12,10 +12,10 @@ use super::gui_paint::{ButtonArt, GuiStyle};
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::diplomacy::DIALOG;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::ui::shell::diplomacy::{
     DIPLOMACY_ROWS, DiplomacyControl, DiplomacyHeader, TAUNTS_LABEL,
 };
@@ -26,8 +26,8 @@ pub(crate) fn render_diplomacy_shell(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
@@ -36,8 +36,8 @@ pub(crate) fn render_diplomacy_shell(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
     )
     .expect("active 0x73 geometry");
     let frame = super::in_game_shell::paint_dialog(
@@ -45,8 +45,8 @@ pub(crate) fn render_diplomacy_shell(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         &DIALOG,
         |paint, ui| {
             let (ime, bit_font) = (&platform.ime, &renderer.bit_font);
@@ -63,7 +63,7 @@ pub(crate) fn render_diplomacy_shell(
                         .find(|header| DiplomacyControl::Header(*header).id() == id)?
                         .label()
                 };
-                Some(process_assets.csf_label(key, fallback))
+                Some(strings.label(key, fallback))
             };
             let style = GuiStyle {
                 buttons: ButtonArt::Side,
@@ -79,7 +79,7 @@ pub(crate) fn render_diplomacy_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 ui,
                 &[paging::PREVIOUS, paging::NEXT, paging::COUNTER],
                 style,
@@ -91,7 +91,7 @@ pub(crate) fn render_diplomacy_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 ui,
                 &headers,
                 style,
@@ -110,7 +110,7 @@ pub(crate) fn render_diplomacy_shell(
                     bit_font,
                     frontend,
                     match_state,
-                    process_assets,
+                    strings,
                     ui,
                     &ids,
                     style,
@@ -129,7 +129,7 @@ pub(crate) fn render_diplomacy_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 ui,
                 &tail,
                 style,
@@ -141,7 +141,7 @@ pub(crate) fn render_diplomacy_shell(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         frame,

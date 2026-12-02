@@ -9,8 +9,11 @@ use crate::app::input::hotkeys::{self, BindingAssignmentError, catalog::register
 use crate::app::keyboard_shim::KeyEventExtModifierSupplement;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 use crate::app::{App, AppState, PlatformState};
 use crate::ui::shell::keyboard::*;
 use crate::ui::shell::page::PageEvent;
@@ -23,7 +26,6 @@ use winit::keyboard::{Key, KeyCode, KeyLocation, NamedKey};
     target_os = "android"
 )))]
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-use winit::window::Window;
 
 /// A keyboard edge after the front-end/dialog admission gates. Both a window
 /// event and a literal-key production capture enter this same binding owner.
@@ -67,6 +69,18 @@ pub(crate) fn in_game_key_edge(
             .input
             .formation_line
             .release_key(edge.physical);
+    }
+    // NPatch (NPExt item 95, #2941): a release clears the held key even when
+    // the pause gate below refuses the edge, so a key held when the match is
+    // paused or detached cannot leave camera scroll running afterwards.
+    if crate::app::state::active_rules(&state.frontend, &state.match_state)
+        .is_some_and(|rules| rules.npatch_fixes())
+        && !edge.state.is_pressed()
+    {
+        state.match_state.input.keys_held.remove(&edge.physical);
+        if let Some(scroll_key) = hotkeys::physical_scroll_key(edge.physical) {
+            state.match_state.input.keys_held.remove(&scroll_key);
+        }
     }
     // Native chat owns its edit keys before game-local chords or hotkeys.
     if crate::app::input::chat::key_edge(state, &edge) {
@@ -134,28 +148,38 @@ pub(crate) fn in_game_key_edge(
             &state.diag,
             &state.frontend,
             &mut state.match_state,
-            &state.process_assets,
-            &state.persistence,
+            &state.strings,
+            &state.settings,
             resolution,
             edge.physical,
             edge.state,
             edge.repeat,
         );
-        let consumed = planning_consumed
-            || crate::app::input::dispatch::handle_type_select_key_edge(
+        let consumed = planning_consumed || {
+            let mut sounds = UiSounds::default();
+            let consumed = crate::app::input::dispatch::handle_type_select_key_edge(
                 &state.platform,
                 &state.renderer,
                 &state.diag,
                 &state.frontend,
                 &mut state.match_state,
-                &state.process_assets,
-                &mut state.audio.sfx_player,
-                &state.persistence,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
                 resolution,
                 edge.physical,
                 edge.state,
                 edge.repeat,
             );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
+            );
+            consumed
+        };
         // VERA formation line: its key is held, not run.
         if edge.state.is_pressed()
             && !consumed
@@ -222,9 +246,9 @@ pub(crate) fn layout(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<KeyboardLayout> {
-    layout_and_pointer(platform, renderer, frontend, match_state, persistence)
+    layout_and_pointer(platform, renderer, frontend, match_state, settings)
         .map(|(layout, _)| layout)
 }
 
@@ -235,7 +259,7 @@ fn layout_and_pointer(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<(KeyboardLayout, (i32, i32))> {
     let dialog = frontend.keyboard_dialog.as_ref()?;
     let (width, height, shell, pointer) = if dialog.parent == KeyboardParent::GameControls {
@@ -244,7 +268,7 @@ fn layout_and_pointer(
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
         )?;
         (
             shell.width,
@@ -255,7 +279,7 @@ fn layout_and_pointer(
                 renderer,
                 &frontend.screen,
                 match_state,
-                persistence,
+                settings,
             ),
         )
     } else {
@@ -268,7 +292,13 @@ fn layout_and_pointer(
         )
     };
     Some((
-        crate::app::frontend::shell_layout::keyboard_layout(&renderer.gpu, width, height, shell),
+        crate::app::frontend::shell_layout::keyboard_layout(
+            &renderer.gpu,
+            width,
+            height,
+            shell,
+            frontend.wide_menus,
+        ),
         pointer,
     ))
 }
@@ -280,10 +310,10 @@ pub(crate) fn sync(
     renderer: &RendererState,
     frontend: &mut FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
 ) -> Option<KeyboardLayout> {
-    let layout = layout(platform, renderer, frontend, match_state, persistence)?;
+    let layout = layout(platform, renderer, frontend, match_state, settings)?;
     let dialog = frontend.keyboard_dialog.as_ref()?;
     let catalog = registered_commands();
     let bindings = &match_state.input.hotkey_bindings;
@@ -310,7 +340,7 @@ pub(crate) fn sync(
             })
         });
     let capture = key_name(dialog.captured);
-    let error = dialog.error.map(|key| process_assets.csf_label(key, key));
+    let error = dialog.error.map(|key| strings.label(key, key));
     let dialog = frontend.keyboard_dialog.as_mut()?;
     let rows = Value::Rect(layout.category_rows(dialog.categories.len()));
     dialog.ui.set_scale(layout.scale);
@@ -358,9 +388,9 @@ pub(crate) fn sync(
     Some(layout)
 }
 
-/// A command's name, category or description ([`ProcessAssets::csf_label`]).
-fn localized(process_assets: &ProcessAssets, key: &str, parameter: Option<u8>) -> String {
-    let text = process_assets.csf_label(key, key);
+/// A command's name, category or description ([`Strings::label`]).
+fn localized(strings: &Strings, key: &str, parameter: Option<u8>) -> String {
+    let text = strings.label(key, key);
     match parameter {
         Some(value) => text
             .replace("%2d", &format!("{value:2}"))
@@ -374,8 +404,11 @@ pub(crate) fn open(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     parent: KeyboardParent,
 ) {
     if parent == KeyboardParent::GameControls {
@@ -388,8 +421,11 @@ pub(crate) fn open(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             crate::ui::pause_menu::InGameMenuState::Keyboard,
         );
     }
@@ -414,27 +450,27 @@ pub(crate) fn open(
         })
         .map(|(index, metadata)| KeyboardCommandRow {
             command_index: index,
-            name: localized(process_assets, metadata.name_key, metadata.parameter),
-            category: localized(process_assets, metadata.category_key, None),
-            description: localized(process_assets, metadata.description_key, metadata.parameter),
+            name: localized(strings, metadata.name_key, metadata.parameter),
+            category: localized(strings, metadata.category_key, None),
+            description: localized(strings, metadata.description_key, metadata.parameter),
         })
         .collect();
     frontend.keyboard_dialog = Some(KeyboardState::new(
         parent,
         commands,
         vec![localized(
-            process_assets,
+            strings,
             hotkeys::catalog::VERA_CATEGORY_KEY,
             None,
         )],
     ));
-    refresh_title(frontend, process_assets);
+    refresh_title(frontend, strings);
     platform.window.request_redraw();
 }
 /// Resolve the open page's heading into its static, as it opens and after
 /// the string table's labels change; the page paints it from there.
-pub(crate) fn refresh_title(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
-    let text = process_assets.csf_label(KEYBOARD_PAGE.title_key, "Keyboard Options");
+pub(crate) fn refresh_title(frontend: &mut FrontendState, strings: &Strings) {
+    let text = strings.label(KEYBOARD_PAGE.title_key, "Keyboard Options");
     if let Some(dialog) = frontend.keyboard_dialog.as_mut() {
         dialog.title.set_text(&text, Instant::now());
     }
@@ -445,7 +481,7 @@ fn reload(
     process_assets: &ProcessAssets,
     reset: bool,
 ) {
-    let Some(config) = platform.game_config.as_ref() else {
+    let Some(config) = platform.game_config() else {
         return;
     };
     let archive = process_assets
@@ -489,6 +525,11 @@ impl KeyboardExit {
 pub(crate) fn prepare_terminal_exit(state: &mut AppState) {
     close(state, KeyboardExit::PumpTerminated);
 }
+
+/// BACK on Android: the dialog answers as its Cancel, like the box's button.
+pub(crate) fn cancel(state: &mut AppState) {
+    close(state, KeyboardExit::Cancel);
+}
 /// Back or Cancel. The front-end page slides out first (`0x005FBEF0`
 /// tears A3 down through `0x00622720`); the in-game page closes at once.
 fn close(state: &mut AppState, exit: KeyboardExit) {
@@ -508,8 +549,11 @@ fn close(state: &mut AppState, exit: KeyboardExit) {
                     &mut state.frontend,
                     &mut state.match_state,
                     &state.process_assets,
+                    &state.strings,
                     &mut state.audio,
-                    &mut state.persistence,
+                    &state.persistence,
+                    &mut state.settings,
+                    &state.startup,
                     exit,
                 )
             },
@@ -521,8 +565,11 @@ fn close(state: &mut AppState, exit: KeyboardExit) {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &mut state.persistence,
+            &state.persistence,
+            &mut state.settings,
+            &state.startup,
             exit,
         );
     }
@@ -535,15 +582,18 @@ pub(crate) fn commit_close(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     exit: KeyboardExit,
 ) {
     let Some(dialog) = frontend.keyboard_dialog.take() else {
         return;
     };
     if exit.binding_action() == BindingExit::Save {
-        if let Some(config) = platform.game_config.as_ref()
+        if let Some(config) = platform.game_config()
             && let Err(error) = crate::app::persistence::keyboard::save(
                 config.paths.settings_dir(),
                 &match_state.input.hotkey_bindings,
@@ -564,8 +614,9 @@ pub(crate) fn commit_close(
             renderer,
             frontend,
             process_assets,
+            strings,
             audio,
-            &persistence.options_profile,
+            settings,
         ),
         // State_Machine 0x0048CA0D writes state 5 after A3 returns, where
         // gamemd recreates BBB. VERA's Game Controls is the in-game menu's
@@ -576,8 +627,11 @@ pub(crate) fn commit_close(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             crate::ui::pause_menu::InGameMenuState::Menu,
         ),
     }
@@ -627,13 +681,16 @@ fn activate(state: &mut AppState, id: KeyboardButton) {
 /// A3's control events, after their cues: a button's action, a command
 /// row's selection, a category pick.
 fn apply(state: &mut AppState, events: Vec<PageEvent>) {
-    for event in super::dialog_page::play_cues(
+    let mut sounds = UiSounds::default();
+    let events = super::dialog_page::take_cues(&mut sounds, events);
+    play_ui_sounds(
         &state.frontend,
         &state.match_state,
         &state.process_assets,
         &mut state.audio.sfx_player,
-        events,
-    ) {
+        sounds,
+    );
+    for event in events {
         match event {
             PageEvent::Activated(CANCEL) => close(state, KeyboardExit::Cancel),
             PageEvent::Activated(id) => {
@@ -657,7 +714,10 @@ fn apply(state: &mut AppState, events: Vec<PageEvent>) {
 }
 
 /// Poll the captured list gesture and return its next event-loop wake deadline.
-pub(crate) fn poll_scroll_repeat(window: &Window, frontend: &mut FrontendState) -> Option<Instant> {
+pub(crate) fn poll_scroll_repeat(
+    window: &crate::app::state::PlatformWindow,
+    frontend: &mut FrontendState,
+) -> Option<Instant> {
     let dialog = frontend.keyboard_dialog.as_mut()?;
     dialog.ui.poll_then(|| window.request_redraw())
 }
@@ -674,7 +734,7 @@ fn pointer(state: &mut AppState, down: Option<bool>) {
         &state.renderer,
         &state.frontend,
         &state.match_state,
-        &state.persistence,
+        &state.settings,
     ) else {
         return;
     };
@@ -716,7 +776,7 @@ pub(crate) fn wheel(state: &mut AppState, lines: f32) {
         &state.renderer,
         &state.frontend,
         &state.match_state,
-        &state.persistence,
+        &state.settings,
     ) else {
         return;
     };
@@ -799,7 +859,7 @@ pub(crate) fn key(state: &mut AppState, event: &KeyEvent) {
     if let Some(captured) = capture_key(
         dialog.captured,
         vk,
-        hotkeys::modifier_bits(state.platform.live_modifiers),
+        hotkeys::modifier_bits(state.platform.modifiers.live()),
         event.state.is_pressed(),
         extended,
     ) {

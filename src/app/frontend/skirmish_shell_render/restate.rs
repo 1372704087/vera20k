@@ -10,10 +10,10 @@ use super::gui_paint::GuiStyle;
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::restate::DIALOG;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::ui::shell::restate::RestateControl;
 
 pub(crate) fn render_restate_shell(
@@ -21,12 +21,12 @@ pub(crate) fn render_restate_shell(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
-    crate::app::input::restate::sync(platform, renderer, frontend, match_state, persistence)
+    crate::app::input::restate::sync(platform, renderer, frontend, match_state, settings)
         .expect("active 0x10C geometry");
     let ui = (DIALOG.ui)(&match_state.match_presentation).expect("the open dialog's controls");
     let at_start = match_state.match_presentation.briefing_at_start;
@@ -68,8 +68,8 @@ pub(crate) fn render_restate_shell(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         &DIALOG,
         &text_of,
         |paint, ui| {
@@ -82,7 +82,7 @@ pub(crate) fn render_restate_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 ui,
                 &[content],
                 GuiStyle::default(),
@@ -94,7 +94,7 @@ pub(crate) fn render_restate_shell(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         frame,

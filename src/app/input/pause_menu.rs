@@ -16,7 +16,8 @@ use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::state::MatchPresentationState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSound, UiSounds, play_ui_sounds};
 use crate::ui::main_menu_dialogs::OptionsDialogState;
 use crate::ui::main_menu_dialogs::options::shell::{IN_GAME_KEYBOARD_HELP, LauncherOptionsLayout};
 use crate::ui::main_menu_dialogs::options::{
@@ -30,7 +31,6 @@ use crate::ui::shell::pause_menu::{
     PauseMenuTemplate, pause_menu_layout,
 };
 use crate::ui::skirmish_shell::SavedSeedMode;
-use winit::window::Window;
 
 /// FF's two trackbars' positions as the dialog holds them between init and
 /// Resume; the trackbars report each move here.
@@ -117,10 +117,11 @@ fn refit_match(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) {
-    App::sync_zoom_pass(platform, renderer, &persistence.options_profile);
+    App::sync_zoom_pass(platform, renderer, settings);
     crate::app::presentation::sidebar_render::refresh_sidebar_projection(
         platform,
         renderer,
@@ -128,8 +129,9 @@ fn refit_match(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
-        persistence,
+        settings,
     );
 }
 
@@ -157,14 +159,14 @@ pub(crate) fn current_layout(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<PauseMenuLayout> {
     let shell = crate::app::frontend::skirmish_shell_render::current_in_game_shell_layout(
         platform,
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
     )?;
     let mut layout = pause_menu_layout(
         shell.width,
@@ -188,7 +190,11 @@ pub(crate) fn current_layout(
         Some(_) => layout.show_options_column(),
     }
     // FF's group heads the Game Options page and has no place on the others.
+    // VERA: under the relay's clock Game Controls' Game Speed sets the
+    // match's speed, and the relay never reads LatencyFudge, so the group
+    // has no place at all.
     match category {
+        _ if relay_match_speed(match_state) => layout.internet = None,
         Some(Category::Gameplay) => layout.raise_internet_group(),
         Some(_) => layout.internet = None,
         None => {}
@@ -202,7 +208,7 @@ pub(crate) fn options_page_layout(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<LauncherOptionsLayout> {
     let page = match_state.match_presentation.options_page.as_ref()?;
     let shell = crate::app::frontend::skirmish_shell_render::current_in_game_shell_layout(
@@ -210,19 +216,20 @@ pub(crate) fn options_page_layout(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
     )?;
-    let battle = App::match_zoom_geometry(platform, &renderer.gpu, &persistence.options_profile);
-    let menu = current_layout(platform, renderer, frontend, match_state, persistence)?;
+    let battle = App::match_zoom_geometry(platform, &renderer.gpu, settings);
+    let menu = current_layout(platform, renderer, frontend, match_state, settings)?;
     Some(
         LauncherOptionsLayout::in_game(
             (shell.width, shell.height),
             menu.page_column(),
             page.dialog.category(),
             current_template(&match_state.match_presentation) == PauseMenuTemplate::Internet,
+            menu.internet.is_some(),
             page.game_speed_shown,
             menu.button(PauseMenuButton::Keyboard).is_none(),
-            (renderer.gpu.config.width, renderer.gpu.config.height),
+            (renderer.gpu.config().width, renderer.gpu.config().height),
         )
         .with_battle_frame((battle.src_width, battle.src_height)),
     )
@@ -237,8 +244,11 @@ fn run_options_page(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &mut ProcessAssets,
+    strings: &mut Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) {
     let Some(page) = match_state.match_presentation.options_page.as_mut() else {
         return;
@@ -279,8 +289,9 @@ fn run_options_page(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
-        persistence,
+        settings,
         output.cues,
         output.events,
     );
@@ -292,12 +303,13 @@ fn run_options_page(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
-            persistence,
+            settings,
         );
     }
     if language {
-        let labels = App::launcher_options_labels(frontend.shell_route, process_assets);
+        let labels = App::launcher_options_labels(frontend.shell_route, strings);
         if let Some(page) = match_state.match_presentation.options_page.as_mut() {
             page.dialog.set_labels(labels);
         }
@@ -311,8 +323,11 @@ fn run_options_page(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             crate::ui::shell::keyboard::KeyboardParent::GameControls,
         ),
         Some(InGameMenuState::Sound) => crate::app::input::sound::open(
@@ -321,8 +336,11 @@ fn run_options_page(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
         ),
         _ => {}
     }
@@ -336,19 +354,30 @@ fn run_options_page(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             PauseMenuButton::Resume,
         );
+        let mut sounds = UiSounds::default();
         crate::app::input::layout_edit::start(
             platform,
             renderer,
             diag,
             frontend,
             match_state,
+            strings,
+            &mut sounds,
+            settings,
+        );
+        play_ui_sounds(
+            frontend,
+            match_state,
             process_assets,
             &mut audio.sfx_player,
-            persistence,
+            sounds,
         );
     }
 }
@@ -363,11 +392,14 @@ fn options_page_pointer(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &mut ProcessAssets,
+    strings: &mut Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     pressed: Option<bool>,
 ) -> bool {
-    let Some(layout) = options_page_layout(platform, renderer, frontend, match_state, persistence)
+    let Some(layout) = options_page_layout(platform, renderer, frontend, match_state, settings)
     else {
         return false;
     };
@@ -376,7 +408,7 @@ fn options_page_pointer(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     let Some(page) = match_state.match_presentation.options_page.as_mut() else {
         return false;
@@ -394,8 +426,11 @@ fn options_page_pointer(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
     );
     was_taken || match_state.match_presentation.options_page.is_none()
 }
@@ -421,8 +456,11 @@ pub(crate) fn close_options_list(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &mut ProcessAssets,
+    strings: &mut Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) -> bool {
     let closed = match_state
         .match_presentation
@@ -437,8 +475,11 @@ pub(crate) fn close_options_list(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
         );
     }
     closed
@@ -487,7 +528,10 @@ pub(crate) fn multiplayer_control(match_state: &MatchState) -> Option<Multiplaye
 
 /// The explicit relay action is serviced without simulation ticks. Repeats
 /// while awaiting confirmation are consumed, never queued as toggles.
-pub(crate) fn toggle_multiplayer_pause(window: &Window, match_state: &mut MatchState) -> bool {
+pub(crate) fn toggle_multiplayer_pause(
+    window: &crate::app::state::PlatformWindow,
+    match_state: &mut MatchState,
+) -> bool {
     let Some(control) = multiplayer_control(match_state) else {
         return false;
     };
@@ -507,7 +551,11 @@ fn live_pause(
 
 /// Asks the relay to pause or resume, unless the match is ending. True when
 /// the request went out.
-fn request_multiplayer_pause(window: &Window, match_state: &mut MatchState, paused: bool) -> bool {
+fn request_multiplayer_pause(
+    window: &crate::app::state::PlatformWindow,
+    match_state: &mut MatchState,
+    paused: bool,
+) -> bool {
     let sent = match_state.scenario_exit.is_none()
         && match_state.scenario_outcome.is_none()
         && match_state
@@ -545,9 +593,9 @@ pub(crate) fn chat_command(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     want: bool,
 ) {
     let paused = live_pause(match_state).is_some_and(|pause| pause.paused);
@@ -561,9 +609,9 @@ pub(crate) fn chat_command(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             &crate::i18n::tr(label),
         );
     }
@@ -584,7 +632,8 @@ pub(crate) fn on_open(
     performance_overlay: &PerformanceOverlay,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
+    startup: &crate::app::startup::Startup,
     launcher_audio_available: bool,
     options_profile: &RetailOptionsProfile,
 ) {
@@ -602,12 +651,12 @@ pub(crate) fn on_open(
         .unwrap_or(Category::GameControls);
     // BBB's init (4E1FE0, message 0x497) decides the Game Speed row and
     // reads the speed in effect.
-    crate::app::input::in_game_options::on_open(frontend, match_state);
+    crate::app::input::in_game_options::on_open(startup, match_state);
     let options = &match_state.match_presentation.in_game_options;
     let (context, game_speed_shown) = (options.speed_context, !options.game_speed_hidden);
     let speed_position = u8::try_from(options.game_speed_position()).unwrap_or(0);
-    let label = |key: &str, fallback: &str| process_assets.csf_label(key, fallback);
-    let speed_names = (0..=crate::ui::shell::game_speed::MAX_POSITION)
+    let label = |key: &str, fallback: &str| strings.label(key, fallback);
+    let speed_names = (0..=options.game_speed_fastest as i32)
         .map(|position| label(context.label_key(context.stored_speed(position)), ""))
         .collect();
     let speed_caption = label("GUI:GameSpeed", "Game Speed");
@@ -616,7 +665,7 @@ pub(crate) fn on_open(
         platform,
         performance_overlay,
         frontend.shell_route,
-        process_assets,
+        strings,
         launcher_audio_available,
         options_profile,
     );
@@ -641,8 +690,11 @@ pub(crate) fn on_close(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) {
     close_page(
         platform,
@@ -650,8 +702,11 @@ pub(crate) fn on_close(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         true,
     );
 }
@@ -666,8 +721,11 @@ pub(crate) fn on_match_end(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) {
     close_page(
         platform,
@@ -675,8 +733,11 @@ pub(crate) fn on_match_end(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         false,
     );
 }
@@ -687,8 +748,11 @@ fn close_page(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     apply_speed: bool,
 ) {
     let Some(page) = match_state.match_presentation.options_page.take() else {
@@ -697,26 +761,67 @@ fn close_page(
     match_state.match_presentation.options_page_category = Some(page.dialog.category());
     // A moved Game Speed is BBB's accepted speed (4E1DE0): the profile and
     // the match take it, and the commit below writes the profile once.
-    let speed = page.moved_speed_position().filter(|_| apply_speed);
-    if let Some(position) = speed {
+    // VERA: under the relay's clock it is the match's speed, which the relay
+    // sets for every player; the profile keeps the player's own.
+    let context = match_state.match_presentation.in_game_options.speed_context;
+    let speed = page
+        .moved_speed_position()
+        .filter(|_| apply_speed)
+        .map(|position| context.stored_speed(i32::from(position)));
+    let speed = match speed {
+        Some(stored) if relay_match_speed(match_state) => {
+            request_relay_speed(match_state, stored);
+            None
+        }
+        speed => speed,
+    };
+    if let Some(stored) = speed {
         let options = &mut match_state.match_presentation.in_game_options;
-        let stored = options.speed_context.stored_speed(i32::from(position));
         options.game_speed = u32::try_from(stored).unwrap_or(0);
-        persistence.options_profile.game_speed = stored;
+        settings.choose_game_speed(stored);
         crate::app::persistence::options::apply_in_game_speed(match_state);
     }
-    if speed.is_some() || !page.untouched(&persistence.options_profile) {
+    if speed.is_some() || !page.untouched(settings) {
         App::commit_in_game_options_page(
             platform,
             renderer,
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             page.dialog,
             page.opened,
         );
+    }
+}
+
+/// VERA: the match runs on the relay's clock, where a player's Game Speed
+/// is the match's (relay README "Speed").
+fn relay_match_speed(match_state: &MatchState) -> bool {
+    match_state
+        .live_network
+        .as_ref()
+        .is_some_and(|live| live.match_speed().is_some())
+}
+
+/// VERA: asks the relay to run the match at Game Speed `stored`. BBB's apply
+/// queues the GAMESPEED event for every change in a network game, with no
+/// limiter (`0x004E1DE0`); the relay orders it instead (relay README
+/// "Speed"), and its Speed entry opens a frame with that event. The relay
+/// refuses a change within its cooldown or while paused, and the player
+/// hears why (`network_match::post_speed_changes`).
+fn request_relay_speed(match_state: &mut MatchState, stored: i32) {
+    let frames_per_second = crate::net::lockstep::frame_rate_for_game_speed(stored);
+    let requested = match_state
+        .live_network
+        .as_mut()
+        .is_some_and(|live| live.request_match_speed(frames_per_second));
+    if !requested {
+        log::info!("The relay takes no speed change to {frames_per_second} frames a second now");
     }
 }
 
@@ -796,11 +901,11 @@ pub(crate) fn sync(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     states: &[PauseMenuButtonState; 8],
 ) -> Option<(PauseMenuLayout, Option<LauncherOptionsLayout>)> {
-    let layout = current_layout(platform, renderer, frontend, match_state, persistence)?;
-    let page_layout = options_page_layout(platform, renderer, frontend, match_state, persistence);
+    let layout = current_layout(platform, renderer, frontend, match_state, settings)?;
+    let page_layout = options_page_layout(platform, renderer, frontend, match_state, settings);
     if let (Some(page_layout), Some(page)) = (
         &page_layout,
         match_state.match_presentation.options_page.as_mut(),
@@ -828,12 +933,14 @@ pub(super) fn pointer(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &mut ProcessAssets,
+    strings: &mut Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     down: Option<bool>,
 ) {
-    let Some(layout) = current_layout(platform, renderer, frontend, match_state, persistence)
-    else {
+    let Some(layout) = current_layout(platform, renderer, frontend, match_state, settings) else {
         return;
     };
     if options_page_pointer(
@@ -843,8 +950,11 @@ pub(super) fn pointer(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         down,
     ) {
         return;
@@ -857,7 +967,7 @@ pub(super) fn pointer(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
         down,
     );
     let ui = &mut match_state.match_presentation.dialog_ui;
@@ -877,13 +987,16 @@ pub(super) fn pointer(
     );
     // Owner-draw button-down: GUIMainButtonSound (Rules+0x188,
     // 0x0061374B..0x00613771).
-    for event in super::dialog_page::play_cues(
+    let mut sounds = UiSounds::default();
+    let events = super::dialog_page::take_cues(&mut sounds, events);
+    play_ui_sounds(
         frontend,
         match_state,
         process_assets,
         &mut audio.sfx_player,
-        events,
-    ) {
+        sounds,
+    );
+    for event in events {
         match event {
             PageEvent::Activated(id) => {
                 if let Some(button) = template.button(id) {
@@ -894,8 +1007,11 @@ pub(super) fn pointer(
                         frontend,
                         match_state,
                         process_assets,
+                        strings,
                         audio,
                         persistence,
+                        settings,
+                        startup,
                         button,
                     );
                 }
@@ -912,12 +1028,12 @@ pub(super) fn pointer(
                         .internet_pause
                         .set(slider, value)
                 {
-                    App::play_page_cue(
+                    play_ui_sounds(
                         frontend,
                         match_state,
                         process_assets,
                         &mut audio.sfx_player,
-                        crate::ui::shell::page::PageCue::ListClick,
+                        UiSound::GenericClick.into(),
                     );
                 }
             }
@@ -933,8 +1049,11 @@ fn activate(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     button: PauseMenuButton,
 ) {
     match button {
@@ -946,15 +1065,23 @@ fn activate(
             }
         }
         PauseMenuButton::Resume => {
+            let mut sounds = UiSounds::default();
             resume_internet_events(
                 platform,
                 renderer,
                 diag,
                 frontend,
                 match_state,
+                strings,
+                &mut sounds,
+                settings,
+            );
+            play_ui_sounds(
+                frontend,
+                match_state,
                 process_assets,
                 &mut audio.sfx_player,
-                persistence,
+                sounds,
             );
             App::enter_in_game_menu_state(
                 platform,
@@ -962,8 +1089,11 @@ fn activate(
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
                 InGameMenuState::Closed,
             )
         }
@@ -982,8 +1112,11 @@ fn activate(
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
                     persistence,
+                    settings,
+                    startup,
                 );
             } else {
                 App::enter_in_game_menu_state(
@@ -992,8 +1125,11 @@ fn activate(
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
                     persistence,
+                    settings,
+                    startup,
                     InGameMenuState::AbortConfirm,
                 )
             }
@@ -1004,8 +1140,11 @@ fn activate(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             SavedSeedMode::Load,
         ),
         PauseMenuButton::Save => App::open_saved_game_browser(
@@ -1014,8 +1153,11 @@ fn activate(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             SavedSeedMode::Save,
         ),
         PauseMenuButton::Delete => App::open_saved_game_browser(
@@ -1024,8 +1166,11 @@ fn activate(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             SavedSeedMode::Delete,
         ),
         PauseMenuButton::SharedPause => {
@@ -1038,8 +1183,11 @@ fn activate(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             crate::ui::shell::keyboard::KeyboardParent::GameControls,
         ),
     }
@@ -1056,10 +1204,11 @@ pub(crate) struct InternetResume {
 /// only while its limiter has expired, then restarts that limiter for 900
 /// buckets; a refused change only logs. Speed is read after latency.
 ///
-/// VERA deviation: a relay-paced match emits neither event. The relay keeps
-/// the lobby's frame rate and never reads LatencyFudge, so a speed event
-/// would only rescale SpeedNormalize's animation delays against an unchanged
-/// pace. The sliders still move and reopen at the live values.
+/// VERA deviation: a relay-paced match emits neither event, and its menu has
+/// no FF group (`current_layout`). The relay never reads LatencyFudge, and
+/// only the relay changes the match's speed: there Game Controls' Game Speed
+/// asks it (`request_relay_speed`), and its Speed entry becomes the GAMESPEED
+/// event.
 pub(crate) fn internet_resume(
     controls: &InternetPauseControls,
     latency_fudge: i32,
@@ -1104,9 +1253,9 @@ fn resume_internet_events(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) {
     let local_defeated = match_state
         .sim_runtime
@@ -1146,9 +1295,9 @@ fn resume_internet_events(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             &owner,
             crate::sim::command::Command::SetLatencyFudge { value },
         );
@@ -1160,9 +1309,9 @@ fn resume_internet_events(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             &owner,
             crate::sim::command::Command::LiveGameSpeed { speed: speed as u8 },
         );
@@ -1177,7 +1326,9 @@ mod tests {
     /// capture's stand-in options, for one, must never reach the file.
     #[test]
     fn only_a_moved_control_or_live_change_commits_the_page() {
-        use crate::ui::main_menu_dialogs::options::{LauncherOptionsLabels, LauncherTrackbarId};
+        use crate::ui::main_menu_dialogs::options::{
+            LauncherCheckboxId, LauncherOptionsLabels, LauncherTrackbarId,
+        };
         let profile = RetailOptionsProfile::default();
         let dialog = crate::app::persistence::options::launcher::launcher_dialog_from_profile(
             &profile,
@@ -1211,10 +1362,8 @@ mod tests {
         page.dialog.select_category(Category::Display);
         assert!(page.untouched(&profile), "a page only shows other controls");
 
-        let live = RetailOptionsProfile {
-            shift_queue: !profile.shift_queue,
-            ..profile.clone()
-        };
+        let mut live = profile.clone();
+        live.tick_box(LauncherCheckboxId::ShiftQueue, !profile.shift_queue());
         assert!(!page.untouched(&live), "a list or box that applies at once");
 
         let row = |row| crate::ui::shell::geom::RectPx::new(653, 227 + row * 25, 125, 25);
@@ -1223,6 +1372,7 @@ mod tests {
             (800, 600),
             &column,
             Category::Display,
+            false,
             false,
             true,
             false,

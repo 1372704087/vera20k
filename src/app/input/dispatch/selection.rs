@@ -11,10 +11,10 @@ use crate::app::input::entity_pick::SelectionMutation;
 use crate::app::input::state::MatchInputState;
 use crate::app::match_runtime::sim_host::SimWrite;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::UiSounds;
 use crate::sim::command::Command;
 use std::collections::{HashSet, VecDeque};
 
@@ -78,7 +78,8 @@ pub(crate) fn is_shift_held(input: &MatchInputState) -> bool {
 }
 
 pub(crate) fn is_ctrl_held(input: &MatchInputState) -> bool {
-    input.hotkey_modifiers.control_key()
+    // The browser touch HUD's force-fire button holds it for one order.
+    input.hotkey_modifiers.control_key() || input.touch_force_fire
 }
 
 /// Return `true` if either Alt key is currently held.
@@ -401,9 +402,9 @@ pub(super) fn apply_selection_mutation(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     mutation: SelectionMutation,
     voice_policy: SelectionVoicePolicy,
 ) -> bool {
@@ -474,6 +475,7 @@ pub(super) fn apply_selection_mutation(
     }
     match_state.input.selection_order = ordered.clone();
     match_state.input.selection_order_pending = true;
+    match_state.input.guard_zone.disarm();
     let Some(owner) = preferred_local_owner(match_state) else {
         return true;
     };
@@ -483,9 +485,9 @@ pub(super) fn apply_selection_mutation(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         &owner,
         Command::Select {
             entity_ids: ordered,
@@ -694,9 +696,9 @@ pub(crate) fn queue_selection_snapshot_command(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     selected_ids: Vec<u64>,
     additive: bool,
 ) {
@@ -706,9 +708,9 @@ pub(crate) fn queue_selection_snapshot_command(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         SelectionMutation {
             clear: !additive,
             select: selected_ids,

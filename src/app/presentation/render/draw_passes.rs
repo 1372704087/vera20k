@@ -8,7 +8,7 @@
 
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::instances::{CellBodyAtlas, CellBodyDraw};
 use crate::app::presentation::sidebar_render::{begin_main_load_pass, begin_main_pass};
 use crate::app::presentation::sidebar_surface::{
@@ -19,6 +19,7 @@ use crate::app::presentation::ui_overlays::software_cursor_texture;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::batch::{BatchRenderer, BatchTexture, InstanceBufferPool, SpriteInstance};
 use crate::render::bridge_atlas::BridgeAtlas;
 use crate::render::overlay_atlas::OverlayAtlas;
@@ -105,10 +106,16 @@ fn draw_sidebar_surface(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     data: &DrawPassData<'_>,
 ) {
+    // A replay video asked for a HUD-free picture still runs the ordinary
+    // presentation frame; only its surface copies are withheld.
+    #[cfg(feature = "video")]
+    if renderer.video.hides_ui() {
+        return;
+    }
     encode_radar_pictures(renderer, &mut match_state.match_presentation, encoder);
     // The column's text draws here only where its pixels are the window's.
     let text_in_surface = matches!(
@@ -117,7 +124,7 @@ fn draw_sidebar_surface(
             renderer,
             &frontend.screen,
             match_state,
-            persistence
+            settings
         ),
         crate::app::presentation::sidebar_surface::ColumnText::Surface(_)
     );
@@ -361,12 +368,12 @@ fn encode_radar_pictures(
     encoder: &mut wgpu::CommandEncoder,
 ) {
     if let Some(minimap) = presentation.minimap.as_mut() {
-        minimap.encode_composition(&renderer.gpu.device, encoder);
+        minimap.encode_composition(renderer.gpu.device(), encoder);
     }
     if let Some(radar) = presentation.radar_anim.as_mut() {
         radar.encode_paints(
-            &renderer.gpu.device,
-            &renderer.gpu.queue,
+            renderer.gpu.device(),
+            renderer.gpu.queue(),
             &renderer.batch_renderer,
             encoder,
         );
@@ -390,31 +397,28 @@ pub(super) fn dispatch_draw_passes(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
     data: &DrawPassData<'_>,
 ) {
+    #[cfg(feature = "video")]
+    let replay_hide_ui = renderer.video.hides_ui();
+    #[cfg(not(feature = "video"))]
+    let replay_hide_ui = false;
     // The voxel pictures this frame drew on first use, and the posed voxel
     // images the world draws sample.
     if let Some(atlas) = match_state.match_presentation.unit_atlas.as_mut() {
         atlas.upload(
-            &renderer.gpu.device,
-            &renderer.gpu.queue,
+            renderer.gpu.device(),
+            renderer.gpu.queue(),
             &renderer.batch_renderer,
         );
     }
-    renderer.vxl_pose_frame_cache.borrow_mut().encode(
-        &renderer.gpu.device,
-        &renderer.gpu.queue,
+    renderer.unit_frame.encode(
+        &renderer.gpu,
         &renderer.batch_renderer,
-        encoder,
-    );
-    // VERA-only, experimental: the declared models this frame drew
-    // (`render::model_draw`); nothing when it drew none.
-    renderer.model_frame.borrow_mut().encode(
-        &renderer.gpu.device,
-        &renderer.gpu.queue,
         process_assets.manager(),
         encoder,
     );
@@ -425,7 +429,7 @@ pub(super) fn dispatch_draw_passes(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         data,
     );
@@ -436,8 +440,8 @@ pub(super) fn dispatch_draw_passes(
         &mut match_state.match_presentation,
     );
     let pool: &InstanceBufferPool = &renderer.instance_pool;
-    let pose_cache = renderer.vxl_pose_frame_cache.borrow();
-    let world_depth = renderer.depth_view.clone();
+    let pose_cache = renderer.unit_frame.poses().borrow();
+    let world_depth = renderer.depth_target.view().clone();
 
     // Everything from here to the screen-fixed chrome block is battlefield: it
     // belongs to the tactical viewport and must not be able to paint a pixel
@@ -459,7 +463,7 @@ pub(super) fn dispatch_draw_passes(
             renderer,
             &frontend.screen,
             &match_state.match_presentation,
-            persistence,
+            settings,
         ),
     );
     let ground = GroundFrame {
@@ -493,6 +497,13 @@ pub(super) fn dispatch_draw_passes(
                     .as_ref()
                     .map(|atlas| atlas.texture.bind_group.clone()),
             ],
+            twin_art: [
+                presentation
+                    .tile_atlas
+                    .as_ref()
+                    .map_or(0, |atlas| atlas.hd_generation()),
+                overlay_atlas.map_or(0, |atlas| atlas.hd_generation()),
+            ],
             targets: [view.texture().clone(), world_depth.texture().clone()],
         };
         let draws = TerrainDraws {
@@ -501,7 +512,7 @@ pub(super) fn dispatch_draw_passes(
         };
         renderer
             .terrain_picture
-            .step(&renderer.gpu.device, inputs, draws, ground)
+            .step(renderer.gpu.device(), inputs, draws, ground)
     };
     let mut pass = match terrain_step {
         TerrainStep::Restore => {
@@ -513,7 +524,7 @@ pub(super) fn dispatch_draw_passes(
             drop(begin_main_pass(encoder, view, &world_depth));
             renderer
                 .terrain_picture
-                .shift(&renderer.gpu.queue, encoder, &world_depth, shift);
+                .shift(renderer.gpu.queue(), encoder, &world_depth, shift);
             begin_main_load_pass(encoder, view, &world_depth)
         }
         TerrainStep::Draw { .. } => begin_main_pass(encoder, view, &world_depth),
@@ -544,7 +555,7 @@ pub(super) fn dispatch_draw_passes(
             drop(pass);
             renderer
                 .terrain_picture
-                .keep_ground(&renderer.gpu.device, encoder, ground);
+                .keep_ground(renderer.gpu.device(), encoder, ground);
             pass = begin_main_load_pass(encoder, view, &world_depth);
             pass.set_scissor_rect(tac_x, tac_y, tac_w, tac_h);
         }
@@ -611,7 +622,9 @@ pub(super) fn dispatch_draw_passes(
     } = terrain_step
     {
         drop(pass);
-        renderer.terrain_picture.keep(&renderer.gpu.device, encoder);
+        renderer
+            .terrain_picture
+            .keep(renderer.gpu.device(), encoder);
         pass = begin_main_load_pass(encoder, view, &world_depth);
         pass.set_scissor_rect(tac_x, tac_y, tac_w, tac_h);
     }
@@ -802,7 +815,7 @@ pub(super) fn dispatch_draw_passes(
                         .map(|(buffer, _)| buffer),
                 )
                 .map(|(overlay, buffer)| (overlay, buffer, Some(renderer.bit_font.atlas()))),
-            Some(&renderer.combat_light_renderer),
+            Some(&mut renderer.combat_light_renderer),
         );
         if layer == 2 {
             // Tactical6D9427 admits this BuildingClass::Array sweep only
@@ -869,7 +882,7 @@ pub(super) fn dispatch_draw_passes(
                     .map(|(buffer, _)| buffer),
             )
             .map(|(overlay, buffer)| (overlay, buffer, Some(renderer.bit_font.atlas()))),
-        Some(&renderer.combat_light_renderer),
+        Some(&mut renderer.combat_light_renderer),
     );
 
     // --- Step 8: Debug overlays ---
@@ -1153,14 +1166,14 @@ pub(super) fn dispatch_draw_passes(
     // composition's pixels with the UI camera, which scales frame pixels by
     // the Options zoom (`docs/zoom-one-pass.md`).
     drop(pass);
-    let frame_depth = &renderer.depth_view;
+    let frame_depth = renderer.depth_target.view();
     let health_cameras = data
         .object_layers
         .iter()
         .any(|layer| !layer.frame_health.is_empty())
         .then(|| {
             renderer.batch_renderer.create_frame_world_cameras(
-                &renderer.gpu.device,
+                renderer.gpu.device(),
                 renderer.batch_renderer.camera_uniform().zoom,
                 (!match_state.sandbox_full_visibility)
                     .then_some(match_state.match_presentation.shroud_buffer.as_ref())
@@ -1276,7 +1289,7 @@ pub(super) fn dispatch_draw_passes(
         crate::app::presentation::outcome_banner::texture(
             &renderer.outcome_banner_art,
             match_state,
-            &persistence.options_profile,
+            settings,
         ),
         "outcome_shape",
     );
@@ -1306,7 +1319,7 @@ pub(super) fn dispatch_draw_passes(
     drop(pass);
     let bar_under = crate::app::state::sidebar_frame(
         platform,
-        persistence,
+        settings,
         renderer,
         &frontend.screen,
         &match_state.match_presentation.sidebar_layout_spec,
@@ -1326,13 +1339,19 @@ pub(super) fn dispatch_draw_passes(
             .round() as u32
         }),
     );
+    // Screen-fixed chrome is withheld as a whole for a HUD-free replay video:
+    // the sidebar copy, messages, tooltips and window-level text all follow
+    // here. Tactical drawing above is untouched.
+    if replay_hide_ui {
+        return;
+    }
     let (surrender_draw, surrender_texts) =
         crate::app::frontend::skirmish_shell_render::surrender_draw(
             &platform.ime,
             renderer,
             frontend,
             match_state,
-            process_assets,
+            strings,
         );
     renderer.window_ui.set_surrender_texts(surrender_texts);
     let mut pass = begin_main_load_pass(encoder, view, frame_depth);
@@ -1349,11 +1368,34 @@ pub(super) fn dispatch_draw_passes(
     // size. The copies scissor themselves.
     let (target_width, target_height) = renderer.composition_size(&frontend.screen);
     if let Some(surface) = renderer.sidebar_surface.as_ref() {
-        surface.composite(
-            &mut pass,
-            renderer.frame_scale(&frontend.screen),
-            (target_width, target_height),
-        );
+        // The touch HUD's floating column shows only its radar.
+        #[cfg(any(
+            target_os = "android",
+            all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+        ))]
+        let hud_area = crate::app::mobile_hud::column_copy_area(match_state, surface.frame());
+        #[cfg(not(any(
+            target_os = "android",
+            all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+        )))]
+        let hud_area: Option<(u32, u32, u32, u32)> = None;
+        match hud_area {
+            #[cfg(any(
+                target_os = "android",
+                all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+            ))]
+            Some(area) => surface.composite_area(
+                &mut pass,
+                renderer.frame_scale(&frontend.screen),
+                (target_width, target_height),
+                area,
+            ),
+            _ => surface.composite(
+                &mut pass,
+                renderer.frame_scale(&frontend.screen),
+                (target_width, target_height),
+            ),
+        }
     }
     // The column's text, where its copy would resample it, over the copy
     // within the column (`sidebar_surface::column_text`).
@@ -1363,14 +1405,14 @@ pub(super) fn dispatch_draw_passes(
             renderer,
             &frontend.screen,
             match_state,
-            persistence,
+            settings,
         )
     {
         let [x, y, width, height] = renderer.frame_to_composition(
             &frontend.screen,
             crate::app::state::sidebar_frame(
                 platform,
-                persistence,
+                settings,
                 renderer,
                 &frontend.screen,
                 &match_state.match_presentation.sidebar_layout_spec,
@@ -1575,11 +1617,11 @@ pub(super) fn dispatch_draw_passes(
         .retail_screenshot_frame_cache
         .stage_in_place_composition(
             renderer.game_frame_texture(),
-            renderer.gpu.config.format,
+            renderer.gpu.config().format,
             target_width,
             target_height,
-            renderer.gpu.config.width,
-            renderer.gpu.config.height,
+            renderer.gpu.config().width,
+            renderer.gpu.config().height,
         );
 }
 
@@ -1595,7 +1637,7 @@ pub(crate) fn draw_software_cursor(
     let Some(texture) = cursor.and_then(|draw| software_cursor_texture(presentation, draw)) else {
         return;
     };
-    let mut pass = begin_main_load_pass(encoder, view, &renderer.depth_view);
+    let mut pass = begin_main_load_pass(encoder, view, renderer.depth_target.view());
     pass.set_scissor_rect(
         0,
         0,
@@ -1912,7 +1954,7 @@ mod tests {
 
     #[test]
     fn ground_marks_follow_the_kept_ground_and_precede_buildings_and_objects() {
-        let kept = source_offset(".keep(&renderer.gpu.device, encoder)");
+        let kept = source_offset(".keep(renderer.gpu.device(), encoder)");
         let marks = source_offset("\"ground_marks\"");
         let rings = source_offset("\"ground_strokes\"");
         let building_bases = source_offset("ObjectDrawPhase::BuildingBase");
@@ -1929,7 +1971,7 @@ mod tests {
     /// tiles and smudges and the cell content (0x006D3290).
     #[test]
     fn fogged_snapshots_draw_between_the_ground_and_the_cell_bodies() {
-        let ground = source_offset(".keep_ground(&renderer.gpu.device, encoder, ground)");
+        let ground = source_offset(".keep_ground(renderer.gpu.device(), encoder, ground)");
         let fogged = source_offset("pool.get(\"fogged_objects\")");
         let cell_bodies = source_offset("\"cell_body\",");
         let bridge_shadows = source_offset("pool.get(\"overlay_bridge_body_shadow\")");

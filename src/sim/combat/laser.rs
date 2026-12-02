@@ -3,14 +3,17 @@
 //! registration. Original: SpawnLaser6FD210, support44ABD0, ctor54FE60.
 
 use crate::map::entities::EntityCategory;
-use crate::rules::flh::Flh;
-use crate::rules::phobos_laser_tracking::PositionFollow;
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
+use crate::map::resolved_terrain::SharedCellDummy;
 use crate::rules::ruleset::RuleSet;
 use crate::rules::weapon_type::WeaponType;
+use crate::sim::entity_store::EntityStore;
 use crate::sim::intern::InternedId;
+use crate::sim::intern::StringInterner;
 use crate::sim::projectile::{ProjectileCoord, ProjectileTarget};
 use crate::sim::scenario_session::ScenarioSession;
-use crate::sim::world::{FrameChannel, LifecycleOutput, Simulation};
+use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::world::{FrameChannel, LifecycleOutput};
 use crate::util::native_x87::NativeF32Bits;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +146,13 @@ pub enum LaserColor {
 /// The caller supplies the support count sampled before ProcessDelayedFire
 /// consumes it; it is not a second stored count.
 pub(crate) fn fired(
-    world: &mut Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
+    terrain: Option<&ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
     rules: &RuleSet,
     source_id: u64,
     target: super::TargetKind,
@@ -157,23 +166,19 @@ pub(crate) fn fired(
     // 100563D0 reads the fired weapon's extension (EBX), not the building
     // arm's re-read below, so it is sampled before the rebind.
     let thickness = weapon.ares_visuals.laser_thickness;
-    let Some(source) = world.substrate.entities.get(source_id) else {
+    let Some(source) = entities.get(source_id) else {
         return;
     };
-    let Some(obj) = world.interner.object_type(source.type_ref(), rules) else {
+    let Some(obj) = interner.object_type(source.type_ref(), rules) else {
         return;
     };
     // FireAt6FF4CC gates on the fired weapon above, but its building arm
     // 6FF4EA re-reads GetCurrentWeapon after occupant/burst advancement.
     // Only the payload switches: GetFLH still receives the selected index.
     let weapon = if source.category() == EntityCategory::Structure {
-        let Some(current) = super::combat_weapon::current_weapon(
-            source,
-            obj,
-            &world.substrate.entities,
-            rules,
-            &world.interner,
-        ) else {
+        let Some(current) =
+            super::combat_weapon::current_weapon(source, obj, entities, rules, interner)
+        else {
             return;
         };
         current
@@ -232,10 +237,16 @@ pub(crate) fn fired(
         None
     };
     if let Some(laser) = create(
-        world,
+        entities,
+        interner,
+        terrain_objects,
+        session,
+        lifecycle_outputs,
+        terrain,
+        shared_cell_dummy,
         rules,
         source_id,
-        target.projectile_target(world),
+        target.projectile_target(terrain_objects, terrain),
         weapon_index,
         weapon,
         None,
@@ -260,7 +271,13 @@ pub(crate) fn fired(
 /// `Splits` children start from a detonation position and never follow the
 /// firer, while the target end still tracks.
 pub(crate) fn create<'w>(
-    world: &'w mut Simulation,
+    entities: &'w EntityStore,
+    interner: &'w StringInterner,
+    terrain_objects: &'w TerrainObjectStore,
+    session: &'w ScenarioSession,
+    lifecycle_outputs: &'w mut FrameChannel<LifecycleOutput>,
+    terrain: Option<&'w ResolvedTerrainGrid>,
+    shared_cell_dummy: &'w SharedCellDummy,
     rules: &RuleSet,
     source_id: u64,
     target: ProjectileTarget,
@@ -269,7 +286,8 @@ pub(crate) fn create<'w>(
     from: Option<ProjectileCoord>,
     ignore_firer: bool,
 ) -> Option<&'w mut LaserBirth> {
-    let source = world.substrate.entities.get(source_id)?;
+    let source = entities.get(source_id)?;
+    #[cfg(feature = "phobos")]
     let single_color = weapon.phobos_laser_is_single_color;
     let color = if weapon.is_house_color {
         LaserColor::House(source.owner())
@@ -293,9 +311,13 @@ pub(crate) fn create<'w>(
         if let Some(from) = from.filter(|coord| *coord != ProjectileCoord::new(0, 0, 0)) {
             (from, 0)
         } else {
-            let object = world.interner.object_type(source.type_ref(), rules)?;
+            let object = interner.object_type(source.type_ref(), rules)?;
             let from = super::fire_coord::fire_coordinate(
-                world,
+                entities,
+                interner,
+                terrain_objects,
+                terrain,
+                session.binary_frame(),
                 rules,
                 &super::fire_coord::FireSource::of_entity(source),
                 object,
@@ -307,7 +329,7 @@ pub(crate) fn create<'w>(
             (
                 from,
                 super::fire_coord::effect_z_adjust(
-                    world,
+                    terrain,
                     source,
                     from,
                     super::fire_coord::EffectDepthProjection::ClampedBuilding,
@@ -315,34 +337,18 @@ pub(crate) fn create<'w>(
                 ),
             )
         };
-    // Phobos `Misc/Hooks.LaserDraw.cpp:49-57`: the draw adds
-    // `LaserZAdjust.Get(RulesExt::Global()->LaserZAdjust)`. VERA stores that
-    // value on the beam, which is the same depth the draw reads.
-    let z_adjust = z_adjust.wrapping_add(crate::rules::phobos_beam_z_adjust::resolved(
-        weapon.phobos_laser_z_adjust,
-        rules.phobos_beam_z_adjust.laser,
-    ));
-    let to = super::fire_coord::effect_target_coordinate(world, rules, target)?;
-    let (follow, stop_on_firer_convert) = (
-        weapon.laser_position_update,
-        weapon
-            .laser_position_update_stop_on_firer_convert
-            .unwrap_or(rules.phobos_laser_tracking.stop_on_firer_convert),
-    );
-    let track = build_track(
-        world,
+    let to = super::fire_coord::effect_target_coordinate(
+        entities,
+        interner,
+        terrain_objects,
+        terrain,
+        shared_cell_dummy,
         rules,
-        source_id,
         target,
-        weapon_index,
-        follow,
-        stop_on_firer_convert,
-        from,
-        ignore_firer,
-    );
+    )?;
     let birth = construct(
-        &world.session,
-        &mut world.lifecycle_outputs,
+        session,
+        &mut *lifecycle_outputs,
         from,
         to,
         z_adjust,
@@ -473,8 +479,10 @@ pub(crate) fn build_track(
 /// explicit endpoints and the child's firing House, so a shot whose Techno
 /// already expired still draws. `IsSingleColor`/`LaserThickness` replace the
 /// stock color pair and width; `IsHouseColor` takes the House laser color.
-pub(crate) fn create_effect<'w>(
-    world: &'w mut Simulation,
+#[cfg(feature = "phobos")]
+pub(crate) fn create_effect(
+    session: &ScenarioSession,
+    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
     house: Option<InternedId>,
     from: ProjectileCoord,
     to: ProjectileCoord,
@@ -504,8 +512,8 @@ pub(crate) fn create_effect<'w>(
         )
     };
     let birth = construct(
-        &world.session,
-        &mut world.lifecycle_outputs,
+        session,
+        &mut *lifecycle_outputs,
         from,
         to,
         0,
@@ -552,36 +560,62 @@ pub(crate) fn construct<'a>(
 /// Building44ABD0's delayed support emission is unconditional once due.
 /// It uses weapon0's current FLH and the copied endpoint stored when armed.
 pub(crate) fn support(
-    world: &mut Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
+    terrain: Option<&ResolvedTerrainGrid>,
     rules: &RuleSet,
     source_id: u64,
     to: ProjectileCoord,
 ) {
-    let Some(from) = support_source(world, rules, source_id) else {
+    let Some(from) = support_source(
+        entities,
+        interner,
+        terrain_objects,
+        terrain,
+        session.binary_frame(),
+        rules,
+        source_id,
+    ) else {
         return;
     };
-    let Some(owner) = world
-        .substrate
-        .entities
-        .get(source_id)
-        .map(|source| source.owner())
-    else {
+    let Some(owner) = entities.get(source_id).map(|source| source.owner()) else {
         return;
     };
-    support_beam(world, rules, owner, from, to, None, 0, 0);
+    support_beam(
+        session,
+        lifecycle_outputs,
+        rules,
+        owner,
+        from,
+        to,
+        None,
+        0,
+        0,
+    );
 }
 
 /// The support beam's source, the building's current weapon-0 FLH.
 pub(crate) fn support_source(
-    world: &Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    binary_frame: u32,
     rules: &RuleSet,
     source_id: u64,
 ) -> Option<ProjectileCoord> {
-    let source = world.substrate.entities.get(source_id)?;
-    let obj = world.interner.object_type(source.type_ref(), rules)?;
+    let source = entities.get(source_id)?;
+    let obj = interner.object_type(source.type_ref(), rules)?;
     Some(
         super::fire_coord::fire_coordinate(
-            world,
+            entities,
+            interner,
+            terrain_objects,
+            terrain,
+            binary_frame,
             rules,
             &super::fire_coord::FireSource::of_entity(source),
             obj,
@@ -601,7 +635,8 @@ pub(crate) fn support_source(
 /// negative one) or `intensity` per link (a positive one), supported above
 /// 5; with none (every stock beam) it stays as drawn.
 pub(crate) fn support_beam(
-    world: &mut Simulation,
+    session: &ScenarioSession,
+    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
     rules: &RuleSet,
     owner: InternedId,
     from: ProjectileCoord,
@@ -626,8 +661,8 @@ pub(crate) fn support_beam(
         ),
     };
     let birth = construct(
-        &world.session,
-        &mut world.lifecycle_outputs,
+        session,
+        &mut *lifecycle_outputs,
         from,
         to,
         0,

@@ -187,7 +187,7 @@ impl TacticalCaptureSession {
                 } else {
                     None
                 };
-                let miner = entity.miner.as_ref().map(|miner| {
+                let miner = entity.miner().map(|miner| {
                     json!({"cargo_bales": miner.cargo().len(),
                         "capacity_bales": miner.capacity_bales(),
                         "unload_active": miner.unload_active(),
@@ -201,7 +201,7 @@ impl TacticalCaptureSession {
                 // Read the existing cloak/type owners, without advancing a
                 // timer or inferring a phase from the rendered pixels. Signed
                 // +224 progress is what the native visual query consumes.
-                let cloak = if let Some(cloak) = entity.cloak.as_ref() {
+                let cloak = if let Some(cloak) = entity.cloak() {
                     let rules = crate::app::state::active_rules(frontend, match_state)
                         .context("cloak observation rules absent")?;
                     let object = rules
@@ -663,7 +663,7 @@ impl TacticalCaptureSession {
         frontend: &FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         output: &GameRenderOutput,
     ) -> Result<(bool, Value)> {
         validate_loaded_resources(frontend, match_state, process_assets)?;
@@ -674,9 +674,9 @@ impl TacticalCaptureSession {
         let ready = sidebar_drawn
             && !match_state.paused()
             && !frontend.main_menu_dialog_open()
-            && !diag.debug_show_pathgrid
-            && !diag.debug_show_cell_grid
-            && !diag.debug_show_heightmap
+            && !diag.overlays.shows(DebugOverlay::TerrainCosts)
+            && !diag.overlays.shows(DebugOverlay::CellGrid)
+            && !diag.overlays.shows(DebugOverlay::Heightmap)
             && self.focus_violations == 0
             && self.input_violations == 0;
         let static_default_cursor = crate::app::presentation::ui_overlays::static_default_cursor(
@@ -684,7 +684,7 @@ impl TacticalCaptureSession {
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
         );
         let camera_input_idle = crate::app::input::camera::camera_input_idle(
             renderer,
@@ -700,7 +700,7 @@ impl TacticalCaptureSession {
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
                 &crate::app::input::cursor::CursorTargets::read(platform, frontend, match_state),
             )
         );
@@ -726,7 +726,7 @@ impl TacticalCaptureSession {
         let mut render = json!({"ready": ready, "sidebar_view_present": sidebar_drawn,
             "instance_counts": super::super::super::evidence::RenderInstanceCountEvidence::from_counts(output.instance_counts)?,
             "internal_extent": [renderer.render_width(&frontend.screen), renderer.render_height(&frontend.screen)],
-            "surface_extent": [renderer.gpu.config.width, renderer.gpu.config.height],
+            "surface_extent": [renderer.gpu.config().width, renderer.gpu.config().height],
             "gpu": super::super::super::evidence::GpuAdapterEvidence::from_observation(renderer.gpu.capture_adapter_observation()),
             "unit_atlas": unit_atlas,
             "frame_wall_mean_ms": frame_wall_mean_ms,

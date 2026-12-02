@@ -15,14 +15,14 @@ use crate::app::input::ime::ImeState;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::UiSounds;
 use crate::render::bit_font::BitFont;
 use crate::render::main_menu_shell_chrome::WolPageArt;
 use crate::ui::shell::controller::DialogController;
 use crate::ui::shell::descriptor::DialogResourceId;
 use crate::ui::shell::geom::{RectPx, ShellScale};
 use crate::ui::shell::page::{self, PageEvent};
-use winit::window::Window;
 
 /// A WOL page's art loader: its background shape and palette (loaded only at
 /// 800 wide, [`shell_layout::art_key_screen_width`]) and its PCX images.
@@ -87,9 +87,13 @@ pub(crate) fn open_art(
     renderer: &RendererState,
     dialog: DialogResourceId,
 ) -> bool {
-    if art(&frontend.wol_art, dialog).is_some() {
+    // VERA: art a match kept from before `[VERA] WideMainMenu=` changed in
+    // its Options loads again, with or without its blurred background.
+    let wide = frontend.wide_menus;
+    if art(&frontend.wol_art, dialog).is_some_and(|art| art.wide == wide) {
         return true;
     }
+    free_art(&mut frontend.wol_art, dialog);
     let (Some((background, icons)), Some(assets)) = (art_files(dialog), process_assets.manager())
     else {
         return false;
@@ -101,6 +105,7 @@ pub(crate) fn open_art(
         shell_layout::art_key_screen_width(&renderer.gpu),
         background,
         &icons,
+        wide,
     );
     let loaded = art.is_some();
     frontend.wol_art.extend(art.map(|art| (dialog, art)));
@@ -204,24 +209,17 @@ pub(super) enum Pointer {
     Up,
 }
 
-/// The pointer at the cursor into the top dialog's widgets: their cues play
-/// (a list row's GenericClick is the page's to play) and the rest returns.
+/// The pointer at the cursor into the top dialog's widgets: their cues'
+/// sounds go in `sounds` (a list row's GenericClick is the page's to cue)
+/// and the rest returns.
 pub(super) fn pointer(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
+    sounds: &mut UiSounds,
     at: Pointer,
 ) -> Vec<PageEvent> {
-    let events = pointer_quiet(
-        frontend,
-        window,
-        match_state,
-        process_assets,
-        sfx_player,
-        at,
-    );
+    let events = pointer_quiet(frontend, window, match_state, sounds, at);
     frontend.shell_status_line.repaint();
     events
 }
@@ -230,10 +228,9 @@ pub(super) fn pointer(
 /// test writes its status help only on a move (a hover message, `0x4B2`).
 pub(super) fn pointer_quiet(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
+    sounds: &mut UiSounds,
     at: Pointer,
 ) -> Vec<PageEvent> {
     let (x, y) = match_state.input.cursor_px();
@@ -245,7 +242,7 @@ pub(super) fn pointer_quiet(
             controller.on_pointer_up(x, y);
         }
     }
-    let events = App::shell_page_events(frontend, match_state, process_assets, sfx_player, false);
+    let events = App::shell_page_events(frontend, sounds, false);
     window.request_redraw();
     events
 }
@@ -254,7 +251,7 @@ pub(super) fn pointer_quiet(
 /// deadline.
 pub(super) fn poll(
     controller: &mut DialogController,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     open: bool,
 ) -> Option<crate::util::time::Instant> {
     if !open {
@@ -273,7 +270,7 @@ pub(crate) fn paint(
     frontend: &FrontendState,
     ime: &ImeState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     bit_font: &BitFont,
     dialog: DialogResourceId,
     scale: ShellScale,
@@ -285,7 +282,7 @@ pub(crate) fn paint(
             bit_font,
             frontend,
             match_state,
-            process_assets,
+            strings,
             controller.gui(),
             root,
             scale,

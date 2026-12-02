@@ -5,6 +5,8 @@
 use super::*;
 use crate::sim::projectile::{ProjectileCoord, ProjectileDetonationReason};
 use crate::sim::rng::SimRng;
+use crate::sim::world::intern_rule_type_ids;
+#[cfg(not(feature = "phobos"))]
 use crate::sim::world::{FrameEffects, UninitContext};
 use serde_json::Value;
 
@@ -41,7 +43,7 @@ fn scene(z: i32) -> (Simulation, RuleSet, u64, ProjectileDetonation) {
 
 fn scene_with(z: i32, rules: RuleSet) -> (Simulation, RuleSet, u64, ProjectileDetonation) {
     let mut world = crate::sim::arena_fixture::rival_arena(&rules, 31);
-    world.intern_rule_type_ids(&rules);
+    intern_rule_type_ids(&mut world.interner, &rules);
     world.resolve_type_handles(&rules);
     world.session.set_binary_frame_for_test(100);
     let source = world

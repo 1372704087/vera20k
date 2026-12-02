@@ -79,7 +79,7 @@ impl App {
     /// Stop accepting game input while the established online cleanup owners
     /// finish. Only then deliver the report and immediately exit winit.
     pub(super) fn poll_browser_exit(state: &mut AppState, event_loop: &ActiveEventLoop) -> bool {
-        if !state.frontend.browser_exit_pending {
+        if !state.exit.browser_exit_pending() {
             return false;
         }
         let deadline = crate::app::shell_wol::poll(state);
@@ -140,10 +140,6 @@ impl App {
             if let Some(sfx) = state.audio.sfx_player.as_mut() {
                 sfx.stop_all();
             }
-            let _ = state
-                .platform
-                .window
-                .set_cursor_grab(winit::window::CursorGrabMode::None);
             state.platform.window.set_cursor_visible(true);
         }
         self.pending_initialization = None;

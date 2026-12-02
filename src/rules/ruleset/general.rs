@@ -15,6 +15,13 @@ use super::{
 /// Global gameplay constants from `[General]` that affect vision, gap generators, etc.
 #[derive(Debug, Clone)]
 pub struct GeneralRules {
+    /// VERA's explicit NPatch master switch, `[General] NPatch=`: `Some(true)`
+    /// turns every NPatch path on even when no NPatch-only key is present;
+    /// `Some(false)` keeps them off even when one is. `None` leaves the
+    /// per-game decision to [`NPatchInputs`](crate::rules::npatch_switch::NPatchInputs).
+    /// A plain read, not an `npatch_read`: the key selects the extension, so
+    /// its mere presence must not turn it on.
+    pub npatch_enabled: Option<bool>,
     /// `[General] MaxWaypointPathLength`, Rules+90. Constructor665725
     /// writes15; ReadGeneral671DB2..671DCC passes the prior signed value to
     /// ReadInteger5276D0 and stores it unchanged, without a clamp.
@@ -367,6 +374,12 @@ pub struct GeneralRules {
     /// array, and equal anger goes to the nearer house
     /// ([docs/ai-nearest-enemy.md]).
     pub ai_nearest_enemy: bool,
+    /// VERA: `[General] AIMassTeamPhase=` (default no). When set, the native
+    /// `TeamDelays + 175 * HouseIndex` team-creation phase reuses the eight
+    /// retail seat phases (`175 * (index % 8)`) instead of stacking one per
+    /// house, so a hundred-house mass game does not make the last seats wait
+    /// half an hour for their first team ([docs/ai-mass-team-phase.md]).
+    pub ai_mass_team_phase: bool,
     /// `[General] HoverHeight=`, Rules+0x5CC: the Hover altitude controller's
     /// cruise height in leptons (0x00513D20). Constructor 120 (0x00665E2B).
     pub hover_height: i32,
@@ -1676,6 +1689,11 @@ pub struct GeneralRules {
     /// Manhattan distance in cells a scattered cloud keeps from every cloud
     /// present.
     pub lightning_separation: i32,
+    /// VERA `[General] LightningStormMaxConcurrent=` (default 1, clamped to
+    /// `1..=20`): how many storms may rage or count down at once. The retail
+    /// game keeps one set of storm globals, so `1` is the original behavior;
+    /// a higher value lets a mod run several at once.
+    pub lightning_storm_max_concurrent: i32,
     /// [General] LightningWarhead (+17B4), constructor null.
     /// Retained factory binding from General671053; empty string means null.
     pub lightning_warhead: String,
@@ -1856,6 +1874,7 @@ impl Default for GeneralRules {
                 f64::from_bits(DEFAULT_AMBIENT_CHANGE_STEP.bits()),
             );
         Self {
+            npatch_enabled: None,
             max_waypoint_path_length: 15,
             talk_bubble_time: 300,
             flash_frame_time: 7,
@@ -1936,6 +1955,7 @@ impl Default for GeneralRules {
             jumpjet_smooth_facing: false,
             jumpjet_land_nearby: 0,
             ai_nearest_enemy: false,
+            ai_mass_team_phase: false,
             // Rules constructor 0x00665E2B..0x00665E81.
             hover_height: 120,
             hover_bob: NativeF64Bits::from_bits(0x403e_0000_0000_0000),
@@ -2278,6 +2298,7 @@ impl Default for GeneralRules {
             lightning_scatter_delay: 10,
             lightning_cell_spread: 10,
             lightning_separation: 3,
+            lightning_storm_max_concurrent: 1,
             lightning_warhead: String::new(),
             weather_con_bolt_explosion: String::new(),
             weapon_nullify_anim: String::new(),
@@ -2548,6 +2569,14 @@ impl GeneralRules {
         let ai_nearest_enemy = ini
             .section("General")
             .is_some_and(|s| s.read_bool("AINearestEnemy", false));
+        // VERA key; absent keeps the original's 175-frames-per-house phase.
+        let ai_mass_team_phase = ini
+            .section("General")
+            .is_some_and(|s| s.read_bool("AIMassTeamPhase", false));
+        // VERA key; absent keeps the per-key NPatch detection.
+        let npatch_enabled = ini
+            .section("General")
+            .and_then(|section| section.read_bool_value("NPatch"));
         // AI IQ thresholds live in their own [IQ] read.
         let iq = ini.section_or_empty("IQ");
         // gamemd-derived: `RulesClass__ReadIQ @ 0x00674240` reads signed
@@ -2642,6 +2671,7 @@ impl GeneralRules {
                 jumpjet_smooth_facing,
                 jumpjet_land_nearby,
                 ai_nearest_enemy,
+                ai_mass_team_phase,
                 condition_yellow: condition_yellow_native,
                 condition_red: condition_red_native,
                 path_delay,
@@ -2871,6 +2901,8 @@ impl GeneralRules {
             jumpjet_smooth_facing,
             jumpjet_land_nearby,
             ai_nearest_enemy,
+            ai_mass_team_phase,
+            npatch_enabled,
             // ReadGeneral 0x0066EDC5..0x0066EE83 reads these into their
             // fields with the current value as default (%-aware ReadDouble).
             hover_height: general.read_int("HoverHeight", defaults.hover_height),
@@ -3342,6 +3374,14 @@ impl GeneralRules {
                 .read_int("LightningCellSpread", defaults.lightning_cell_spread),
             lightning_separation: general
                 .read_int("LightningSeparation", defaults.lightning_separation),
+            // VERA option: an out-of-range value is clamped rather than
+            // refused, so a mod's typo cannot disable or unbound the storm.
+            lightning_storm_max_concurrent: general
+                .read_int(
+                    "LightningStormMaxConcurrent",
+                    defaults.lightning_storm_max_concurrent,
+                )
+                .clamp(1, 20),
             // The sole ordered AV reader supplies these after projection.
             timer_blink_color_scheme: defaults.timer_blink_color_scheme,
             ambient_change_rate_nonzero: defaults.ambient_change_rate_nonzero,

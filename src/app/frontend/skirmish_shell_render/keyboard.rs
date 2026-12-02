@@ -17,11 +17,12 @@ use crate::app::frontend::menu_page_render::{PanelStatic, paint_panel_statics};
 use crate::app::frontend::shell_transition::ShellSlideKind;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::hud_paint::{HudPaint, Material};
+use crate::render::movie_backdrop::WidePage;
 use crate::render::shell_text_reveal::PathAReveal;
 use crate::ui::shell::geom::{RETAIL_SCALE, RectPx, ShellScale};
 use crate::ui::shell::in_game_shell::{FOOTER, TITLE};
@@ -36,8 +37,8 @@ pub(crate) fn render_keyboard_shell(
     renderer: &mut RendererState,
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
@@ -55,7 +56,7 @@ pub(crate) fn render_keyboard_shell(
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
         )
         .expect("active A3 frame")
     });
@@ -103,8 +104,8 @@ pub(crate) fn render_keyboard_shell(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
     )
     .expect("active A3 geometry");
     let status_label = if active || sliding {
@@ -114,7 +115,7 @@ pub(crate) fn render_keyboard_shell(
             .keyboard_dialog
             .as_ref()
             .and_then(|dialog| crate::app::input::dialog_page::help(&dialog.ui, None))
-            .map(|key| process_assets.csf_label(key, ""))
+            .map(|key| strings.label(key, ""))
             .unwrap_or_default();
         crate::app::frontend::menu_page_render::paint_shell_status_line(
             &mut frontend.shell_status_line,
@@ -127,6 +128,12 @@ pub(crate) fn render_keyboard_shell(
         .skirmish_shell_chrome
         .as_ref()
         .expect("A3 control art");
+    let wide_panel = (!active && layout.is_wide()).then(|| {
+        crate::ui::skirmish_shell::compute_layout_on(layout.scale, width as u32, height as u32)
+    });
+    let wide_background = wide_panel.as_ref().map(|common| {
+        super::launcher_options::wide_background(WidePage::Options, common)
+    });
     // In game Back is a node on the right panel's type-2 art.
     let mut side = None;
     let mut art = if active {
@@ -142,7 +149,13 @@ pub(crate) fn render_keyboard_shell(
             ),
             clip: RectPx::new(0, 0, width, height),
         });
-        in_game_shell::background_instances(sidebar, shell.layout, width, height)
+        in_game_shell::background_instances(renderer, frontend, match_state, sidebar, &shell)
+    } else if let Some(common) = &wide_panel {
+        let mut art = super::launcher_options::wide_panel_instances(atlas, common);
+        if !leaving {
+            super::modals::push_wide_shades(&mut art, atlas, &layout.wide_grounds());
+        }
+        art
     } else {
         super::launcher_options::launcher_background_instances(
             atlas,
@@ -170,7 +183,7 @@ pub(crate) fn render_keyboard_shell(
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
             encoder,
             destination,
             InGameShellFrame {
@@ -180,7 +193,10 @@ pub(crate) fn render_keyboard_shell(
                 label: "Keyboard A3",
             },
             ShellFrameArt::Launcher,
-            ShellFrameOverlay::default(),
+            ShellFrameOverlay {
+                wide_background,
+                ..Default::default()
+            },
             in_game_shell::ShellFrameCursor::Visible,
         )?;
         platform.window.request_redraw();
@@ -199,7 +215,7 @@ pub(crate) fn render_keyboard_shell(
             // front end's is the family static.
             FOOTER => {
                 let key = crate::app::input::dialog_page::help(&dialog.ui, None)?;
-                return active.then(|| process_assets.csf_label(key, ""));
+                return active.then(|| strings.label(key, ""));
             }
             _ => match KeyboardControl::from_id(id)? {
                 KeyboardControl::Button(KeyboardButton::Back) => ("GUI:Back", "Back"),
@@ -209,7 +225,7 @@ pub(crate) fn render_keyboard_shell(
                 _ => return None,
             },
         };
-        Some(process_assets.csf_label(key, fallback))
+        Some(strings.label(key, fallback))
     };
     let reveal_of = |id: i32| -> Option<PathAReveal> {
         let window = title.filter(|_| id == i32::from(TITLE))?;
@@ -268,7 +284,7 @@ pub(crate) fn render_keyboard_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 Some(atlas),
                 gui,
                 node,
@@ -330,13 +346,14 @@ pub(crate) fn render_keyboard_shell(
         bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         [None, status],
         layout.scale,
     ));
     let overlay = ShellFrameOverlay {
         controls: popup,
         texts: popup_texts,
+        wide_background,
         ..Default::default()
     };
     in_game_shell::render_shell_frame(
@@ -344,7 +361,7 @@ pub(crate) fn render_keyboard_shell(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         InGameShellFrame {

@@ -147,9 +147,21 @@ use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::Simulation;
 
 mod phobos;
-#[cfg(all(test, tests_sim_h_o))]
-#[path = "house_tracking/phobos_harvester_tests.rs"]
-mod phobos_harvester_tests;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::begin_phobos_map_objects;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::finish_phobos_map_objects;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::phobos_tracking_before_limbo;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::phobos_tracking_before_unlimbo;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::phobos_tracking_begin_uninit;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::phobos_tracking_change_owner;
+#[cfg(feature = "phobos")]
+pub(crate) use phobos::phobos_tracking_end_uninit;
+#[cfg(feature = "phobos")]
 pub(crate) use phobos::{PhobosLimboControl, PhobosPlacement};
 
 /// House counts and the infantry latches that gate them are written together.
@@ -339,15 +351,6 @@ impl TrackingFacts {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_dont_score_for_test(&mut self, value: bool) {
         self.dont_score = value;
-    }
-
-    /// An `Insignificant=` object's facts.
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn insignificant_for_test() -> Self {
-        Self {
-            insignificant: true,
-            ..Self::default()
-        }
     }
 }
 

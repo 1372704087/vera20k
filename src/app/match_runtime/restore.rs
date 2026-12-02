@@ -2,6 +2,7 @@
 
 use crate::app::AppState;
 use crate::app::match_runtime::sim_host::SimWrite;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 
 /// Apply the validated world/resources and the already-prepared asset bundle.
 /// Recoverable preparation has finished before any outgoing state is cleared.
@@ -23,8 +24,9 @@ pub(crate) fn commit_prepared_load(
         &state.frontend,
         &mut state.match_state,
         &state.process_assets,
+        &state.strings,
         &mut state.audio,
-        &state.persistence,
+        &state.settings,
         wall_ms,
     );
     crate::app::chrono_screen::retire(
@@ -55,14 +57,17 @@ pub(crate) fn commit_prepared_load(
     );
     // The outgoing replay closes before the process dummy and runtime change.
     crate::app::match_runtime::sim_tick::close_replay_segment_for_new_timeline(state);
+    let npatch = crate::app::state::active_rules(&state.frontend, &state.match_state)
+        .is_some_and(|rules| rules.npatch_fixes());
     crate::app::reset_scenario_exit_runtime(
         &mut state.frontend,
         &mut state.match_state,
         &mut state.audio,
+        npatch,
     );
     let committed = prepared.commit_into(
         &mut state.process_assets,
-        &state.frontend.frontend_main_rng,
+        state.random.main(),
         &mut state.match_state.sim_runtime,
     );
     crate::app::audio_runtime::bind_match_eva_context(
@@ -93,10 +98,10 @@ pub(crate) fn commit_prepared_load(
             committed.map.source(),
             state
                 .platform
-                .game_config
-                .as_ref()
+                .game_config()
                 .map(|config| config.paths.ra2_dir.as_path()),
             launch_dir,
+            state.process_assets.manager(),
         )
     });
     // The client modules look for the saved map's file there too.
@@ -183,8 +188,9 @@ pub(crate) fn commit_prepared_load(
         &mut state.renderer,
         &mut state.frontend,
         &mut state.match_state,
-        &mut state.process_assets,
-        &state.persistence,
+        &state.process_assets,
+        &mut state.strings,
+        &state.settings,
         map,
         committed.presentation,
     );
@@ -204,21 +210,29 @@ pub(crate) fn commit_prepared_load(
         &state.renderer,
         &state.frontend.screen,
         &state.match_state.match_presentation,
-        &state.persistence,
+        &state.settings,
     )
     .0 as i32;
     let message_list = &mut state.match_state.match_presentation.message_list;
     *message_list = crate::ui::messages::MessageList::scenario();
     message_list.set_width(tactical_w);
+    let mut sounds = UiSounds::default();
     crate::app::input::messages::post_art_problems(
         &state.platform,
         &state.renderer,
         &state.diag,
         &state.frontend,
         &mut state.match_state,
+        &state.strings,
+        &mut sounds,
+        &state.settings,
+    );
+    play_ui_sounds(
+        &state.frontend,
+        &state.match_state,
         &state.process_assets,
         &mut state.audio.sfx_player,
-        &state.persistence,
+        sounds,
     );
     state
         .match_state
@@ -268,7 +282,7 @@ pub(crate) fn commit_prepared_load(
     if let Some(assets) = state.process_assets.manager() {
         state.audio.restore_saved_theme(
             committed.map.theme_slots(),
-            state.persistence.options_profile.in_game_music,
+            state.settings.in_game_music(),
             assets,
             music_now_ms,
         );
@@ -340,7 +354,7 @@ pub(crate) fn commit_prepared_load(
         &mut state.renderer,
         &state.frontend.screen,
         &mut state.match_state,
-        &state.persistence,
+        &state.settings,
         committed.details.tactical_view,
     );
 
@@ -357,8 +371,9 @@ pub(crate) fn commit_prepared_load(
         &state.frontend,
         &mut state.match_state,
         &state.process_assets,
+        &state.strings,
         &mut state.audio,
-        &state.persistence,
+        &state.settings,
     );
     // The incoming chrome owns the footer allowance; refresh its layout
     // before initializing derived geometry, including on a cold/different-side
@@ -368,7 +383,7 @@ pub(crate) fn commit_prepared_load(
         &state.renderer,
         &state.frontend.screen,
         &state.match_state.match_presentation,
-        &state.persistence,
+        &state.settings,
     );
     state
         .match_state
@@ -394,8 +409,7 @@ pub(crate) fn commit_prepared_load(
             map_source,
             state
                 .platform
-                .game_config
-                .as_ref()
+                .game_config()
                 .map(|config| config.paths.ra2_dir.as_path()),
             launch_dir.as_deref(),
         ),

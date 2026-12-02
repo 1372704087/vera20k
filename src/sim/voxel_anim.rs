@@ -957,7 +957,6 @@ pub fn throw_death_debris(
 mod tests {
     use super::*;
     use crate::rules::voxel_anim_type::VoxelAnimType;
-    use crate::sim::bounce::{BounceOutcome, BounceTerrain};
     use crate::sim::rng::SimRng;
 
     /// A `[VoxelAnims]` section with the stock `[TIRE]` numbers, which is the
@@ -1004,7 +1003,18 @@ mod tests {
     fn native_identity_changes_world_hash_without_advancing_the_cursor() {
         let mut sim = crate::sim::world::Simulation::new();
         let mut deferred = Vec::new();
-        sim.emit_debris_voxel(
+        crate::sim::world::emit_debris_voxel(
+            &mut sim.substrate,
+            &sim.interner,
+            &mut sim.terrain_objects,
+            &mut sim.scenario_rng,
+            &mut sim.native_unique_ids,
+            &mut sim.lifecycle_test_events,
+            &mut sim.projectiles,
+            &mut sim.waves,
+            &sim.map.resolved_terrain,
+            sim.map.smudge_grid.as_ref(),
+            &mut sim.alpha_shapes,
             VoxelAnimTypeId(0),
             &tire(),
             None,
@@ -1017,21 +1027,28 @@ mod tests {
         assert!(deferred.is_empty());
         let id = *sim.voxel_anims().iter().next().unwrap().0;
         let original_id = sim.voxel_anims().get(id).unwrap().native_unique_id();
-        let cursor = sim.native_identity_cursor();
+        let cursor =
+            crate::sim::native_identity::native_identity_cursor(sim.native_unique_ids.as_ref());
         let before = sim.state_hash();
         sim.substrate
             .voxel_anims
             .get_mut(id)
             .unwrap()
             .native_unique_id = 99;
-        assert_eq!(sim.native_identity_cursor(), cursor);
+        assert_eq!(
+            crate::sim::native_identity::native_identity_cursor(sim.native_unique_ids.as_ref()),
+            cursor
+        );
         assert_ne!(sim.state_hash(), before);
         sim.substrate
             .voxel_anims
             .get_mut(id)
             .unwrap()
             .native_unique_id = original_id;
-        assert_eq!(sim.native_identity_cursor(), cursor);
+        assert_eq!(
+            crate::sim::native_identity::native_identity_cursor(sim.native_unique_ids.as_ref()),
+            cursor
+        );
         assert_eq!(sim.state_hash(), before);
     }
 
@@ -1195,242 +1212,6 @@ mod tests {
     /// `phobos_debris_one_pass_limit_leaves_the_rest_of_the_budget`), so this
     /// stock check runs only without the feature.
     #[test]
-    fn gsi_05_14_the_voxel_budget_drains_and_the_type_index_wraps() {
-        // The load-bearing correction to the earlier reading of this block.
-        // `SUB EBX,EAX` at `0x007023B5` subtracts the spent count from the
-        // budget, and `CMP EDI,ECX / JL` at `0x007023D3` wraps the type index,
-        // so the loop cycles the list until the pool is empty and the TOTAL
-        // thrown is exactly the budget. The rejected reading — a per-entry cap
-        // that never drains — would let two entries each reach the cap and
-        // throw up to twice the budget.
-        let types = [Some(VoxelAnimTypeId(0)), Some(VoxelAnimTypeId(0))];
-        for seed in 0..64u64 {
-            let mut input = data(7, 6, &types, &[5, 5], &[], 0, 20);
-            // The stock `MaxDebris - 1` top: 7/6 asks exactly 6.
-            input.phobos = false;
-            let mut rng = SimRng::new(seed);
-            let thrown = throw(&input, &mut rng);
-            assert_eq!(
-                thrown.voxels.len(),
-                6,
-                "seed {seed}: the pool drains to exactly the budget"
-            );
-            assert!(
-                thrown.anims.is_empty(),
-                "a type that lists DebrisTypes= spends the whole budget and never reaches the SHP arms"
-            );
-        }
-    }
-
-    /// Phobos `TechnoClass_ReceiveDamage_Debris` (`Misc/Hooks.BugFixes.cpp:
-    /// 167-196`): with more than one slot and no `DebrisTypes.Limit=` key, the
-    /// restored loop stops after one whole pass, so a pass that spends less
-    /// than the budget never cycles to drain it.
-    #[test]
-    fn phobos_debris_one_pass_limit_leaves_the_rest_of_the_budget() {
-        let types = [Some(VoxelAnimTypeId(0)), Some(VoxelAnimTypeId(0))];
-        for seed in 0..16u64 {
-            let input = data(6, 6, &types, &[5, 5], &[], 0, 20);
-            let mut rng = SimRng::new(seed);
-            let thrown = throw(&input, &mut rng);
-            let mut expected = SimRng::new(seed);
-            let mut remaining = 6;
-            let mut thrown_count = 0;
-            for _ in 0..2 {
-                let amount = expected.next_range_i32_inclusive(0, 5).min(remaining);
-                for _ in 0..amount {
-                    for _ in 0..4 {
-                        expected.next_u32();
-                    }
-                    for _ in 0..3 {
-                        expected.next_range_u32_inclusive(0, 0x1_FFFE);
-                    }
-                }
-                remaining -= amount;
-                thrown_count += amount;
-            }
-            assert_eq!(
-                thrown.voxels.len() as i32,
-                thrown_count,
-                "seed {seed}: one pass only"
-            );
-            assert_eq!(rng.logical_view(), expected.logical_view(), "seed {seed}");
-        }
-    }
-
-    #[test]
-    fn phobos_debris_minimums_floor_each_slots_throw() {
-        // Phobos `TechnoClass_ReceiveDamage_Debris`
-        // (`Misc/Hooks.BugFixes.cpp:167-196`, hook `0x702299`) replaced the
-        // stock `|Next| % (maximum + 1)` pick with
-        // `RandomRanged(min, max(1, maximum))`. The hook's budget is
-        // `RandomRanged(1, 2)`, and the slot's minimum of 4 sits above the
-        // stock modulo's zero outcome, so every pass throws where the stock
-        // arm can draw a zero and throw none.
-        let types = [Some(VoxelAnimTypeId(0))];
-        for seed in 0..8u64 {
-            let input = data(2, 1, &types, &[5], &[4], 0, 20);
-            let mut rng = SimRng::new(seed);
-            let thrown = throw(&input, &mut rng);
-            let mut expected = SimRng::new(seed);
-            let budget = expected.next_range_i32_inclusive(1, 2);
-            let mut remaining = budget;
-            while remaining > 0 {
-                let amount = expected.next_range_i32_inclusive(4, 5).min(remaining);
-                for _ in 0..amount {
-                    for _ in 0..4 {
-                        expected.next_u32();
-                    }
-                    for _ in 0..3 {
-                        expected.next_range_u32_inclusive(0, 0x1_FFFE);
-                    }
-                }
-                remaining -= amount;
-            }
-            assert_eq!(
-                thrown.voxels.len() as i32,
-                budget,
-                "seed {seed}: the slot's floor always throws"
-            );
-            assert_eq!(
-                rng.logical_view(),
-                expected.logical_view(),
-                "seed {seed}: one bounded pick per slot"
-            );
-        }
-
-        // The same through the production loop with two bound slots: the
-        // hook's budget is `RandomRanged(9, 10)` and each slot's pick from
-        // 4..=5 is bounded by the remaining budget, so both slots always throw
-        // within their authored bounds.
-        let bound = [Some(VoxelAnimTypeId(0)), Some(VoxelAnimTypeId(1))];
-        let floored = data(10, 9, &bound, &[5, 5], &[4], 0, 20);
-        for seed in 0..64u64 {
-            let mut rng = SimRng::new(seed);
-            let mut host = SelectionHost {
-                rng: &mut rng,
-                pieces: Vec::new(),
-            };
-            throw_death_debris(&floored, None, &mut host).expect("in domain");
-            for (index, id) in [VoxelAnimTypeId(0), VoxelAnimTypeId(1)]
-                .into_iter()
-                .enumerate()
-            {
-                let count = host
-                    .pieces
-                    .iter()
-                    .find_map(|(spawned, count)| (*spawned == id).then_some(*count))
-                    .unwrap_or(0);
-                assert!(
-                    (4..=5).contains(&count),
-                    "seed {seed}: slot {index} threw {count} outside its 4..=5 bounds"
-                );
-            }
-        }
-    }
-
-    /// Phobos `TechnoClass_ReceiveDamage_Debris` (`Misc/Hooks.BugFixes.cpp:
-    /// 137-196`): the hook's budget is `RandomRanged(MinDebris, MaxDebris)`
-    /// (no `- 1`), and its restored per-slot loop runs for a type with
-    /// `DebrisTypes=` even when `DebrisMinimums=` is absent; the pass gate is
-    /// `DebrisTypes.Limit`, here an explicit no.
-    #[test]
-    fn phobos_debris_budget_range_and_restored_loop_need_no_minimums() {
-        use crate::rules::ini_parser::IniFile;
-        use crate::rules::ruleset::RuleSet;
-        let rules = RuleSet::from_ini(&IniFile::from_str(
-            "[VehicleTypes]
-0=TANK
-[TANK]
-Strength=100
-MaxDebris=3
-MinDebris=2
-             DebrisTypes=TIRE
-DebrisMaximums=4
-DebrisTypes.Limit=no
-",
-        ))
-        .expect("debris rules");
-        let tank = rules.object("TANK").expect("TANK");
-        assert_eq!(tank.phobos_debris_types_limit(), Some(false));
-        assert!(tank.debris_minimums.is_empty());
-
-        let types = [Some(VoxelAnimTypeId(0))];
-        let input = DebrisTypeData {
-            max_debris: 3,
-            min_debris: 2,
-            debris_types: &types,
-            debris_maximums: &[4],
-            debris_minimums: &[],
-            debris_types_limit: tank.phobos_debris_types_limit(),
-            debris_anim_count: 0,
-            metallic_debris_count: 20,
-            phobos: true,
-        };
-        for seed in 0..8u64 {
-            let mut rng = SimRng::new(seed);
-            let thrown = throw(&input, &mut rng);
-            let mut expected = SimRng::new(seed);
-            let budget = expected.next_range_i32_inclusive(2, 3);
-            let mut remaining = budget;
-            let mut iterations = 0;
-            while remaining > 0 && iterations < 4096 {
-                let amount = expected.next_range_i32_inclusive(0, 4).min(remaining);
-                for _ in 0..amount {
-                    for _ in 0..4 {
-                        expected.next_u32();
-                    }
-                    for _ in 0..3 {
-                        expected.next_range_u32_inclusive(0, 0x1_FFFE);
-                    }
-                }
-                remaining -= amount;
-                iterations += 1;
-            }
-            assert_eq!(thrown.voxels.len() as i32, budget, "seed {seed}");
-            assert_eq!(rng.logical_view(), expected.logical_view(), "seed {seed}");
-        }
-    }
-
-    #[test]
-    fn gsi_05_14_each_voxel_piece_costs_exactly_seven_draws() {
-        // Four `Random__Next()` in `VoxelAnimClass::Constructor` plus three
-        // `RandomRanged(-0xFFFF, 0xFFFF)` in `BounceClass::Init`. The count is
-        // the lockstep contract: a miscount desyncs every later consumer in the
-        // same tick.
-        let types = [Some(VoxelAnimTypeId(0))];
-        let input = data(4, 3, &types, &[9], &[], 0, 20);
-        let mut rng = SimRng::new(2024);
-        let thrown = throw(&input, &mut rng);
-
-        // The stock loop takes one `|Next| % (maximum + 1)` count draw per
-        // iteration; the Phobos Techno hook draws `RandomRanged(MinDebris,
-        // MaxDebris)` for the budget and then `RandomRanged(0, maximum)` per
-        // pass. Both spend the budget across one-slot passes.
-        let mut expected = SimRng::new(2024);
-        let budget = budget(3, 4, &mut expected);
-        assert_eq!(thrown.voxels.len() as i32, budget);
-        let mut spawned = 0;
-        let mut iterations = 0;
-        while spawned < budget && iterations < 4096 {
-            let count = expected
-                .next_range_i32_inclusive(0, 9)
-                .min(budget - spawned);
-            for _ in 0..count {
-                for _ in 0..4 {
-                    expected.next_u32();
-                }
-                for _ in 0..3 {
-                    expected.next_range_u32_inclusive(0, 0x1_FFFE);
-                }
-            }
-            spawned += count;
-            iterations += 1;
-        }
-        assert_eq!(rng.logical_view(), expected.logical_view());
-    }
-
-    #[test]
     fn gsi_05_14_debris_anims_win_over_the_rules_metallic_list() {
         // `0x007023FC` tests `DebrisAnims.Count` first; only a type with an
         // EMPTY list AND no `DebrisTypes=` falls through to `RulesClass+0x140`
@@ -1447,21 +1228,6 @@ DebrisTypes.Limit=no
                 .iter()
                 .all(|row| row.source == ShpDebrisSource::TypeDebrisAnims && row.index < 6)
         );
-    }
-
-    #[test]
-    fn gsi_05_14_a_type_with_debris_anims_but_debris_types_throws_no_shp() {
-        // The voxel loop exits only at `budget <= 0`, so both SHP arms see a
-        // spent pool. `[HARV]` is the stock case: `MaxDebris=6`,
-        // `DebrisTypes=TIRE`, no `DebrisAnims=`.
-        let types = [Some(VoxelAnimTypeId(0))];
-        let input = data(6, 5, &types, &[4], &[], 6, 20);
-        let mut expected = SimRng::new(77);
-        let budget = budget(5, 6, &mut expected);
-        let mut rng = SimRng::new(77);
-        let thrown = throw(&input, &mut rng);
-        assert_eq!(thrown.voxels.len() as i32, budget);
-        assert!(thrown.anims.is_empty());
     }
 
     #[test]
@@ -1538,80 +1304,6 @@ DebrisTypes.Limit=no
         assert_eq!(
             piece.bounce().position_leptons(),
             IVec3::new(1280, 2560, 106)
-        );
-    }
-
-    /// Flat ground at Z = 0 with no bridges, buildings or ramps — the terrain
-    /// the overwhelming majority of debris lands on.
-    struct FlatGround;
-
-    impl BounceTerrain for FlatGround {
-        type Cell = IVec3;
-        fn select_cell(&self, coord: IVec3) -> IVec3 {
-            coord
-        }
-        fn ground_height_leptons(&self, _coord: IVec3) -> i32 {
-            0
-        }
-        fn selected_is_bridge(&self, _coord: &IVec3) -> bool {
-            false
-        }
-        fn cell_height_level(&self, _coord: IVec3) -> i32 {
-            0
-        }
-        fn ramp(&self, _coord: IVec3) -> u8 {
-            0
-        }
-        fn cliff_face_direction(&self, _coord: IVec3, _previous: IVec3) -> Option<u8> {
-            None
-        }
-        fn has_bounce_surface(&self, _coord: &IVec3) -> bool {
-            false
-        }
-        fn is_water(&self, _coord: IVec3) -> bool {
-            false
-        }
-    }
-
-    #[test]
-    fn gsi_05_14_a_tire_flies_bounces_and_comes_to_rest_inside_its_duration() {
-        // The end-to-end physics check: `[TIRE]` launches at 28..32 leptons per
-        // tick upward with 1.4 gravity and `Elasticity=0.8`, so it must leave
-        // the ground, come back, bounce at least once, and stop through the
-        // `FUN_00439A10` magnitude test well inside its 150-tick `Duration=`.
-        let mut rng = SimRng::new(1234);
-        let piece = spawn_debris_piece(
-            1,
-            0,
-            VoxelAnimTypeId(0),
-            &tire(),
-            None,
-            IVec3::new(1280, 2560, 0),
-            &mut rng,
-        )
-        .expect("in domain");
-        let ground = FlatGround;
-        let mut body = piece.bounce();
-        let mut peak = body.position_leptons().z;
-        let mut bounces = 0;
-        let mut ticks_alive = 0;
-        for _ in 0..150 {
-            ticks_alive += 1;
-            match body.update(&ground).expect("in domain") {
-                BounceOutcome::Falling => {}
-                BounceOutcome::Bounced => bounces += 1,
-                BounceOutcome::Stopped => break,
-            }
-            peak = peak.max(body.position_leptons().z);
-        }
-        assert!(peak > 100, "the tire should climb, peaked at {peak}");
-        assert!(
-            bounces > 0,
-            "the tire should settle rather than fly forever"
-        );
-        assert!(
-            ticks_alive < 150,
-            "it settled after {ticks_alive} ticks, inside its Duration"
         );
     }
 

@@ -16,18 +16,16 @@ use crate::app::frontend::fullscreen_movie::{FullscreenMovie, MovieReturn, movie
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
-use crate::app::process_assets::ProcessAssets;
 use crate::app::shell_main_menu::ClientStep;
 use crate::app::shell_route::ShellRoute;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::ui_sound::UiSounds;
 use crate::render::gpu::GpuContext;
 use crate::ui::movies_credits_shell::{
-    MOVIE_LIST_DIALOG, MOVIES_CREDITS_PAGE, MoviesCreditsAction, active_movie_entries,
-    family_list_node, family_list_selected, retained_movie_row,
+    MOVIE_LIST_DIALOG, MOVIES_CREDITS_PAGE, MovieCatalog, MoviesCreditsAction, family_list_node,
+    family_list_selected, retained_movie_row,
 };
 use crate::ui::shell::controller::DialogController;
 use winit::keyboard::ModifiersState;
-use winit::window::Window;
 
 /// The Sneak Peeks movie (`0x0052DE55`).
 const SNEAK_PEEK_MOVIE: &str = "RENEGADE.BIK";
@@ -106,10 +104,10 @@ impl App {
         options_profile: &RetailOptionsProfile,
     ) {
         Self::destroy_current_shell_dialog(frontend);
-        let rows = active_movie_entries(options_profile.movie_progress);
+        let rows = options_profile.unlocked_movies(MovieCatalog::for_launch());
         frontend.movie_list = Some(rows);
         Self::show_shell_page(frontend, ShellRoute::MovieList, MOVIE_LIST_DIALOG);
-        Self::movie_list_sync(gpu, frontend);
+        Self::movie_list_sync(gpu, frontend, options_profile.wide_main_menu());
     }
 
     /// Binds the controller to the page and keeps its list `0x744`, the
@@ -118,8 +116,9 @@ impl App {
     fn movie_list_sync(
         gpu: &GpuContext,
         frontend: &mut FrontendState,
+        wide_main_menu: bool,
     ) -> crate::ui::movies_credits_shell::MovieListLayout {
-        let layout = crate::app::frontend::shell_layout::movie_list_layout(gpu);
+        let layout = crate::app::frontend::shell_layout::movie_list_layout(gpu, wide_main_menu);
         let retained = frontend.movie_list_selection;
         let controller = &mut frontend.shell_controller;
         controller.ensure_active(MOVIE_LIST_DIALOG);
@@ -146,7 +145,7 @@ impl App {
     /// (`0x0061D215..0x0061D2C8`) while its page shows; returns the next
     /// wake deadline.
     pub(super) fn poll_family_list(
-        window: &Window,
+        window: &crate::app::state::PlatformWindow,
         controller: &mut DialogController,
     ) -> Option<Instant> {
         (*controller).poll_then(|| window.request_redraw())
@@ -164,19 +163,18 @@ impl App {
         gpu: &GpuContext,
         frontend: &mut FrontendState,
         match_state: &MatchState,
-        process_assets: &ProcessAssets,
-        sfx_player: &mut Option<SfxPlayer>,
+        sounds: &mut UiSounds,
+        wide_main_menu: bool,
         down: Option<bool>,
     ) -> Option<ClientStep> {
         use crate::app::frontend::shell_transition::ShellSlideKind::MovieList;
-        let layout = Self::movie_list_sync(gpu, frontend);
+        let layout = Self::movie_list_sync(gpu, frontend, wide_main_menu);
         let rect_of = |id| layout.rect_of(id);
         let nodes = crate::ui::movies_credits_shell::movie_list_nodes;
         match Self::screen_page_pointer(
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
+            sounds,
             MOVIE_LIST_DIALOG,
             nodes,
             rect_of,
@@ -230,12 +228,11 @@ impl App {
         Self::destroy_current_shell_dialog(&mut state.frontend);
         state.frontend.movie_list = None;
         let stem = movie_stem(name);
-        // 0x005C0640 raises campaign movie progress before the existence check.
+        // MovieFile__ResolveExtension (gamemd 0x005C0640, RA2 0x005A1BB0)
+        // raises campaign movie progress before the existence check.
         state
-            .persistence
-            .options_profile
-            .movie_progress
-            .note_played(stem);
+            .settings
+            .note_movie_played(MovieCatalog::for_launch(), stem);
         // 0x005BED61..0x005BED6A: outside a campaign world Play_Movie
         // returns right after that note, with no video, audio hold or suspend,
         // so a skirmish or multiplayer map's movie action only moves on.
@@ -287,7 +284,7 @@ impl App {
         state.audio.set_movie_sounds_suspended(true, wall_ms);
         // The Bink soundtrack plays at VoiceVolume: BinkSetVolume(ftol(
         // VoiceVolume * 32768.0)) at `0x00432897` (32768 = unity gain).
-        let voice_volume = (state.persistence.options_profile.voice_volume).clamp(0.0, 1.0);
+        let voice_volume = (state.settings.voice_volume()).clamp(0.0, 1.0);
         // 0x006C99D0: the movie's cues, when it has any.
         let header = &surface.file().header;
         let subtitles =
@@ -308,6 +305,7 @@ impl App {
             subtitles,
             return_to,
             activity,
+            state.settings.movie_subtitle_outline(),
         );
         state.frontend.fullscreen_movie = Some(movie);
         if running_scenario {
@@ -344,7 +342,7 @@ impl App {
         options_profile: &RetailOptionsProfile,
     ) -> Option<ClientStep> {
         let movie = fullscreen_movie.as_mut()?;
-        let voice_volume = (options_profile.voice_volume).clamp(0.0, 1.0);
+        let voice_volume = (options_profile.voice_volume()).clamp(0.0, 1.0);
         let ended = match movie.step(gpu, voice_volume) {
             Ok(ended) => ended,
             Err(err) => {
@@ -363,10 +361,8 @@ impl App {
     #[must_use]
     pub(super) fn advance_credits_roll(
         frontend: &mut FrontendState,
-        match_state: &MatchState,
-        process_assets: &ProcessAssets,
         audio: &mut AppAudioRuntime,
-        options_profile: &mut RetailOptionsProfile,
+        settings: &mut RetailOptionsProfile,
     ) -> Option<ClientStep> {
         let now_ms = crate::app::match_runtime::frame_pacer::wall_clock_ms();
         let session = frontend.credits_roll.as_mut()?;
@@ -374,13 +370,7 @@ impl App {
             .roll
             .advance(crate::app::frontend::credits_roll::wall_bucket(now_ms));
         if session.roll.finished() {
-            return Self::finish_credits_roll(
-                frontend,
-                match_state,
-                process_assets,
-                audio,
-                options_profile,
-            );
+            return Self::finish_credits_roll(frontend, audio, settings);
         }
         None
     }
@@ -393,11 +383,9 @@ impl App {
                 state.platform.window.request_redraw();
             }
             MovieReturn::MoviesAndCredits => Self::open_movies_credits_page(&mut state.frontend),
-            MovieReturn::MovieList => Self::open_movie_list(
-                &state.renderer.gpu,
-                &mut state.frontend,
-                &state.persistence.options_profile,
-            ),
+            MovieReturn::MovieList => {
+                Self::open_movie_list(&state.renderer.gpu, &mut state.frontend, &state.settings)
+            }
             MovieReturn::CampaignStart(request) => {
                 crate::app::loading::pump::begin_loading(state, *request)
             }
@@ -419,7 +407,8 @@ impl App {
                 &state.renderer,
                 &mut state.frontend,
                 &state.process_assets,
-                &state.persistence.options_profile,
+                &state.strings,
+                &state.settings,
                 *defeat,
             ),
         }
@@ -457,12 +446,8 @@ impl App {
             Self::finish_credits_roll_return(state, return_to);
             return;
         };
-        let lookup = |key: &str| {
-            state
-                .process_assets
-                .csf_label(key, &format!("MISSING:'{key}'"))
-        };
-        let config = &state.renderer.gpu.config;
+        let lookup = |key: &str| state.strings.label(key, &format!("MISSING:'{key}'"));
+        let config = state.renderer.gpu.config();
         let viewport = CreditsViewport::new(config.width, config.height);
         let lines = crate::ui::movies_credits_shell::parse_credits(
             &bytes,
@@ -473,17 +458,13 @@ impl App {
         // ThemeClass::Stop(0), then a silent ScoreVolume is lifted to 0.4 for
         // the CREDITS theme; the saved value is restored afterwards.
         state.audio.stop_theme();
-        let saved_score_volume = state.persistence.options_profile.score_volume;
+        let saved_score_volume = state.settings.score_volume();
         if saved_score_volume == 0.0 {
-            crate::app::persistence::options::audio::apply_volume(
-                &state.frontend,
-                &state.match_state,
-                &state.process_assets,
+            crate::app::persistence::options::audio::set_volume(
                 &mut state.audio,
-                &mut state.persistence.options_profile,
+                &mut state.settings,
                 crate::app::persistence::options::audio::AudioVolume::Score,
                 CREDITS_SILENT_SCORE_VOLUME,
-                false,
             );
         }
         (state.audio).queue_theme(&ThemeRequest::Name(CREDITS_THEME.into()), now_ms);
@@ -516,22 +497,16 @@ impl App {
     #[must_use]
     pub(super) fn finish_credits_roll(
         frontend: &mut FrontendState,
-        match_state: &MatchState,
-        process_assets: &ProcessAssets,
         audio: &mut AppAudioRuntime,
-        options_profile: &mut RetailOptionsProfile,
+        settings: &mut RetailOptionsProfile,
     ) -> Option<ClientStep> {
         let session = frontend.credits_roll.take()?;
         audio.stop_theme();
-        crate::app::persistence::options::audio::apply_volume(
-            frontend,
-            match_state,
-            process_assets,
+        crate::app::persistence::options::audio::set_volume(
             audio,
-            options_profile,
+            settings,
             crate::app::persistence::options::audio::AudioVolume::Score,
             session.saved_score_volume,
-            false,
         );
         let return_to = session.return_to;
         Some(ClientStep::Now(Box::new(move |state: &mut AppState| {

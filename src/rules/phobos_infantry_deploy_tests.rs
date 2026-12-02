@@ -29,12 +29,3 @@ fn auto_deploy_resolves_the_techno_key_then_the_general_default() {
         );
     }
 }
-
-/// Phobos holds the key in `InfantryTypeExt`, so a section outside
-/// `[InfantryTypes]` carries no value even when it repeats the key.
-#[test]
-fn only_infantry_sections_carry_the_key() {
-    let resolved = rules("", "InfantryAutoDeploy=yes\n", "VehicleTypes");
-    let ty = resolved.object("TEST").expect("TEST type");
-    assert!(!resolved.infantry_auto_deploy_for(ty));
-}

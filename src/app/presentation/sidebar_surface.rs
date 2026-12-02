@@ -27,7 +27,7 @@
 //! ([`column_text`]).
 
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
 use crate::render::batch::{BatchRenderer, CameraUniform};
@@ -486,6 +486,33 @@ impl SidebarSurface {
             self.bar.surface.draw(pass, None, rect(self.frame.strip()));
         }
     }
+
+    /// The touch HUD's copy: only `area` of the column (frame pixels),
+    /// where its radar is. Its column floats over the battlefield, and the
+    /// rest of it, empty, would cover the battlefield black.
+    #[cfg(any(
+        target_os = "android",
+        all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+    ))]
+    pub(crate) fn composite_area(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        scale: f32,
+        target: (u32, u32),
+        area: (u32, u32, u32, u32),
+    ) {
+        let rect = crate::app::renderer_state::scale_frame_rect(scale, target, area);
+        self.column.surface.draw(pass, None, rect);
+    }
+
+    /// The frame the surfaces are laid out for.
+    #[cfg(any(
+        target_os = "android",
+        all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+    ))]
+    pub(crate) fn frame(&self) -> SidebarFrame {
+        self.frame
+    }
 }
 
 /// The UI camera `ui` for the sidebar's surfaces: they draw in sidebar
@@ -547,13 +574,13 @@ pub(crate) fn column_text(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> ColumnText {
     let input = &match_state.input;
     place_column_text(
         crate::app::state::sidebar_frame(
             platform,
-            persistence,
+            settings,
             renderer,
             screen,
             &match_state.match_presentation.sidebar_layout_spec,

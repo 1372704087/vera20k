@@ -54,17 +54,17 @@ impl TacticalCaptureSession {
             .context("map profile missing")?
             .value;
         ensure!(
-            renderer.gpu.config.width == profile.width
-                && renderer.gpu.config.height == profile.height,
+            renderer.gpu.config().width == profile.width
+                && renderer.gpu.config().height == profile.height,
             "map observation surface extent differs from request"
         );
         ensure!(
             matches!(
-                renderer.gpu.config.format,
+                renderer.gpu.config().format,
                 wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
             ) && renderer
                 .gpu
-                .config
+                .config()
                 .usage
                 .contains(wgpu::TextureUsages::COPY_SRC),
             "map observation requires BGRA8 COPY_SRC surface"
@@ -74,8 +74,7 @@ impl TacticalCaptureSession {
             "configured input delay differs from observation profile"
         );
         platform
-            .game_config
-            .as_ref()
+            .game_config()
             .context("map observation requires config.toml")?;
         ensure!(
             renderer.upscale_pass.is_none(),
@@ -309,7 +308,7 @@ impl TacticalCaptureSession {
                     &state.renderer,
                     &state.frontend.screen,
                     &mut state.match_state,
-                    &state.persistence,
+                    &state.settings,
                     rx,
                     ry,
                 );
@@ -580,15 +579,15 @@ impl TacticalCaptureSession {
                             &state.renderer,
                             &state.frontend,
                             &mut state.match_state,
-                            &state.process_assets,
-                            &state.persistence,
+                            &state.strings,
+                            &state.settings,
                         );
                         Some(MapCommandBarGestureReceipt::capture(
                             &state.platform,
                             &state.renderer,
                             &state.frontend,
                             &state.match_state,
-                            &state.persistence,
+                            &state.settings,
                             command,
                         )?)
                     }
@@ -602,7 +601,7 @@ impl TacticalCaptureSession {
                 });
                 let (from, to, sidebar_slot) = match &scheduled.gesture {
                     MapGesture::MinimapObject { entity_id } => {
-                        let position = crate::app::presentation::sidebar_render::minimap_object_click_position(&state.platform, &state.renderer, &state.frontend, &state.match_state, &state.persistence, *entity_id)
+                        let position = crate::app::presentation::sidebar_render::minimap_object_click_position(&state.platform, &state.renderer, &state.frontend, &state.match_state, &state.settings, *entity_id)
                             .context("requested object has no retained clickable radar pixel")?;
                         (position, position, None)
                     }
@@ -642,8 +641,8 @@ impl TacticalCaptureSession {
                         &state.diag,
                         &state.frontend,
                         &mut state.match_state,
-                        &state.process_assets,
-                        &state.persistence,
+                        &state.strings,
+                        &state.settings,
                     );
                     crate::app::input::dispatch::handle_cursor_moved_in_game(state);
                 };
@@ -673,7 +672,7 @@ impl TacticalCaptureSession {
                         &state.renderer,
                         &state.frontend,
                         &state.match_state,
-                        &state.persistence,
+                        &state.settings,
                     )
                     .context("minimap point has no current native camera target")?;
                     if let MapGesture::MinimapObject { entity_id } = scheduled.gesture {
@@ -759,7 +758,7 @@ impl TacticalCaptureSession {
                             &state.renderer,
                             &state.frontend,
                             &mut state.match_state,
-                            &state.persistence,
+                            &state.settings,
                         )
                         .map(|id| format!("{id:?}"))
                     };

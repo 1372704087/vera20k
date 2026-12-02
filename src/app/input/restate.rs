@@ -24,8 +24,11 @@ use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::sim_host::SimHost;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 use crate::ui::pause_menu::InGameMenuState;
 use crate::ui::shell::page::PageEvent;
 use crate::ui::shell::restate::{self, RestateControl};
@@ -46,8 +49,11 @@ pub(crate) fn open(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
 ) {
     let Some(file_name) = scenario_file_name(&match_state.sim_runtime) else {
         log::info!("Mission briefing: no scenario file name to read MISSIONMD under");
@@ -63,7 +69,7 @@ pub(crate) fn open(
         return;
     };
     let key = crate::rules::campaign_loading::restate_briefing_key(&selected.ini, &file_name);
-    let text = process_assets.csf_text(&key);
+    let text = strings.text(&key);
     match_state.match_presentation.restate_text = text;
     // The F2 / sidebar-gadget path is the stock restate dialog, not the
     // scenario-start one; the scenario-start caller re-arms the flag below.
@@ -74,8 +80,11 @@ pub(crate) fn open(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         InGameMenuState::MissionBriefing,
     );
 }
@@ -100,14 +109,14 @@ pub(crate) fn sync(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<restate::RestateLayout> {
     let layout = super::dialog_page::layout(
         platform,
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         restate::restate_layout,
     )?;
     let rect = |id| layout.rect(id);
@@ -141,8 +150,11 @@ pub(super) fn pointer(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     down: Option<bool>,
 ) {
     let Some(layout) = super::dialog_page::layout(
@@ -150,24 +162,31 @@ pub(super) fn pointer(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         restate::restate_layout,
     ) else {
         return;
     };
     let rect = |id| layout.rect(id);
+    let mut sounds = UiSounds::default();
     let events = DIALOG.route(
         platform,
         renderer,
         frontend,
         match_state,
-        process_assets,
-        &mut audio.sfx_player,
-        persistence,
+        &mut sounds,
+        settings,
         down,
         restate::spec,
         rect,
         super::dialog_page::no_sync,
+    );
+    play_ui_sounds(
+        frontend,
+        match_state,
+        process_assets,
+        &mut audio.sfx_player,
+        sounds,
     );
     if events.contains(&PageEvent::Activated(RestateControl::Return.id())) {
         // 0x0065F710 writes 0x423 to the result slot; State_Machine then
@@ -178,8 +197,11 @@ pub(super) fn pointer(
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             InGameMenuState::Closed,
         );
     }

@@ -11,10 +11,10 @@ use super::{SHELL_LABEL_TEXT_RGB, SHELL_MODAL_PANEL_RGB};
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::ime::ImeState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::batch::SpriteInstance;
 use crate::render::bit_font::BitFont;
 use crate::render::hud_paint::{HudPaint, Material};
@@ -84,7 +84,7 @@ pub(crate) fn paint_saved_browser<I>(
     bit_font: &BitFont,
     frontend: &FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     atlas: Option<&SkirmishShellChromeAtlas>,
     layout: &SavedSeedLayout,
     browser: &SavedSeedBrowserState<I>,
@@ -107,9 +107,7 @@ pub(crate) fn paint_saved_browser<I>(
             PROMPT => browser.mode.prompt_label(),
             _ => return None,
         };
-        browser
-            .statics
-            .then(|| process_assets.csf_label(label.0, label.1))
+        browser.statics.then(|| strings.label(label.0, label.1))
     };
     let style = GuiStyle {
         buttons,
@@ -125,7 +123,7 @@ pub(crate) fn paint_saved_browser<I>(
         bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         atlas,
         ui.gui(),
         root,
@@ -143,7 +141,7 @@ pub(crate) fn push_saved_browser_box<I>(
     bit_font: &BitFont,
     frontend: &FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     atlas: Option<&SkirmishShellChromeAtlas>,
     layout: &SavedSeedLayout,
     browser: &SavedSeedBrowserState<I>,
@@ -166,7 +164,7 @@ pub(crate) fn push_saved_browser_box<I>(
         bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         atlas,
         tree,
         &shell_box,
@@ -185,7 +183,7 @@ pub(super) fn seed_browser_paint<I>(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     atlas: &SkirmishShellChromeAtlas,
     layout: &SavedSeedLayout,
     browser: &SavedSeedBrowserState<I>,
@@ -196,7 +194,7 @@ pub(super) fn seed_browser_paint<I>(
         &renderer.bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         Some(atlas),
         layout,
         browser,
@@ -215,21 +213,25 @@ pub(super) fn seed_browser_paint<I>(
             super::SHELL_DROPDOWN_TEXT_DEPTH - 0.00012,
             layout.scale.factor(),
         ));
-    paint.draw(Material::Controls, |sprites, texts| {
+    // The box goes over everything, as an open list does: the wide page's
+    // map preview, which is drawn after the controls, reaches under it.
+    let mut box_texts = Vec::new();
+    paint.draw(Material::Popup, |sprites, _| {
         push_saved_browser_box(
             ime,
             &renderer.bit_font,
             frontend,
             match_state,
-            process_assets,
+            strings,
             Some(atlas),
             layout,
             browser,
             None,
             sprites,
-            texts,
+            &mut box_texts,
         )
     });
+    paint.popup_texts.append(&mut box_texts);
     paint
 }
 
@@ -238,13 +240,13 @@ pub(crate) fn render_saved_game_shell(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
     let frame = {
-        let mut paint = InGamePaint::new(platform, renderer, frontend, match_state, persistence);
+        let mut paint = InGamePaint::new(platform, renderer, frontend, match_state, settings);
         let (ime, bit_font) = (&platform.ime, &renderer.bit_font);
         let presentation = &match_state.match_presentation;
         let crate::ui::pause_menu::InGameMenuState::SavedGame(_) = presentation.in_game_menu else {
@@ -264,7 +266,7 @@ pub(crate) fn render_saved_game_shell(
             bit_font,
             frontend,
             match_state,
-            process_assets,
+            strings,
             frontend.skirmish_shell_chrome.as_ref(),
             &layout,
             browser,
@@ -285,7 +287,7 @@ pub(crate) fn render_saved_game_shell(
                 .texts
                 .push(crate::render::shell_text::draw_in_rect_scaled(
                     bit_font,
-                    &process_assets.csf_text(key),
+                    &strings.text(key),
                     crate::render::shell_text::TextRect::of(layout.blank),
                     SHELL_LABEL_TEXT_RGB,
                     ShellAlign::NONE,
@@ -302,10 +304,10 @@ pub(crate) fn render_saved_game_shell(
             match u16::try_from(id).ok()? {
                 ACTION => {
                     let (key, fallback) = browser.mode.action_label();
-                    Some(process_assets.csf_label(key, fallback))
+                    Some(strings.label(key, fallback))
                 }
-                CONVERT => Some(process_assets.csf_label("VERA:ConvertSave", "Convert")),
-                BACK => Some(process_assets.csf_label("GUI:Back", "Back")),
+                CONVERT => Some(strings.label("VERA:ConvertSave", "Convert")),
+                BACK => Some(strings.label("GUI:Back", "Back")),
                 _ => None,
             }
         };
@@ -336,7 +338,7 @@ pub(crate) fn render_saved_game_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 browser.ui.gui(),
                 root,
                 &[ACTION, CONVERT, BACK],
@@ -356,7 +358,7 @@ pub(crate) fn render_saved_game_shell(
             bit_font,
             frontend,
             match_state,
-            process_assets,
+            strings,
             frontend.skirmish_shell_chrome.as_ref(),
             &layout,
             browser,
@@ -371,7 +373,7 @@ pub(crate) fn render_saved_game_shell(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         frame,

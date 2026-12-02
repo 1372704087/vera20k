@@ -19,11 +19,29 @@
 //! slots; a Building holds TechnoClass's stubs (`0x0070F000..0x0070F110`),
 //! which store nothing.
 
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::TargetKind;
+use crate::sim::combat::in_range::techno_can_fire_at_target;
+use crate::sim::entity_store::EntityStore;
+use crate::sim::ext_modules::module_target_before;
+use crate::sim::house_diplomacy::HouseAlliances;
+use crate::sim::houses::Houses;
+use crate::sim::intern::StringInterner;
 use crate::sim::mission::authority::LiveReadyInputProvider;
+use crate::sim::mission::authority::mission_queue_exact;
 use crate::sim::mission::{MissionId, MissionType};
-use crate::sim::world::{FrameEffects, ObjectAiCtx, Simulation};
+use crate::sim::occupancy::OccupancyGrid;
+use crate::sim::overlay_grid::OverlayGrid;
+use crate::sim::power_system::PowerStates;
+use crate::sim::scenario_session::ScenarioSession;
+use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::vision::FogState;
+use crate::sim::voxel_anim::VoxelAnimStore;
+use crate::sim::wave::ActiveWaveLinks;
+use crate::sim::world::WorldMap;
+use crate::sim::world::resolve_event_token;
+use crate::sim::world::{ObjectAiCtx, Simulation};
 
 /// `FootClass +0x5C4` MegaMission, `+0x5C8` MegaDestination, `+0x5CC`
 /// MegaTarget and `+0x5D1` HaveAttackMoveTarget.
@@ -129,16 +147,15 @@ impl MegaMission {
     }
 }
 
-impl Simulation {
-    /// The object's MegaMission (a Building has none).
-    pub(crate) fn mega_mission(&self, id: u64) -> MegaMission {
-        self.substrate
-            .entities
-            .get(id)
-            .map(|entity| entity.seldom.mega_mission)
-            .unwrap_or_default()
-    }
+/// The object's MegaMission (a Building has none).
+pub(crate) fn mega_mission(entities: &EntityStore, id: u64) -> MegaMission {
+    entities
+        .get(id)
+        .map(|entity| entity.seldom.mega_mission)
+        .unwrap_or_default()
+}
 
+impl Simulation {
     /// `Can_Attack_Move` (vt+0x4C0): Infantry `0x005228C0` and Unit
     /// `0x00746CC0` jump to `TechnoClass::Can_Attack_Move @ 0x0070F090`, which
     /// asks the type ([`crate::rules::object_type::ObjectType::can_attack_move`]).
@@ -146,155 +163,238 @@ impl Simulation {
     /// [`crate::rules::object_type::ObjectType::can_attack_move_with`], which
     /// drops only the `Primary != null` half (`0x00711E90`).
     pub fn techno_can_attack_move(&self, id: u64, rules: &RuleSet) -> bool {
-        self.substrate
-            .entities
-            .get(id)
-            .and_then(|entity| self.object_type(entity.type_ref(), rules))
-            .is_some_and(|object| {
-                if rules.phobos() {
-                    object
-                        .can_attack_move_with(rules.phobos_globals.attack_move_ignore_weapon_check)
-                } else {
-                    object.can_attack_move()
-                }
-            })
+        techno_can_attack_move(&self.substrate.entities, &self.interner, id, rules)
     }
+}
 
-    /// `Assign_Target_Command` (vt+0x4A4), which the MEGAMISSION event asks
-    /// for the mission to queue (`0x004C73AA`). `FootClass` `0x004DF0E0`:
-    /// - any mission but 29 runs Clear_All_TarCom and answers itself;
-    /// - mission 29 from an object that cannot attack-move answers Attack
-    ///   with an event target, else Move, and stores nothing
-    ///   (`0x004DF10B..0x004DF122`);
-    /// - otherwise HaveAttackMoveTarget = 0 and MegaMission = 29, then the
-    ///   event destination becomes MegaDestination and the answer is Move, or
-    ///   else the event target becomes MegaTarget and the answer is Attack;
-    ///   the other field keeps its value. With neither it runs
-    ///   Clear_All_TarCom and answers 29 (`0x004DF12A..0x004DF186`).
-    ///
-    /// A token decides by its tag (`0x004DF0F7..0x004DF108`), and the field
-    /// takes what it resolves to (TargetClass `0x006E6E20`,
-    /// [`Simulation::resolve_event_token`]): an object deleted before the
-    /// event runs still answers Move or Attack, with a NULL field.
-    ///
-    /// A Building's slot (`0x0070F000`) answers the event mission and stores
-    /// nothing.
-    pub(crate) fn foot_assign_target_command(
-        &mut self,
-        id: u64,
-        mission: MissionType,
-        target: Option<TargetKind>,
-        destination: Option<TargetKind>,
-        rules: &RuleSet,
-    ) -> MissionType {
-        let foot = self.substrate.entities.get(id).is_some_and(|entity| {
-            entity.category() != crate::map::entities::EntityCategory::Structure
-        });
-        if !foot {
-            return mission;
-        }
-        if mission != MissionType::AttackMove {
-            self.substrate.foot_clear_all_tarcom(id);
-            return mission;
-        }
-        if !self.techno_can_attack_move(id, rules) {
-            return if target.is_some() {
-                MissionType::Attack
-            } else {
-                MissionType::Move
-            };
-        }
-        // Only the token stored is converted: the destination
-        // (`0x004DF141`), else the target (`0x004DF15F`).
-        let resolved = self.resolve_event_token(destination.or(target));
-        let Some(entity) = self.substrate.entities.get_mut(id) else {
-            return mission;
-        };
-        // MegaDestination and MegaTarget are names the pointer-expiry index
-        // reads.
-        let _ = entity.note_names();
-        let mega = &mut entity.seldom.mega_mission;
-        mega.have_attack_move_target = false;
-        mega.attack_move = true;
-        if destination.is_some() {
-            mega.destination = resolved;
-            return MissionType::Move;
-        }
-        if target.is_some() {
-            mega.target = resolved;
-            return MissionType::Attack;
-        }
-        self.substrate.foot_clear_all_tarcom(id);
-        MissionType::AttackMove
+/// `Can_Attack_Move` (vt+0x4C0): Infantry `0x005228C0` and Unit
+/// `0x00746CC0` jump to `TechnoClass::Can_Attack_Move @ 0x0070F090`, which
+/// asks the type ([`crate::rules::object_type::ObjectType::can_attack_move`]).
+pub fn techno_can_attack_move(
+    entities: &EntityStore,
+    interner: &StringInterner,
+    id: u64,
+    rules: &RuleSet,
+) -> bool {
+    entities
+        .get(id)
+        .and_then(|entity| interner.object_type(entity.type_ref(), rules))
+        .is_some_and(|object| object.can_attack_move())
+}
+
+/// `Assign_Target_Command` (vt+0x4A4), which the MEGAMISSION event asks
+/// for the mission to queue (`0x004C73AA`). `FootClass` `0x004DF0E0`:
+/// - any mission but 29 runs Clear_All_TarCom and answers itself;
+/// - mission 29 from an object that cannot attack-move answers Attack
+///   with an event target, else Move, and stores nothing
+///   (`0x004DF10B..0x004DF122`);
+/// - otherwise HaveAttackMoveTarget = 0 and MegaMission = 29, then the
+///   event destination becomes MegaDestination and the answer is Move, or
+///   else the event target becomes MegaTarget and the answer is Attack;
+///   the other field keeps its value. With neither it runs
+///   Clear_All_TarCom and answers 29 (`0x004DF12A..0x004DF186`).
+///
+/// A token decides by its tag (`0x004DF0F7..0x004DF108`), and the field
+/// takes what it resolves to (TargetClass `0x006E6E20`,
+/// [`Simulation::resolve_event_token`]): an object deleted before the
+/// event runs still answers Move or Attack, with a NULL field.
+///
+/// A Building's slot (`0x0070F000`) answers the event mission and stores
+/// nothing.
+pub(crate) fn foot_assign_target_command(
+    substrate: &mut crate::sim::world::ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    id: u64,
+    mission: MissionType,
+    target: Option<TargetKind>,
+    destination: Option<TargetKind>,
+    rules: &RuleSet,
+) -> MissionType {
+    let foot = substrate
+        .entities
+        .get(id)
+        .is_some_and(|entity| entity.category() != crate::map::entities::EntityCategory::Structure);
+    if !foot {
+        return mission;
     }
-
-    /// `FootClass::ContinueMegaMission @ 0x004DF320` (vt+0x4C8):
-    /// HaveAttackMoveTarget = 0, then `Queue_Mission(Move, 1)` and
-    /// `Set_Destination(MegaDestination, 1)`, or `Queue_Mission(Attack, 1)`
-    /// and `Assign_Target(MegaTarget)`; with neither, Clear_All_TarCom and
-    /// false.
-    pub(crate) fn foot_continue_mega_mission(
-        &mut self,
-        id: u64,
-        rules: &RuleSet,
-        effects: &mut FrameEffects<'_>,
-    ) -> bool {
-        let Some(entity) = self.substrate.entities.get_mut(id) else {
-            return false;
+    if mission != MissionType::AttackMove {
+        substrate.foot_clear_all_tarcom(id);
+        return mission;
+    }
+    if !techno_can_attack_move(&substrate.entities, interner, id, rules) {
+        return if target.is_some() {
+            MissionType::Attack
+        } else {
+            MissionType::Move
         };
+    }
+    // Only the token stored is converted: the destination
+    // (`0x004DF141`), else the target (`0x004DF15F`).
+    let resolved = resolve_event_token(
+        &substrate.entities,
+        terrain_objects,
+        terrain,
+        destination.or(target),
+    );
+    let Some(entity) = substrate.entities.get_mut(id) else {
+        return mission;
+    };
+    // MegaDestination and MegaTarget are names the pointer-expiry index
+    // reads.
+    let _ = entity.note_names();
+    let mega = &mut entity.seldom.mega_mission;
+    mega.have_attack_move_target = false;
+    mega.attack_move = true;
+    if destination.is_some() {
+        mega.destination = resolved;
+        return MissionType::Move;
+    }
+    if target.is_some() {
+        mega.target = resolved;
+        return MissionType::Attack;
+    }
+    substrate.foot_clear_all_tarcom(id);
+    MissionType::AttackMove
+}
+
+/// `FootClass::ContinueMegaMission @ 0x004DF320` (vt+0x4C8):
+/// HaveAttackMoveTarget = 0, then `Queue_Mission(Move, 1)` and
+/// `Set_Destination(MegaDestination, 1)`, or `Queue_Mission(Attack, 1)`
+/// and `Assign_Target(MegaTarget)`; with neither, Clear_All_TarCom and
+/// false.
+pub(crate) fn foot_continue_mega_mission(
+    substrate: &mut crate::sim::world::ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    houses: &Houses,
+    map: &WorldMap,
+    id: u64,
+    rules: &RuleSet,
+) -> bool {
+    let Some(entity) = substrate.entities.get_mut(id) else {
+        return false;
+    };
+    entity.seldom.mega_mission.have_attack_move_target = false;
+    let MegaMission {
+        destination,
+        target,
+        ..
+    } = entity.seldom.mega_mission;
+    if let Some(destination) = destination {
+        foot_queue_mission_now(
+            &substrate.occupancy,
+            &mut substrate.entities,
+            interner,
+            houses,
+            map.resolved_terrain.as_ref(),
+            session.binary_frame(),
+            id,
+            MissionType::Move,
+            rules,
+        );
+        if let Err(cause) = crate::sim::mission::authority::leave_destination_represented(
+            &substrate.entities,
+            &mut substrate.call_follow_ups,
+            &substrate.voxel_anims,
+            interner,
+            terrain_objects,
+            session,
+            alliances,
+            houses,
+            map.resolved_terrain.as_ref(),
+            map.overlay_grid.as_ref(),
+            id,
+            Some(destination.into()),
+            rules,
+            false,
+        ) {
+            log::debug!("attack-move {id} resumes to {destination:?}: {cause}");
+        }
+        return true;
+    }
+    if let Some(target) = target {
+        foot_queue_mission_now(
+            &substrate.occupancy,
+            &mut substrate.entities,
+            interner,
+            houses,
+            map.resolved_terrain.as_ref(),
+            session.binary_frame(),
+            id,
+            MissionType::Attack,
+            rules,
+        );
+        if let Err(cause) = crate::sim::mission::authority::leave_target_represented(
+            &substrate.entities,
+            &mut substrate.call_follow_ups,
+            &substrate.voxel_anims,
+            interner,
+            terrain_objects,
+            session,
+            alliances,
+            houses,
+            map.resolved_terrain.as_ref(),
+            map.overlay_grid.as_ref(),
+            id,
+            Some(target),
+            rules,
+            false,
+        ) {
+            log::debug!("attack-move {id} resumes on {target:?}: {cause}");
+        }
+        return true;
+    }
+    substrate.foot_clear_all_tarcom(id);
+    false
+}
+
+/// `FootClass::RefreshMegaMission @ 0x004DF4B0` (vt+0x4D0), the first
+/// question of `TechnoClass::Enter_Idle_Mode @ 0x00709A40`. On an
+/// attack-move: a target found on the way is let go and the order resumes
+/// ([`Self::foot_continue_mega_mission`]); without one the order ends
+/// (Clear_All_TarCom, false) unless Get_Mission (vt+0x184) is Guard, when
+/// it resumes too. Answers false with no attack-move.
+pub(crate) fn foot_refresh_mega_mission(
+    substrate: &mut crate::sim::world::ObjectSubstrate,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    houses: &Houses,
+    map: &WorldMap,
+    id: u64,
+    rules: &RuleSet,
+) -> bool {
+    let Some(entity) = substrate.entities.get_mut(id) else {
+        return false;
+    };
+    if !entity.seldom.mega_mission.attack_move {
+        return false;
+    }
+    if entity.seldom.mega_mission.have_attack_move_target {
         entity.seldom.mega_mission.have_attack_move_target = false;
-        let MegaMission {
-            destination,
-            target,
-            ..
-        } = entity.seldom.mega_mission;
-        if let Some(destination) = destination {
-            self.foot_queue_mission_now(id, MissionType::Move, rules);
-            if let Err(cause) =
-                self.assign_destination_represented(id, Some(destination.into()), rules, effects)
-            {
-                log::debug!("attack-move {id} resumes to {destination:?}: {cause}");
-            }
-            return true;
-        }
-        if let Some(target) = target {
-            self.foot_queue_mission_now(id, MissionType::Attack, rules);
-            if let Err(cause) = self.assign_target_represented(id, Some(target), rules, effects) {
-                log::debug!("attack-move {id} resumes on {target:?}: {cause}");
-            }
-            return true;
-        }
-        self.substrate.foot_clear_all_tarcom(id);
-        false
+    } else if entity.mission.effective().known() != Some(MissionType::Guard) {
+        substrate.foot_clear_all_tarcom(id);
+        return false;
     }
+    foot_continue_mega_mission(
+        substrate,
+        interner,
+        terrain_objects,
+        session,
+        alliances,
+        houses,
+        map,
+        id,
+        rules,
+    )
+}
 
-    /// `FootClass::RefreshMegaMission @ 0x004DF4B0` (vt+0x4D0), the first
-    /// question of `TechnoClass::Enter_Idle_Mode @ 0x00709A40`. On an
-    /// attack-move: a target found on the way is let go and the order resumes
-    /// ([`Self::foot_continue_mega_mission`]); without one the order ends
-    /// (Clear_All_TarCom, false) unless Get_Mission (vt+0x184) is Guard, when
-    /// it resumes too. Answers false with no attack-move.
-    pub(crate) fn foot_refresh_mega_mission(
-        &mut self,
-        id: u64,
-        rules: &RuleSet,
-        effects: &mut FrameEffects<'_>,
-    ) -> bool {
-        let Some(entity) = self.substrate.entities.get_mut(id) else {
-            return false;
-        };
-        if !entity.seldom.mega_mission.attack_move {
-            return false;
-        }
-        if entity.seldom.mega_mission.have_attack_move_target {
-            entity.seldom.mega_mission.have_attack_move_target = false;
-        } else if entity.mission.effective().known() != Some(MissionType::Guard) {
-            self.substrate.foot_clear_all_tarcom(id);
-            return false;
-        }
-        self.foot_continue_mega_mission(id, rules, effects)
-    }
-
+impl Simulation {
     /// `FootClass::Arrival_Target_Handler @ 0x004DF3A0` (vt+0x4CC), which the
     /// targeting slot of `TechnoClass::AI` runs for an attack-mover in place
     /// of the passive block (`0x006FA681..0x006FA695`).
@@ -330,14 +430,31 @@ impl Simulation {
         let Some(ArrivalStep::Scan {
             drop_tarcom,
             fallback,
-        }) = self.foot_arrival_step(id, rules, ctx.overlay_registry)
+        }) = foot_arrival_step(
+            &self.substrate.occupancy,
+            &self.substrate.entities,
+            &self.substrate.voxel_anims,
+            &self.interner,
+            &self.terrain_objects,
+            &self.session,
+            &self.fog,
+            &self.house_alliances,
+            &self.active_wave_links,
+            &self.houses,
+            self.map.resolved_terrain.as_ref(),
+            self.map.overlay_grid.as_ref(),
+            &self.power_states,
+            id,
+            rules,
+            ctx.overlay_registry,
+        )
         else {
             return;
         };
         // Wasm module `TargetChanged` after each bare write; the scan's own
         // write goes through the class setter, which raises it.
         if drop_tarcom {
-            let before = self.module_target_before(id);
+            let before = module_target_before(&self.substrate.entities, &self.trigger_runtime, id);
             let entity = self.substrate.entities.get_mut(id).unwrap();
             let note = entity.note_names();
             entity.attack_target.set(None, note);
@@ -352,7 +469,7 @@ impl Simulation {
             None,
         );
         if !found {
-            let before = self.module_target_before(id);
+            let before = module_target_before(&self.substrate.entities, &self.trigger_runtime, id);
             if let Some(target) = fallback
                 && let Some(entity) = self.substrate.entities.get_mut(id)
             {
@@ -363,452 +480,186 @@ impl Simulation {
             self.raise_module_target_changed(rules, &mut ctx.effects, id, before);
             return;
         }
-        self.foot_queue_mission_now(id, MissionType::Attack, rules);
+        foot_queue_mission_now(
+            &self.substrate.occupancy,
+            &mut self.substrate.entities,
+            &self.interner,
+            &self.houses,
+            self.map.resolved_terrain.as_ref(),
+            self.session.binary_frame(),
+            id,
+            MissionType::Attack,
+            rules,
+        );
         if let Some(entity) = self.substrate.entities.get_mut(id) {
             entity.seldom.mega_mission.have_attack_move_target = true;
         }
     }
+}
 
-    /// Phobos `FootClass_UpdateAttackMove_Follow @ 0x4DF3A6`
-    /// (`Ext/Techno/Hooks.cpp:1266-1358`), the instruction immediately after
-    /// the `AttackMove.UpdateTarget` hook and still inside
-    /// `Arrival_Target_Handler @ 0x4DF3A0`.
-    ///
-    /// Two independent halves live here, as in the hook:
-    /// - `:1273-1295` repairs a mega mission that another order interrupted,
-    ///   for **every** attack-mover, follow or not;
-    /// - `:1297-1357` is the follow search, reached by `AttackMove.Follow=` or
-    ///   by `.Follow.IfMindControlIsFull=` on a full capture manager. It picks
-    ///   the nearest friendly attack-mover that is not itself a follower and
-    ///   is not already surrounded, hands this object to it through
-    ///   `SetDestination`/`SetArchiveTarget`/`QueueMission(Area_Guard, 1)`,
-    ///   then clears the mega mission. With no candidate it re-issues the
-    ///   object's own MegaTarget or MegaDestination and clears the mega
-    ///   mission anyway.
-    ///
-    /// Answers `true` when the hook takes its early return (`0x4DF425`).
-    fn phobos_attack_move_follow(
-        &mut self,
-        id: u64,
-        rules: &RuleSet,
-        mut ctx: ObjectAiCtx<'_>,
-    ) -> bool {
-        // `pThis->GetCurrentMission()` (`:1273`). A SimpleDeployer interrupted
-        // out of Unload keeps its order (`:1279-1291`); every other object
-        // with a mission other than Attack/Move resumes the mega mission.
-        let Some(mission) = self
-            .substrate
-            .entities
-            .get(id)
-            .map(|entity| entity.mission.current().known())
-        else {
-            return false;
-        };
-        if mission != Some(MissionType::Attack) && mission != Some(MissionType::Move) {
-            let deploys = self.substrate.entities.get(id).is_some_and(|entity| {
-                mission == Some(MissionType::Unload)
-                    && entity.category() == crate::map::entities::EntityCategory::Unit
-                    && self
-                        .object_type(entity.type_ref(), rules)
-                        .is_some_and(|object| object.is_simple_deployer)
-            });
-            if !deploys {
-                self.foot_continue_mega_mission(id, rules, &mut ctx.effects);
-            }
-        }
-
-        // `pTypeExt->AttackMove_Follow || (…IfMindControlIsFull &&
-        // pThis->CaptureManager && pThis->CaptureManager->CannotControlAnyMore())`
-        // (`:1297`).
-        let (radius, include_air) = {
-            let Some(entity) = self.substrate.entities.get(id) else {
-                return false;
-            };
-            let Some(object) = self.object_type(entity.type_ref(), rules) else {
-                return false;
-            };
-            if !rules.phobos() {
-                return false;
-            }
-            let settings = object.phobos_attack_move;
-            let follow = settings.follow
-                || (settings.follow_if_mind_control_is_full
-                    && self.phobos_capture_cannot_control_any_more(id, rules));
-            if !follow {
-                return false;
-            }
-            // `pThis->GetGuardRange(2)` (`:1300`): TechnoClass::Threat_Range's
-            // Patrol mode, then `/(double)LeptonsPerCell` for the CellSpread.
-            let ranges = [
-                crate::sim::combat::combat_weapon::weapon_range(
-                    entity,
-                    object,
-                    0,
-                    &self.substrate.entities,
-                    rules,
-                    &self.interner,
-                ),
-                crate::sim::combat::combat_weapon::weapon_range(
-                    entity,
-                    object,
-                    1,
-                    &self.substrate.entities,
-                    rules,
-                    &self.interner,
-                ),
-            ];
-            (
-                crate::sim::combat::threat_range::threat_range_leptons(object, 2, ranges, false),
-                settings.follow_include_air,
-            )
-        };
-
-        // `pMegaMissionTarget = MegaDestination ? MegaDestination :
-        // (MegaTarget ? MegaTarget : pThis)` (`:1303`).
-        let mega = self.mega_mission(id);
-        let anchor = mega.destination.or(mega.target);
-        let Some(origin) = self.phobos_attack_move_target_coords(Some(TargetKind::Entity(id)))
-        else {
-            return false;
-        };
-        let anchor_coords = self
-            .phobos_attack_move_target_coords(anchor)
-            .unwrap_or(origin);
-
-        // `getCellSpreadItems(pThis->GetCoords(), GuardRange / 256.0,
-        // IncludeAir)` (`:1298-1301`).
-        let candidates = crate::sim::combat::cell_spread_technos_with_air(
-            self,
+/// What [`Self::foot_arrival_target_handler`] does with `id` as it
+/// stands, before any of its writes; `None` without the object.
+pub(crate) fn foot_arrival_step(
+    occupancy: &OccupancyGrid,
+    entities: &EntityStore,
+    voxel_anims: &VoxelAnimStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    fog: &FogState,
+    alliances: &HouseAlliances,
+    active_wave_links: &ActiveWaveLinks,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    overlays: Option<&OverlayGrid>,
+    power_states: &PowerStates,
+    id: u64,
+    rules: &RuleSet,
+    registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
+) -> Option<ArrivalStep> {
+    let entity = entities.get(id)?;
+    let mega = entity.seldom.mega_mission;
+    let tarcom = entity.attack_target.target();
+    let in_reach = |target| {
+        foot_in_auxiliary_search_range(
+            occupancy,
+            entities,
+            voxel_anims,
+            interner,
+            terrain_objects,
+            session,
+            fog,
+            alliances,
+            active_wave_links,
+            houses,
+            terrain,
+            overlays,
+            power_states,
+            id,
+            target,
             rules,
-            crate::sim::projectile::ProjectileCoord::new(origin.x, origin.y, origin.z),
-            f64::from(radius.max(0)) / 256.0,
-            false,
-            include_air,
-        );
-
-        let owner = self.substrate.entities.get(id).map(|entity| entity.owner());
-        let mut closest: Option<(u64, i32)> = None;
-        for candidate in candidates {
-            if candidate == id {
-                continue;
-            }
-            let Some(other) = self.substrate.entities.get(candidate) else {
-                continue;
-            };
-            // `AbstractFlags::Foot` (`:1308`): Infantry, Unit or Aircraft; a
-            // Building never follows and never leads.
-            if !matches!(
-                other.category(),
-                crate::map::entities::EntityCategory::Infantry
-                    | crate::map::entities::EntityCategory::Unit
-                    | crate::map::entities::EntityCategory::Aircraft
-            ) {
-                continue;
-            }
-            if Some(other.owner()) != owner {
-                continue;
-            }
-            if !other.seldom.mega_mission.is_attack_move() {
-                continue;
-            }
-            // `AttackMoveFollowerTempCount >= 6` (`:1317`): the leader is
-            // surrounded, look elsewhere.
-            if other.phobos_attack_move_follower_temp_count() >= 6 {
-                continue;
-            }
-            let Some(other_object) = self.object_type(other.type_ref(), rules) else {
-                continue;
-            };
-            // `!pTargetTypeExt->AttackMove_Follow` (`:1322`): a follower is
-            // not a leader, which would chain the whole squad.
-            if other_object.phobos_attack_move.follow {
-                continue;
-            }
-            let Some(coords) =
-                self.phobos_attack_move_target_coords(Some(TargetKind::Entity(candidate)))
-            else {
-                continue;
-            };
-            // `pFoot->DistanceFrom(pMegaMissionTarget)` (`:1324`), a 3D
-            // lepton distance through the native `Sqrt_Approx`.
-            let distance = crate::util::native_x87::sqrt_approx_length([
-                coords.x.wrapping_sub(anchor_coords.x),
-                coords.z.wrapping_sub(anchor_coords.z),
-                coords.y.wrapping_sub(anchor_coords.y),
-            ]);
-            if distance < closest.map_or(65536, |(_, best)| best) {
-                closest = Some((candidate, distance));
-            }
-        }
-
-        if let Some((target, _)) = closest {
-            // `+= WhatAmI() == Infantry ? 1 : 3` (`:1338`).
-            let bump = if self.substrate.entities.get(id).is_some_and(|entity| {
-                entity.category() == crate::map::entities::EntityCategory::Infantry
-            }) {
-                1
-            } else {
-                3
-            };
-            if let Some(leader) = self.substrate.entities.get_mut(target) {
-                let count = leader.phobos_attack_move_follower_temp_count();
-                leader.set_phobos_attack_move_follower_temp_count(count + bump);
-            }
-            // `SetDestination(pClosestTarget, false)` / `SetArchiveTarget`
-            // / `QueueMission(Area_Guard, true)` (`:1339-1341`).
-            let _ = self.assign_destination_represented(
-                id,
-                Some(crate::sim::components::NavTargetRef::Object { id: target }),
-                rules,
-                &mut ctx.effects,
-            );
-            if let Some(entity) = self.substrate.entities.get_mut(id) {
-                entity.set_archive_target(Some(TargetKind::Entity(target)));
-            }
-            self.foot_queue_mission_now(id, MissionType::AreaGuard, rules);
-        } else {
-            // `SetDestination(MegaTarget ? MegaTarget : MegaDestination,
-            // false)` (`:1345-1349`).
-            let destination = mega.target.or(mega.destination);
-            let _ = self.assign_destination_represented(
-                id,
-                destination.map(Into::into),
-                rules,
-                &mut ctx.effects,
-            );
-        }
-        // `ClearMegaMissionData()` (`:1351`): the order is spent in both
-        // arms.
-        self.substrate.foot_clear_all_tarcom(id);
-        true
-    }
-
-    /// `pThis->CaptureManager && pThis->CaptureManager->CannotControlAnyMore()`
-    /// (`Ext/Techno/Hooks.cpp:1297`): a capture manager with no free control
-    /// slot. `IsFull @ 0x004722A0` supplies the capacity verdict, with Phobos'
-    /// `GetControlledCount` size sum as the count.
-    fn phobos_capture_cannot_control_any_more(&self, id: u64, rules: &RuleSet) -> bool {
-        let Some(entity) = self.substrate.entities.get(id) else {
-            return false;
-        };
-        let Some(manager) = entity.capture_manager.as_ref() else {
-            return false;
-        };
-        let effective = self.capture_effective_count(id, rules).unwrap_or(0);
-        manager.is_full(effective)
-    }
-
-    /// `GetCoords` of a [`TargetKind`], or of this object when the target is
-    /// absent. The mega mission's anchor uses it for `DistanceFrom`.
-    fn phobos_attack_move_target_coords(
-        &self,
-        target: Option<TargetKind>,
-    ) -> Option<crate::sim::components::DriveCoord> {
-        let terrain = self.resolved_terrain.as_ref();
-        match target? {
-            TargetKind::Entity(id) => {
-                let entity = self.substrate.entities.get(id)?;
-                Some(crate::sim::movement::ground_pose::object_get_coords(
-                    entity, terrain,
-                ))
-            }
-            TargetKind::Cell(rx, ry) => {
-                let coord = crate::sim::projectile::cell_target_coord(terrain, rx, ry);
-                Some(crate::sim::components::DriveCoord {
-                    x: coord.x,
-                    y: coord.y,
-                    z: coord.z,
-                })
-            }
-            TargetKind::Bullet(id) => {
-                let coord = self.projectiles.get(id)?.position();
-                Some(crate::sim::components::DriveCoord {
-                    x: coord.x,
-                    y: coord.y,
-                    z: coord.z,
-                })
-            }
-        }
-    }
-
-    /// Phobos `AttackMove.UpdateTarget` (`Ext/Techno/Hooks.TargetEvaluation.cpp:179-194`),
-    /// `FootClass_UpdateAttackMove_SelectNewTarget @ 0x4DF3A0`.
-    ///
-    /// The key turns [`Self::phobos_can_reset_attack_move_target`] into a
-    /// permission to drop the held TarCom and clear `HaveAttackMoveTarget`
-    /// before the arrival handler decides; `UpdateGattlingRateDownReset()`
-    /// follows (`:191-192`). The handler then sees no target and rescans.
-    fn phobos_attack_move_select_new_target(
-        &mut self,
-        id: u64,
-        rules: &RuleSet,
-        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
-    ) {
-        if !rules.phobos() {
-            return;
-        }
-        let Some(entity) = self.substrate.entities.get(id) else {
-            return;
-        };
-        let Some(obj) = self.object_type(entity.type_ref(), rules) else {
-            return;
-        };
-        if !obj.phobos_attack_move.update_target(&rules.phobos_globals) {
-            return;
-        }
-        // Steps 1-3 of `CheckAttackMoveCanResetTarget`: no target, the
-        // MegaTarget itself, a target that is not a Techno or one that
-        // `IsArmed()`, and a targeting timer still running.
-        let Some(stale) = self.phobos_attack_move_stale_target(id, rules) else {
-            return;
-        };
-        // Step 4: `pThis->GetWeapon(0)->WeaponType` must exist.
-        let Some(primary) = crate::sim::world::weapon_at_index(self, rules, id, 0) else {
-            return;
-        };
-        let primary_range = primary.range_leptons;
-        // Step 5: `Greatest_Threat(ThreatType::Range, &Location, false)`.
-        // `ThreatType::Range` is mask 1, the passive scan's literal.
-        let Some(crate::sim::combat::TargetKind::Entity(found)) =
-            crate::sim::world::direct_greatest_threat(
-                self,
-                rules,
-                registry,
-                id,
-                crate::sim::combat::ScanMission::Guard,
-            )
-        else {
-            return;
-        };
-        // Step 5b: the pick must be a different TechnoType than the held one.
-        match (
-            self.substrate.entities.get(stale),
-            self.substrate.entities.get(found),
-        ) {
-            (Some(held), Some(pick)) if held.type_ref() != pick.type_ref() => {}
-            _ => return,
-        }
-        // Step 6: a slot-1 weapon that exists and is `NeverUse=` vetoes unless
-        // its range is at most the slot-0 range (a melee unit's virtual
-        // scanner).
-        match crate::sim::world::weapon_at_index(self, rules, id, 1) {
-            Some(secondary) if secondary.never_use && secondary.range_leptons > primary_range => {
-                return;
-            }
-            _ => {}
-        }
-        if let Some(entity) = self.substrate.entities.get_mut(id) {
-            let note = entity.note_names();
-            entity.attack_target.set(None, note);
-            entity.seldom.mega_mission.have_attack_move_target = false;
-        }
-        self.apply_rate_down_target_reset(id, rules);
-    }
-
-    /// The `&self` half of Phobos `CheckAttackMoveCanResetTarget`
-    /// (`Ext/Techno/Hooks.TargetEvaluation.cpp:144-176`): the id of the held
-    /// target when it is worth replacing, or `None` when the hook refuses.
-    ///
-    /// - no target, or the target **is** the MegaTarget, refuses;
-    /// - a target that is not a Techno, or one that `IsArmed()`, refuses;
-    /// - a targeting timer still `InProgress()` refuses.
-    ///
-    /// `InProgress()` is the passive scan's live timer
-    /// (`TechnoClass+0x180/+0x188`); `!due` is this tree's "still running".
-    fn phobos_attack_move_stale_target(&self, id: u64, rules: &RuleSet) -> Option<u64> {
-        use crate::sim::combat::TargetKind;
-        let entity = self.substrate.entities.get(id)?;
-        let target = entity.attack_target.target()?;
-        if Some(target) == entity.seldom.mega_mission.target {
-            return None;
-        }
-        let TargetKind::Entity(target_id) = target else {
-            return None;
-        };
-        let target_entity = self.substrate.entities.get(target_id)?;
-        let target_obj = self.object_type(target_entity.type_ref(), rules)?;
-        if crate::sim::combat::combat_weapon::is_armed(
-            target_entity,
-            target_obj,
-            &self.substrate.entities,
-            rules,
-            &self.interner,
-        ) {
-            return None;
-        }
-        if !entity.passive_scan.timer().due(self.session.binary_frame()) {
-            return None;
-        }
-        Some(target_id)
-    }
-
-    /// What [`Self::foot_arrival_target_handler`] does with `id` as it
-    /// stands, before any of its writes; `None` without the object.
-    pub(crate) fn foot_arrival_step(
-        &self,
-        id: u64,
-        rules: &RuleSet,
-        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
-    ) -> Option<ArrivalStep> {
-        let entity = self.substrate.entities.get(id)?;
-        let mega = entity.seldom.mega_mission;
-        let tarcom = entity.attack_target.target();
-        let in_reach = |target| self.foot_in_auxiliary_search_range(id, target, rules, registry);
-        Some(if mega.destination.is_some() {
-            if mega.have_attack_move_target && in_reach(tarcom) {
-                ArrivalStep::Hold
-            } else {
-                // `0x004DF3D3`.
-                ArrivalStep::Scan {
-                    drop_tarcom: mega.have_attack_move_target,
-                    fallback: None,
-                }
-            }
-        } else if mega.target.is_some() && in_reach(mega.target)
-            || mega.have_attack_move_target && in_reach(tarcom)
-        {
+            registry,
+        )
+    };
+    Some(if mega.destination.is_some() {
+        if mega.have_attack_move_target && in_reach(tarcom) {
             ArrivalStep::Hold
         } else {
-            // `0x004DF46A`.
+            // `0x004DF3D3`.
             ArrivalStep::Scan {
-                drop_tarcom: true,
-                fallback: Some(mega.target),
+                drop_tarcom: mega.have_attack_move_target,
+                fallback: None,
             }
-        })
-    }
-
-    /// `Queue_Mission(mission, 1)` (vt+0x1E8): queued, and committed at once
-    /// when the object is ready ([`Self::mission_queue_exact`]).
-    fn foot_queue_mission_now(&mut self, id: u64, mission: MissionType, rules: &RuleSet) {
-        let mission = MissionId::from_known(mission);
-        let now = self.session.binary_frame();
-        let _ = self.mission_queue_exact(id, mission, 1, now, &LiveReadyInputProvider { rules });
-    }
-
-    /// `TechnoClass::InAuxiliarySearchRange @ 0x006F78D0` (vt+0x3B4), whose
-    /// one caller is Arrival_Target_Handler: when the weapon in slot 1
-    /// (vt+0x3E8, `0x0070DD90`) is `NeverUse=` (`+0x136`), CanFireAt with that
-    /// slot (vt+0x3A8); otherwise CanFireAtTarget (vt+0x3AC, the selected
-    /// weapon's InRange). Both answer true for no target
-    /// (`0x006F77BB..0x006F77C6`), so a found target that has since expired
-    /// still holds the handler off its scan.
-    fn foot_in_auxiliary_search_range(
-        &self,
-        id: u64,
-        target: Option<TargetKind>,
-        rules: &RuleSet,
-        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
-    ) -> bool {
-        let Some(target) = target else {
-            return true;
-        };
-        if crate::sim::world::weapon_at_index(self, rules, id, 1)
-            .is_some_and(|weapon| weapon.never_use)
-        {
-            return crate::sim::world::can_fire_at(self, rules, id, target, 1);
         }
-        self.techno_can_fire_at_target(id, target, rules, registry)
+    } else if mega.target.is_some() && in_reach(mega.target)
+        || mega.have_attack_move_target && in_reach(tarcom)
+    {
+        ArrivalStep::Hold
+    } else {
+        // `0x004DF46A`.
+        ArrivalStep::Scan {
+            drop_tarcom: true,
+            fallback: Some(mega.target),
+        }
+    })
+}
+
+/// `Queue_Mission(mission, 1)` (vt+0x1E8): queued, and committed at once
+/// when the object is ready ([`Self::mission_queue_exact`]).
+fn foot_queue_mission_now(
+    occupancy: &OccupancyGrid,
+    entities: &mut EntityStore,
+    interner: &StringInterner,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    binary_frame: u32,
+    id: u64,
+    mission: MissionType,
+    rules: &RuleSet,
+) {
+    let mission = MissionId::from_known(mission);
+    let now = binary_frame;
+    let _ = mission_queue_exact(
+        occupancy,
+        entities,
+        interner,
+        houses,
+        terrain,
+        binary_frame,
+        id,
+        mission,
+        1,
+        now,
+        &LiveReadyInputProvider { rules },
+    );
+}
+
+/// `TechnoClass::InAuxiliarySearchRange @ 0x006F78D0` (vt+0x3B4), whose
+/// one caller is Arrival_Target_Handler: when the weapon in slot 1
+/// (vt+0x3E8, `0x0070DD90`) is `NeverUse=` (`+0x136`), CanFireAt with that
+/// slot (vt+0x3A8); otherwise CanFireAtTarget (vt+0x3AC, the selected
+/// weapon's InRange). Both answer true for no target
+/// (`0x006F77BB..0x006F77C6`), so a found target that has since expired
+/// still holds the handler off its scan.
+fn foot_in_auxiliary_search_range(
+    occupancy: &OccupancyGrid,
+    entities: &EntityStore,
+    voxel_anims: &VoxelAnimStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    fog: &FogState,
+    alliances: &HouseAlliances,
+    active_wave_links: &ActiveWaveLinks,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    overlays: Option<&OverlayGrid>,
+    power_states: &PowerStates,
+    id: u64,
+    target: Option<TargetKind>,
+    rules: &RuleSet,
+    registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
+) -> bool {
+    let Some(target) = target else {
+        return true;
+    };
+    if crate::sim::world::weapon_at_index(entities, interner, rules, id, 1)
+        .is_some_and(|weapon| weapon.never_use)
+    {
+        return crate::sim::world::can_fire_at(
+            occupancy,
+            entities,
+            voxel_anims,
+            interner,
+            terrain_objects,
+            session,
+            fog,
+            alliances,
+            active_wave_links,
+            houses,
+            terrain,
+            overlays,
+            power_states,
+            rules,
+            id,
+            target,
+            1,
+        );
     }
+    techno_can_fire_at_target(
+        occupancy,
+        entities,
+        interner,
+        terrain_objects,
+        alliances,
+        terrain,
+        overlays,
+        session.binary_frame(),
+        id,
+        target,
+        rules,
+        registry,
+    )
 }
 
 impl crate::sim::world::ObjectSubstrate {
@@ -822,7 +673,7 @@ impl crate::sim::world::ObjectSubstrate {
 }
 
 /// What Arrival_Target_Handler (`0x004DF3A0`) does with an attack-mover
-/// ([`Simulation::foot_arrival_step`]).
+/// ([`foot_arrival_step`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArrivalStep {
     /// A target in reach holds the handler off its scan.

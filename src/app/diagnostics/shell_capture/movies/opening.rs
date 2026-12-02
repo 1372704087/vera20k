@@ -190,7 +190,7 @@ impl OpeningCapture {
         renderer: &RendererState,
         screen: &GameScreen,
         match_state: &MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<bool> {
         if matches!(
             self.target,
@@ -233,8 +233,7 @@ impl OpeningCapture {
             return Ok(trace_outcome(match_state).is_some() || sim.session().tick() == tick);
         }
         let locked = sim.session().input_locked();
-        let view =
-            camera::saved_tactical_view(platform, renderer, screen, match_state, persistence);
+        let view = camera::saved_tactical_view(platform, renderer, screen, match_state, settings);
         Ok(self.saw_lock
             && match self.target {
                 OpeningTarget::Locked => locked,
@@ -282,7 +281,7 @@ impl OpeningCapture {
                     &state.renderer,
                     &state.frontend.screen,
                     &state.match_state,
-                    &state.persistence,
+                    &state.settings,
                 )?
             } else {
                 campaign_runtime_receipt(
@@ -290,7 +289,7 @@ impl OpeningCapture {
                     &state.renderer,
                     &state.frontend.screen,
                     &state.match_state,
-                    &state.persistence,
+                    &state.settings,
                 )?
             });
             if let OpeningTarget::TriggerTrace { .. } = self.target {
@@ -326,7 +325,7 @@ impl OpeningCapture {
             &state.frontend,
             &state.match_state,
             &state.audio.sfx_player,
-            &state.persistence,
+            &state.settings,
         )?;
         if matches!(
             self.target,
@@ -358,7 +357,7 @@ impl OpeningCapture {
             &state.renderer,
             &state.frontend.screen,
             &state.match_state,
-            &state.persistence,
+            &state.settings,
         )? {
             return Ok(());
         }
@@ -378,7 +377,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend,
                 &mut state.match_state,
-                &state.persistence,
+                &state.settings,
             )?;
         }
         if let OpeningTarget::TriggerTrace {
@@ -402,7 +401,7 @@ impl OpeningCapture {
                 &state.frontend,
                 &state.match_state,
                 &state.audio.sfx_player,
-                &state.persistence,
+                &state.settings,
             )?;
         }
         if self.target == OpeningTarget::RestoreUnlocked
@@ -412,7 +411,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend.screen,
                 &state.match_state,
-                &state.persistence,
+                &state.settings,
             ))
         {
             state
@@ -424,7 +423,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend.screen,
                 &state.match_state,
-                &state.persistence,
+                &state.settings,
             );
             let depth = state.match_state.input.cursor_visibility.level();
             let saved_runtime = installed_campaign_runtime_receipt(
@@ -432,7 +431,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend.screen,
                 &state.match_state,
-                &state.persistence,
+                &state.settings,
             )?;
             let path = crate::app::persistence::commands::save_game(
                 &state.platform,
@@ -440,6 +439,7 @@ impl OpeningCapture {
                 &state.frontend.screen,
                 &mut state.match_state,
                 &state.persistence,
+                &state.settings,
                 &state.audio,
                 &state.diag,
                 &state.process_assets,
@@ -455,7 +455,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend.screen,
                 &state.match_state,
-                &state.persistence,
+                &state.settings,
             );
             ensure!(
                 before == after,
@@ -470,7 +470,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend.screen,
                 &state.match_state,
-                &state.persistence,
+                &state.settings,
             )?;
             ensure!(
                 saved_runtime["tick"] == loaded_runtime["tick"]
@@ -493,7 +493,7 @@ impl OpeningCapture {
                 &state.frontend,
                 &state.match_state,
                 &state.audio.sfx_player,
-                &state.persistence,
+                &state.settings,
             )?;
         }
         if self.target == OpeningTarget::LoadUnlockedWhileLocked {
@@ -541,7 +541,7 @@ impl OpeningCapture {
             &state.frontend,
             &state.match_state,
             &state.audio.sfx_player,
-            &state.persistence,
+            &state.settings,
         )?;
         Ok(())
     }
@@ -587,6 +587,7 @@ impl OpeningCapture {
             &state.frontend.screen,
             &mut state.match_state,
             &state.persistence,
+            &state.settings,
             &state.audio,
             &state.diag,
             &state.process_assets,
@@ -686,6 +687,7 @@ impl OpeningCapture {
                 &state.frontend.screen,
                 &mut state.match_state,
                 &state.persistence,
+                &state.settings,
                 &state.audio,
                 &state.diag,
                 &state.process_assets,
@@ -704,6 +706,7 @@ impl OpeningCapture {
                     &state.frontend.screen,
                     &mut state.match_state,
                     &state.persistence,
+                    &state.settings,
                     &state.audio,
                     &state.diag,
                     &state.process_assets,
@@ -721,7 +724,7 @@ impl OpeningCapture {
                     &state.frontend,
                     &state.match_state,
                     &state.audio.sfx_player,
-                    &state.persistence,
+                    &state.settings,
                 )?;
             }
             return Ok(());
@@ -736,8 +739,11 @@ impl OpeningCapture {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &mut state.persistence,
+            &state.persistence,
+            &mut state.settings,
+            &state.startup,
             InGameMenuState::Menu,
         );
         try_load_save_file(state, &unlocked).context("load the unlocked save in the lock")?;
@@ -747,8 +753,11 @@ impl OpeningCapture {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &mut state.persistence,
+            &state.persistence,
+            &mut state.settings,
+            &state.startup,
             InGameMenuState::Closed,
         );
         self.loaded_frame = Some(installed_frame(&state.match_state.sim_runtime)?);
@@ -765,7 +774,7 @@ impl OpeningCapture {
                 &state.renderer,
                 &state.frontend,
                 &mut state.match_state,
-                &state.persistence,
+                &state.settings,
                 &cursor_targets_after,
             )
             .0
@@ -786,7 +795,7 @@ impl OpeningCapture {
             &state.frontend,
             &state.match_state,
             &state.audio.sfx_player,
-            &state.persistence,
+            &state.settings,
         )?;
         Ok(())
     }
@@ -798,7 +807,7 @@ impl OpeningCapture {
         frontend: &FrontendState,
         match_state: &MatchState,
         sfx_player: &Option<SfxPlayer>,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<()> {
         let facts = opening_observation(
             platform,
@@ -806,7 +815,7 @@ impl OpeningCapture {
             frontend,
             match_state,
             sfx_player,
-            persistence,
+            settings,
         )?;
         if self.target == OpeningTarget::RealtimeUnlocked {
             ensure!(
@@ -986,7 +995,7 @@ impl OpeningCapture {
         renderer: &RendererState,
         frontend: &FrontendState,
         match_state: &mut MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<()> {
         use crate::sim::combat::TargetKind;
         use crate::sim::command::Command;
@@ -1039,7 +1048,7 @@ impl OpeningCapture {
                 renderer,
                 &frontend.screen,
                 match_state,
-                persistence,
+                settings,
                 target.0,
                 target.1,
             );
@@ -1095,16 +1104,10 @@ impl OpeningCapture {
         match_state: &MatchState,
         process_assets: &ProcessAssets,
         sfx_player: &Option<SfxPlayer>,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<Value> {
         ensure!(
-            self.ready(
-                platform,
-                renderer,
-                &frontend.screen,
-                match_state,
-                persistence
-            )?,
+            self.ready(platform, renderer, &frontend.screen, match_state, settings)?,
             "opening readback missed its selected checkpoint"
         );
         Ok(json!({
@@ -1117,7 +1120,7 @@ impl OpeningCapture {
             "locked_arrow_probe": self.lock_probe, "unlocked_arrow_probe": self.unlock_probe,
             "locked_mouse_probe": self.locked_mouse_probe,
             "unlocked_mouse_probe": self.unlocked_mouse_probe,
-            "save_restore": self.restored, "current": opening_observation(platform, renderer, frontend, match_state, sfx_player, persistence)?,
+            "save_restore": self.restored, "current": opening_observation(platform, renderer, frontend, match_state, sfx_player, settings)?,
             "retained_radar": self.saved_radar,
             "radar_display": match_state.match_presentation.radar_anim.as_ref()
                 .map(|radar| json!({"phase": format!("{:?}", radar.phase()),
@@ -1143,11 +1146,11 @@ impl OpeningCapture {
                     "health": entity.health.current(), "mission": format!("{:?}", entity.mission),
                     "group": entity.object_group(),
                     "target": format!("{:?}", entity.attack_target),
-                    "spawn_manager": entity.spawn_manager,
+                    "spawn_manager": entity.spawn_manager(),
                 })).collect::<Vec<_>>())
             } else { None },
             "aircraft_raster": if matches!(self.target, OpeningTarget::AlliedTick(_)) {
-                Some(aircraft::observe(platform, renderer, frontend, match_state, process_assets, persistence, &self.save_directory)?)
+                Some(aircraft::observe(platform, renderer, frontend, match_state, process_assets, settings, &self.save_directory)?)
             } else { None },
             "clock_domain": if self.target == OpeningTarget::RealtimeUnlocked {
                 "ordinary wall-clock frame pacing and audio service"
@@ -1178,7 +1181,7 @@ fn opening_observation(
     frontend: &FrontendState,
     match_state: &MatchState,
     sfx_player: &Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Result<Value> {
     let sim = &match_state
         .sim_runtime
@@ -1293,7 +1296,7 @@ fn opening_observation(
         "scenario_timer": sim.session().scenario_timer_view().map(|(remaining, caption)|
             json!({"remaining": remaining, "caption": caption})),
         "cursor_depth": match_state.input.cursor_visibility.level(),
-        "camera": camera::saved_tactical_view(platform, renderer, &frontend.screen, match_state, persistence),
+        "camera": camera::saved_tactical_view(platform, renderer, &frontend.screen, match_state, settings),
         "camera_origin": [match_state.input.camera_x, match_state.input.camera_y],
         "fog_viewer": viewer.map(|viewer| sim.interner().resolve(viewer)),
         "active_types": active_types, "flashing": flashing, "no_effects_anims": markers,
@@ -1416,7 +1419,7 @@ fn probe_right_drag_pans(state: &mut AppState) -> bool {
         &state.renderer,
         &state.frontend,
         &mut state.match_state,
-        &state.persistence,
+        &state.settings,
     );
     handle_mouse_input(state, MouseButton::Right, ElementState::Released);
     (
@@ -1449,7 +1452,7 @@ fn probe_unlocked_mouse_edges(state: &mut AppState) -> Result<Value> {
             &state.renderer,
             &state.frontend,
             &mut state.match_state,
-            &state.persistence
+            &state.settings
         ) == (0.0, 0.0),
         "right drag panned despite the left button held across unlock"
     );
@@ -1463,7 +1466,7 @@ fn probe_unlocked_mouse_edges(state: &mut AppState) -> Result<Value> {
         &state.renderer,
         &state.frontend,
         &mut state.match_state,
-        &state.persistence,
+        &state.settings,
     );
     ensure!(
         pan.0 != 0.0 || pan.1 != 0.0,

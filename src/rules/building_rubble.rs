@@ -80,9 +80,9 @@ fn rubble_shadow_frame(raw_frames: i16) -> Option<u16> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RubbleAssetCatalog {
     art: BTreeMap<String, RubbleArt>,
-    /// VERA: the game-folder files whose LeaveRubble image is long enough
-    /// where the copy a retail install reads is not, or the reverse
-    /// (`retail_sources::FolderFiles`); not hashed.
+    /// VERA: the game-folder files whose LeaveRubble image (SHP or
+    /// picture) is long enough where the copy a retail install reads is
+    /// not, or the reverse (`retail_sources::FolderFiles`); not hashed.
     folder_files: std::collections::BTreeSet<String>,
 }
 
@@ -134,11 +134,29 @@ impl RubbleAssetCatalog {
                 // VERA-only (docs/picture-model-art.md): the body picture's
                 // frame count stands in for the SHP header's `+6`; the SHP is
                 // never opened, and a missing picture leaves no rubble.
-                let Some(facts) =
-                    rules
-                        .art()
-                        .picture_header(section, decl, asset_manager, theater_name)
-                else {
+                let facts = rules
+                    .art()
+                    .picture_header(section, decl, asset_manager, theater_name);
+                // Named when its rubble is not the retail body SHP's.
+                let image = rules
+                    .art()
+                    .resolve_effective_image_id(&object.id, &object.image);
+                folder.note_stand_in(
+                    facts.as_ref().map_or(&decl.file, |facts| &facts.file),
+                    facts.as_ref().and_then(|facts| {
+                        rubble_body_frame(i16::try_from(facts.frames).unwrap_or(i16::MAX))
+                    }),
+                    crate::rules::art_data::building_body_shp_candidates(
+                        Some(rules.art()),
+                        &object.image,
+                        &image,
+                        theater_ext,
+                        theater_name,
+                    ),
+                    |bytes| frame_word(bytes).and_then(rubble_body_frame),
+                    &mut catalog.folder_files,
+                );
+                let Some(facts) = facts else {
                     continue;
                 };
                 (
@@ -199,6 +217,13 @@ impl RubbleAssetCatalog {
         self.art.values()
     }
 
+    /// The browser build's [`Self::iter`] with each art's upper-case
+    /// building type id, so the atlases can take the match's types alone.
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    pub fn iter_by_type(&self) -> impl Iterator<Item = (&str, &RubbleArt)> {
+        self.art.iter().map(|(id, art)| (id.as_str(), art))
+    }
+
     /// Install one type's art directly (test fixtures without assets).
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn insert_for_test(&mut self, type_id: &str, art: RubbleArt) {
@@ -225,6 +250,7 @@ mod tests {
     /// The production readers on retail `rulesmd.ini`/`artmd.ini`: the
     /// building flag, and the overlay AfterDestruction stamps by index.
     #[test]
+    #[ignore = "slow; CI runs it"]
     fn retail_leave_rubble_and_rubble_overlay_index() {
         let Some((ini, art_ini)) = crate::rules::retail_ini_fixture::retail_rules_and_art() else {
             return;
@@ -250,6 +276,7 @@ mod tests {
     /// Bound from the retail archives: a civilian building's own image
     /// carries the rubble frame, and a non-LeaveRubble type binds nothing.
     #[test]
+    #[ignore = "slow; CI runs it"]
     fn retail_rubble_art_binds_from_the_theater_image() {
         let Some((ini, art_ini)) = crate::rules::retail_ini_fixture::retail_rules_and_art() else {
             return;
@@ -351,6 +378,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow; CI runs it"]
     fn retail_cahse05_shadow_binding_matches_original_reader_and_selector() {
         let Some((ini, art_ini)) = crate::rules::retail_ini_fixture::retail_rules_and_art() else {
             return;

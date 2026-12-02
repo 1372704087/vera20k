@@ -444,25 +444,10 @@ pub struct WarheadType {
     /// -> warhead `+0x1C4`. Native RAISES this to `min_debris` when it is
     /// lower (`0x0075DAE0`); it never lowers `min_debris` to meet it.
     pub max_debris: i32,
-    /// Phobos `WarheadTypeExt::Debris.Conventional=` (`Nullable<bool>`,
-    /// `Ext/WarheadType/Body.cpp:300`, `Body.h:149`): when resolved true and
-    /// the detonation cell is water, the bullet debris block is skipped
-    /// (`Ext/Bullet/Hooks.DetonateLogics.cpp:171-177`, hook `0x469D1A`).
-    pub phobos_debris_conventional: Option<bool>,
-    /// Phobos `WarheadTypeExt::DebrisTypes.Limit=` (`Nullable<bool>`, `:301`,
-    /// `Body.h:150`): the restored bullet loop's one-pass gate; unset keeps
-    /// `count > 1`.
-    pub phobos_debris_types_limit: Option<bool>,
-    /// Phobos `WarheadTypeExt::DebrisMinimums=` (`ValueableVector<int>`,
-    /// `:302`, `Body.h:151`): per-slot floor for the restored bullet loop.
-    pub phobos_debris_minimums: Vec<i32>,
-    /// Phobos `WarheadTypeExt::DebrisAnims=` (`NullableVector<
-    /// AnimTypeClass*>`, `:299`): the SHP debris list used before
-    /// `[General] MetallicDebris=` when the typed count is zero
-    /// (`Ext/Bullet/Hooks.DetonateLogics.cpp:222-240`). `None` is the unset
-    /// (`<default>`) state that falls back to the metallic list; `Some`
-    /// holds the authored names with unresolvable ones dropped at load.
-    pub phobos_debris_anims: Option<Vec<String>>,
+    /// Kratos `ShowMeTheMoney` (`WarheadTypeExt::TypeData`): the attacking
+    /// house gains this many credits at every `MapClass::DamageArea` entry
+    /// (`0x00489280`, hook `0x489280`). A negative value takes credits away.
+    pub show_me_the_money: i32,
     /// Phobos `WarheadTypeExt::AllowDamageOnSelf` (`Nullable<bool>`): this
     /// warhead may deal damage and damage-adjacent effects to the object that
     /// fired it even when that object's type keeps `DamageSelf=no`.
@@ -1057,24 +1042,10 @@ impl WarheadType {
             debris_maximums,
             min_debris,
             max_debris,
-            // Phobos `WarheadTypeExt`'s four debris keys, read in
-            // `Ext/WarheadType/Body.cpp:299-302` order.
-            phobos_debris_anims: section.raw_value("DebrisAnims").and_then(|raw| {
-                if raw.trim().eq_ignore_ascii_case("<default>") {
-                    return None;
-                }
-                Some(
-                    section
-                        .read_list("DebrisAnims", 0x800)
-                        .map(|tokens| tokens.into_iter().map(str::to_owned).collect())
-                        .unwrap_or_default(),
-                )
+            show_me_the_money: crate::rules::kratos_switch::kratos_read(|| {
+                section.read_int("ShowMeTheMoney", 0)
             }),
-            phobos_debris_conventional: section
-                .read_phobos_nullable_bool("Debris.Conventional", None),
-            phobos_debris_types_limit: section
-                .read_phobos_nullable_bool("DebrisTypes.Limit", None),
-            phobos_debris_minimums: section.read_int_list("DebrisMinimums").unwrap_or_default(),
+            #[cfg(feature = "phobos")]
             allow_damage_on_self: section.read_phobos_nullable_bool("AllowDamageOnSelf", None),
             phobos_temporal_apply_multiplier: section
                 .read_phobos_nullable_bool("Temporal.ApplyMultiplier", None),
@@ -1495,219 +1466,6 @@ mod tests {
         assert_eq!(
             wh.delay_kill_at_max_f64.to_bits(),
             f64::from(7.1_f32).to_bits()
-        );
-    }
-
-    #[test]
-    fn test_prone_damage_parses_as_multiplier() {
-        let ini: IniFile = IniFile::from_str(
-            "[AP]\nProneDamage=50%\n[Gas]\nProneDamage=300%\n[Raw]\nProneDamage=1.25\n",
-        );
-
-        let ap = WarheadType::from_ini_section("AP", ini.section("AP").unwrap());
-        let gas = WarheadType::from_ini_section("Gas", ini.section("Gas").unwrap());
-        let raw = WarheadType::from_ini_section("Raw", ini.section("Raw").unwrap());
-
-        assert_eq!(ap.prone_damage_f64, 0.5);
-        assert_eq!(gas.prone_damage_f64, 3.0);
-        assert_eq!(raw.prone_damage_f64, 1.25);
-    }
-
-    #[test]
-    fn gsi_05_14_warhead_reads_debristypes_not_debris() {
-        // `WarheadTypeClass::ReadINI` never looks at "Debris" — that string's
-        // only reader is `TiberiumClass::ReadINI_Fields @ 0x00721B4F`. The
-        // warhead key is "DebrisTypes" @ 0x0075DAF5.
-        let rules = crate::rules::ruleset::RuleSet::from_ini(&IniFile::from_str(
-            // TIRE is registered for Ares's Find-only DebrisTypes read.
-            "[VoxelAnims]\n0=TIRE\n[Warheads]\n0=W\n[W]\nDebris=CRYSTAL1\nDebrisTypes=TIRE\n",
-        ))
-        .unwrap();
-        assert_eq!(rules.warhead("W").unwrap().debris_types, ["TIRE"]);
-    }
-
-    #[test]
-    fn gsi_05_14_mindebris_clamps_to_zero_then_raises_maxdebris() {
-        // 0x0075DAC6 clamps MinDebris up to 0; 0x0075DAE0 then raises MaxDebris
-        // to MinDebris. The second clamp is the one an obvious implementation
-        // gets backwards by lowering MinDebris instead.
-        let ini = IniFile::from_str(
-            "[Neg]
-MinDebris=-4
-MaxDebris=2
-[Inverted]
-MinDebris=7
-MaxDebris=2
-",
-        );
-        let neg = WarheadType::from_ini_section("Neg", ini.section("Neg").unwrap());
-        assert_eq!((neg.min_debris, neg.max_debris), (0, 2));
-        let inv = WarheadType::from_ini_section("Inverted", ini.section("Inverted").unwrap());
-        assert_eq!((inv.min_debris, inv.max_debris), (7, 7));
-    }
-
-    /// The `[General] AllowDamageOnSelf` fallback and per-warhead override
-    /// that Phobos `WarheadTypeExt::AllowDamageOnSelf.Get(...)` applies.
-    #[test]
-    fn allow_damage_on_self_falls_back_to_general() {
-        let read = |text: &str, warhead: &str| {
-            let rules = crate::rules::ruleset::RuleSet::from_ini(&IniFile::from_str(text)).unwrap();
-            rules.allow_damage_on_self_for(rules.warhead(warhead).unwrap())
-        };
-        let with_global = "[General]\nAllowDamageOnSelf=yes\n\
-             [Warheads]\n0=Unset\n1=Off\n2=On\n\
-             [Unset]\nFixtureOnly=1\n[Off]\nAllowDamageOnSelf=no\n[On]\nAllowDamageOnSelf=yes\n";
-        assert!(
-            read(with_global, "Unset"),
-            "global yes reaches an unset warhead"
-        );
-        assert!(
-            !read(with_global, "Off"),
-            "per-warhead no overrides global yes"
-        );
-        assert!(read(with_global, "On"), "per-warhead yes overrides global");
-
-        let no_global =
-            "[Warheads]\n0=Unset\n1=On\n[Unset]\nFixtureOnly=1\n[On]\nAllowDamageOnSelf=yes\n";
-        assert!(!read(no_global, "Unset"), "absent global defaults to no");
-        assert!(read(no_global, "On"));
-    }
-
-    /// The `[General] DecloakDamagedTargets` fallback (default yes) and the
-    /// per-warhead override that Phobos
-    /// `WarheadTypeExt::DecloakDamagedTargets.Get(...)` applies.
-    #[test]
-    fn decloak_damaged_targets_falls_back_to_general() {
-        let read = |text: &str, warhead: &str| {
-            let rules = crate::rules::ruleset::RuleSet::from_ini(&IniFile::from_str(text)).unwrap();
-            rules.decloak_damaged_targets_for(rules.warhead(warhead).unwrap())
-        };
-        let no_global =
-            "[Warheads]\n0=Unset\n1=Off\n[Unset]\nFixtureOnly=1\n[Off]\nDecloakDamagedTargets=no\n";
-        assert!(read(no_global, "Unset"), "absent global defaults to yes");
-        assert!(!read(no_global, "Off"), "per-warhead no overrides");
-
-        let with_global = "[General]\nDecloakDamagedTargets=no\n\
-             [Warheads]\n0=Unset\n1=On\n\
-             [Unset]\nFixtureOnly=1\n[On]\nDecloakDamagedTargets=yes\n";
-        assert!(
-            !read(with_global, "Unset"),
-            "global no reaches an unset warhead"
-        );
-        assert!(
-            read(with_global, "On"),
-            "per-warhead yes overrides global no"
-        );
-    }
-
-    #[test]
-    fn mind_control_anim_reads_nullable_name() {
-        let ini = IniFile::from_str(
-            "[WH]\nMindControl.Anim=ALTANIM\n\
-             [RESET]\nKeep=1\nMindControl.Anim=<default>\n\
-             [EMPTY]\nKeep=1\n",
-        );
-        let warhead = WarheadType::from_ini_section("WH", ini.section("WH").unwrap());
-        assert_eq!(warhead.mind_control_anim.as_deref(), Some("ALTANIM"));
-        assert_eq!(
-            WarheadType::from_ini_section("RESET", ini.section("RESET").unwrap()).mind_control_anim,
-            None
-        );
-        assert_eq!(
-            WarheadType::from_ini_section("EMPTY", ini.section("EMPTY").unwrap()).mind_control_anim,
-            None
-        );
-    }
-
-    /// Phobos `AffectsAbovePercent`/`AffectsBelowPercent`/`AffectsVeterancy`
-    /// and `AffectsInvokerOnly.*` (`Ext/WarheadType/Body.cpp:402-413`) with
-    /// their constructor defaults and derived checks.
-    #[test]
-    fn warhead_trigger_keys_read_with_their_derived_checks() {
-        use crate::rules::phobos_airburst::AffectedVeterancy;
-        let defaults = WarheadType::from_ini_section(
-            "WH",
-            IniFile::from_str(
-                "[WH]
-Verses=100%,100%,100%
-",
-            )
-            .section("WH")
-            .unwrap(),
-        );
-        assert_eq!(defaults.affects_above_percent, 0.0);
-        assert_eq!(defaults.affects_below_percent, 1.0);
-        assert_eq!(defaults.affects_veterancy, AffectedVeterancy::ALL);
-        assert!(!defaults.affects_invoker_only);
-        assert!(!defaults.affects_invoker_only_reverse);
-        assert_eq!(defaults.affects_invoker_only_ignore_invoker_state, None);
-        assert!(!defaults.health_check());
-        assert!(!defaults.veterancy_check());
-
-        let ini = IniFile::from_str(
-            "[WH]
-Verses=100%,100%,100%
-AffectsAbovePercent=0.4
-             AffectsBelowPercent=0.8
-AffectsVeterancy=veteran,elite
-             AffectsInvokerOnly=yes
-AffectsInvokerOnly.Reverse=yes
-             AffectsInvokerOnly.IgnoreInvokerState=no
-",
-        );
-        let set = WarheadType::from_ini_section("WH", ini.section("WH").unwrap());
-        // Phobos' `Valueable<double>` reader narrows through f32.
-        assert_eq!(set.affects_above_percent, f64::from(0.4_f32));
-        assert_eq!(set.affects_below_percent, f64::from(0.8_f32));
-        assert!(set.affects_veterancy.contains(AffectedVeterancy::VETERAN));
-        assert!(set.affects_veterancy.contains(AffectedVeterancy::ELITE));
-        assert!(!set.affects_veterancy.contains(AffectedVeterancy::ROOKIE));
-        assert!(set.affects_invoker_only);
-        assert!(set.affects_invoker_only_reverse);
-        assert_eq!(set.affects_invoker_only_ignore_invoker_state, Some(false));
-        assert!(set.health_check());
-        assert!(set.veterancy_check());
-    }
-
-    /// Package 45 G1 warhead gates through the production reader
-    /// (`Ext/WarheadType/Body.cpp:190-191,408,491`): `CellSpread.Cylinder` is a
-    /// `Valueable<bool>` (default no), `Temporal.Apply*` and `PreventScatter`
-    /// are `Nullable<bool>`. An explicit `no` must stay `Some(false)` so a
-    /// warhead can refuse a `yes` `[CombatDamage]` global.
-    #[test]
-    fn the_g1_warhead_gates_default_and_keep_an_explicit_no() {
-        let ini = IniFile::from_str(
-            "[PLAIN]\nFixtureOnly=1\n\
-             [SET]\nCellSpread.Cylinder=yes\nTemporal.ApplyMultiplier=yes\n\
-             Temporal.ApplyVersus=yes\nPreventScatter=yes\n\
-             [OFF]\nCellSpread.Cylinder=no\nTemporal.ApplyMultiplier=no\n\
-             Temporal.ApplyVersus=no\nPreventScatter=no\n",
-        );
-        let read = |id: &str| WarheadType::from_ini_section(id, ini.section(id).unwrap());
-
-        let plain = read("PLAIN");
-        assert!(!plain.phobos_cell_spread_cylinder);
-        assert_eq!(plain.phobos_temporal_apply_multiplier, None);
-        assert_eq!(plain.phobos_temporal_apply_versus, None);
-        assert_eq!(
-            plain.phobos_prevent_scatter, None,
-            "an unset warhead consults the `[CombatDamage]` global"
-        );
-
-        let set = read("SET");
-        assert!(set.phobos_cell_spread_cylinder);
-        assert_eq!(set.phobos_temporal_apply_multiplier, Some(true));
-        assert_eq!(set.phobos_temporal_apply_versus, Some(true));
-        assert_eq!(set.phobos_prevent_scatter, Some(true));
-
-        let off = read("OFF");
-        assert!(!off.phobos_cell_spread_cylinder);
-        assert_eq!(off.phobos_temporal_apply_multiplier, Some(false));
-        assert_eq!(off.phobos_temporal_apply_versus, Some(false));
-        assert_eq!(
-            off.phobos_prevent_scatter,
-            Some(false),
-            "an authored `no` still scatters whatever the global says"
         );
     }
 }

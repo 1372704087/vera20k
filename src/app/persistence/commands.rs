@@ -39,6 +39,7 @@ pub(crate) fn quicksave(
     screen: &GameScreen,
     match_state: &mut MatchState,
     persistence: &super::PersistenceState,
+    settings: &super::options_profile::RetailOptionsProfile,
     audio: &AppAudioRuntime,
     diag: &DiagnosticsState,
     process_assets: &ProcessAssets,
@@ -51,6 +52,7 @@ pub(crate) fn quicksave(
             screen,
             match_state,
             persistence,
+            settings,
             audio,
             diag,
             process_assets,
@@ -69,6 +71,7 @@ pub(crate) fn save_game(
     screen: &GameScreen,
     match_state: &mut MatchState,
     persistence: &super::PersistenceState,
+    settings: &super::options_profile::RetailOptionsProfile,
     audio: &AppAudioRuntime,
     diag: &DiagnosticsState,
     process_assets: &ProcessAssets,
@@ -81,6 +84,7 @@ pub(crate) fn save_game(
         screen,
         match_state,
         persistence,
+        settings,
         audio,
         diag,
         process_assets,
@@ -97,6 +101,7 @@ pub(crate) fn autosave_game(
     screen: &GameScreen,
     match_state: &mut MatchState,
     persistence: &super::PersistenceState,
+    settings: &super::options_profile::RetailOptionsProfile,
     audio: &AppAudioRuntime,
     diag: &DiagnosticsState,
     process_assets: &ProcessAssets,
@@ -108,6 +113,7 @@ pub(crate) fn autosave_game(
         screen,
         match_state,
         persistence,
+        settings,
         audio,
         diag,
         process_assets,
@@ -132,6 +138,7 @@ pub(crate) fn prepare_initial_campaign_save<'a>(
     screen: &GameScreen,
     match_state: &MatchState,
     persistence: &super::PersistenceState,
+    settings: &super::options_profile::RetailOptionsProfile,
     audio: &AppAudioRuntime,
     diag: &DiagnosticsState,
     rules_owner: Option<&'a crate::rules::process_owner::NativeRulesProcessOwner>,
@@ -148,7 +155,7 @@ pub(crate) fn prepare_initial_campaign_save<'a>(
                 renderer,
                 screen,
                 match_state,
-                persistence,
+                settings,
                 audio,
                 diag,
                 Some(&format!("[{}]", match_state.campaign_names.save_title())),
@@ -201,6 +208,7 @@ fn save(
     screen: &GameScreen,
     match_state: &mut MatchState,
     persistence: &super::PersistenceState,
+    settings: &super::options_profile::RetailOptionsProfile,
     audio: &AppAudioRuntime,
     diag: &DiagnosticsState,
     process_assets: &ProcessAssets,
@@ -212,7 +220,7 @@ fn save(
         renderer,
         screen,
         match_state,
-        persistence,
+        settings,
         audio,
         diag,
         name,
@@ -251,7 +259,7 @@ fn prepare_save<'a>(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &super::PersistenceState,
+    settings: &super::options_profile::RetailOptionsProfile,
     audio: &AppAudioRuntime,
     diag: &DiagnosticsState,
     name: Option<&str>,
@@ -292,7 +300,7 @@ fn prepare_save<'a>(
         renderer,
         screen,
         match_state,
-        persistence,
+        settings,
     );
     let rules_owner = rules_owner.ok_or(SaveCommandError::MissingResources("process rules"))?;
     let processed =
@@ -541,7 +549,8 @@ pub(crate) fn pump_saved_game_load(state: &mut AppState) -> Option<bool> {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
-            &state.persistence,
+            &state.strings,
+            &state.settings,
         ) {
             Ok(presented) => presented,
             Err(error) => {
@@ -568,7 +577,7 @@ pub(crate) fn pump_saved_game_load(state: &mut AppState) -> Option<bool> {
         crate::app::App::finish_load_saved_game_from_menu(
             &mut state.frontend,
             &mut state.match_state.match_presentation,
-            &state.process_assets,
+            &state.strings,
             path,
             result,
         );
@@ -579,8 +588,11 @@ pub(crate) fn pump_saved_game_load(state: &mut AppState) -> Option<bool> {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &mut state.persistence,
+            &state.persistence,
+            &mut state.settings,
+            &state.startup,
             path,
             result,
         );
@@ -607,7 +619,8 @@ pub(crate) fn try_load_save_file(
         &mut state.frontend,
         &mut state.match_state,
         &state.process_assets,
-        &state.persistence,
+        &state.strings,
+        &state.settings,
     ) {
         log::warn!("Saved-game loading dialog presentation failed: {error:#}");
     }
@@ -662,7 +675,7 @@ fn restore_save_file(
                     .sim_runtime
                     .runtime()
                     .map(|runtime| &runtime.simulation),
-                frontend_main: &state.frontend.frontend_main_rng,
+                frontend_main: state.random.main(),
                 rules_owner,
                 tile_cache: &state.process_assets.tile_variant_selector_cache,
                 lighting: &state.match_state.match_presentation.lighting,

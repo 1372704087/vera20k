@@ -214,50 +214,19 @@ pub mod phobos_selection_flash;
 pub mod phobos_self_heal;
 pub mod phobos_shadow;
 pub mod phobos_shields;
-pub mod phobos_sidebar_indicators;
-pub mod phobos_tooltip_background;
-pub mod phobos_tooltips_ui;
-pub mod phobos_slave;
-pub mod phobos_spawner;
-pub mod phobos_spawns_crate;
-pub mod phobos_spy_effect;
-pub mod phobos_stacking_mode;
-pub mod phobos_strafing;
-pub mod phobos_sw_chaining;
-pub mod phobos_sw_detonate;
-pub mod phobos_sw_messages;
-pub mod phobos_sw_sidebar;
-pub mod phobos_sw_tab_index;
-pub mod phobos_techno_extras;
-pub mod phobos_tiberium_eater;
-pub mod phobos_trajectory;
-pub mod phobos_transact_money;
-pub mod phobos_translucency_track;
-pub mod phobos_turret_anim;
-pub mod phobos_turret_barrel;
-pub mod phobos_units;
-pub mod phobos_warhead_anim;
-pub mod phobos_warhead_extras;
-pub mod phobos_warp_anim;
-pub mod phobos_warp_in_weapon;
-pub mod phobos_weapon_extras;
-pub(crate) mod promotable;
-pub mod select_box_type;
-pub(crate) mod threat_coefficients;
-pub mod type_convert_group;
-/// Whether this binary compiles all the supported Phobos extensions. Whether
+/// False in every build: `phobos` is no Cargo feature, so the unported Phobos
+/// code still behind `cfg(feature = "phobos")` is compiled by no build. Whether
 /// Phobos plays in a game is the per-game switch [`ruleset::RuleSet::phobos`],
-/// decided from the game's data by [`phobos_switch`]. Every build carries the
-/// code, so this only names the capability in the launch and network identity.
-pub const PHOBOS_ENABLED: bool = true;
-/// Whether this binary includes VERA20K's own extension behaviors. INIs cannot
-/// change it; builds without the feature keep every stock path.
+/// decided from the game's data by [`phobos_switch`]; this marks the sites not
+/// yet moved to that switch, and launch and network identity.
+pub const PHOBOS_ENABLED: bool = cfg!(feature = "phobos");
+/// False in every build: `verax` is no Cargo feature, so VERA20K's own
+/// extension code still behind `cfg(feature = "verax")` is compiled by no build.
 pub const VERAX_ENABLED: bool = cfg!(feature = "verax");
-/// Whether this binary includes the NPBUG bug-fix extension. INIs cannot
-/// change it; builds without the feature keep every native path.
-pub const NPBUG_ENABLED: bool = cfg!(feature = "npbug");
-pub mod alpha_image_assets;
-pub mod animation_sequence;
+pub mod ares_switch;
+pub(crate) mod ares_prerequisites;
+pub(crate) mod ares_armor;
+pub(crate) mod ares_emp;
 pub(crate) mod ares_abilities;
 pub(crate) mod ares_armor;
 pub mod ares_switch;
@@ -278,7 +247,8 @@ pub(crate) mod ares_bullet_type;
 pub mod ares_cloak_power;
 pub(crate) mod ares_firestorm;
 pub mod ares_mouse_cursor;
-pub(crate) mod ares_prism_forwarding;
+pub mod ares_ui_settings;
+pub(crate) mod ares_veterancy;
 pub(crate) mod ares_production;
 pub(crate) mod ares_veterancy;
 pub(crate) mod ares_techno_type;
@@ -378,6 +348,7 @@ pub mod team_ai_ini;
 pub mod terrain_asset_catalog;
 pub mod terrain_object_type;
 pub mod terrain_rules;
+pub(crate) mod theater;
 pub mod tiberium_type;
 pub mod voxel_anim_type;
 pub mod voxel_asset_catalog;

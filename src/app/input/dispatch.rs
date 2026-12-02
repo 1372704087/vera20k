@@ -30,6 +30,7 @@ use crate::app::input::state::MatchInputState;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::types::OrderMode;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 #[cfg(test)]
 use crate::sim::command::Command;
 use crate::sim::selection::SelectAction;
@@ -58,30 +59,32 @@ use super::{build_repeat, commands, context_order, superweapon_cameo, transport_
 
 use crate::app::PlatformState;
 use crate::app::diagnostics::state::DiagnosticsState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
 pub(crate) use control_groups::GroupPressAction;
 use control_groups::{GroupPress, handle_control_group_command, queue_control_group_assignment};
 #[cfg(all(test, tests_app_input_d_z))]
 use control_groups::{
-    TeamSelection, command_bar_team_press_action, control_group_action_for_input,
-    control_group_press_action, live_group_members, schedule_control_group_assignment,
-    team_selection, team_walk_members,
+    control_group_press_action, schedule_control_group_assignment, team_selection,
+    team_walk_members,
 };
 #[cfg(feature = "dev-overlays")]
 use dev_tools::handle_dev_hotkey_pressed;
 pub(crate) use dev_tools::report_black_cell_causes;
 #[cfg(feature = "debug-tools")]
 pub(crate) use dev_tools::{
-    cycle_terrain_cost_speed_type, request_debug_frame_step, toggle_cell_grid_overlay,
-    toggle_debug_pause, toggle_foot_path_overlay, toggle_heightmap_overlay,
-    toggle_pathgrid_overlay,
+    cycle_terrain_cost_speed_type, request_debug_frame_step, toggle_debug_overlay,
+    toggle_debug_pause,
 };
+#[cfg(any(
+    target_os = "android",
+    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+))]
+pub(crate) use hotkey_dispatch::{dispatch_hud_hotkey, dispatch_hud_type_select};
 use hotkey_dispatch::{centre_placement_on_factory, open_pause_menu, press_super_weapon};
 pub(crate) use hotkey_dispatch::{
-    dispatch_command_bar, handle_hotkey_pressed, handle_type_select_key_edge, run_window_command,
+    dispatch_command_bar, handle_hotkey_pressed, handle_type_select_key_edge,
+    place_ready_building_for_tab, run_window_command,
 };
 pub(crate) use selection::{
     CommittedSelection, KeyModifiers, is_alt_held, is_ctrl_held, is_shift_held,
@@ -92,8 +95,7 @@ use selection::{apply_selection_action_line_policy, apply_selection_mutation};
 #[cfg(all(test, tests_app_input_d_z))]
 use selection::{
     apply_selection_action_line_policy_at_frame, insert_selected_id_by_role, logic_selects,
-    reconcile_selection_order_for_sim, resolve_selection_mutation, selection_membership_committed,
-    selection_voice_recipients,
+    reconcile_selection_order_for_sim, resolve_selection_mutation, selection_voice_recipients,
 };
 pub(super) use sidebar::local_has_manageable_building;
 #[cfg(test)]
@@ -112,8 +114,6 @@ use unit_orders::{
     queue_deploy_undeploy_for_selected, queue_guard_for_selected, queue_scatter_for_selected,
     queue_stop_for_selected,
 };
-#[cfg(test)]
-pub(super) use {hotkey_dispatch::ready_tab_factory, sidebar::ready_cameo_factory};
 
 /// Handle mouse button press/release for selection and move commands.
 ///
@@ -139,18 +139,25 @@ pub(crate) fn handle_mouse_input(
         &state.renderer,
         &state.frontend,
         &state.match_state,
-        &state.persistence,
+        &state.settings,
     ) == Some(ModalPage::NetworkFailure)
     {
+        let mut sounds = UiSounds::default();
         crate::app::match_runtime::network_failure::mouse(
             &state.platform,
             &state.renderer,
             &mut state.frontend,
             &mut state.match_state,
-            &state.process_assets,
-            &mut state.audio.sfx_player,
+            &mut sounds,
             button,
             btn_state.is_pressed(),
+        );
+        play_ui_sounds(
+            &state.frontend,
+            &state.match_state,
+            &state.process_assets,
+            &mut state.audio.sfx_player,
+            sounds,
         );
         return;
     }
@@ -171,7 +178,7 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
         &state.renderer,
         &state.frontend,
         &state.match_state,
-        &state.persistence,
+        &state.settings,
     ) {
         // 0xEA is pushed over the game and any open page.
         Some(ModalPage::NetworkWait) => {
@@ -179,16 +186,24 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
                 state.match_state.input.cancel_tactical_drag();
                 crate::app::input::chrome_input::cancel(&mut state.match_state.match_presentation);
             }
+            let mut sounds = UiSounds::default();
             crate::app::input::connection::mouse(
                 &state.platform,
                 &state.renderer,
                 &state.frontend,
                 &mut state.match_state,
-                &state.process_assets,
-                &mut state.audio.sfx_player,
-                &state.persistence,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
                 button,
                 pressed,
+            );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
             );
             return;
         }
@@ -212,8 +227,9 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
             &state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &state.persistence,
+            &state.settings,
             button,
             pressed,
         );
@@ -252,8 +268,11 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
                     &mut state.frontend,
                     &mut state.match_state,
                     &mut state.process_assets,
+                    &mut state.strings,
                     &mut state.audio,
-                    &mut state.persistence,
+                    &state.persistence,
+                    &mut state.settings,
+                    &state.startup,
                     menu,
                     Some(pressed),
                 );
@@ -282,7 +301,7 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
                 &state.renderer,
                 &state.frontend.screen,
                 &mut state.match_state,
-                &state.persistence,
+                &state.settings,
             );
         }
         return;
@@ -296,30 +315,50 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
         return;
     }
     match crate::app::input::chrome_input::mouse_button(state, button, pressed) {
-        ChromeRoute::Tactical => tactical_mouse(
-            &state.platform,
-            &state.renderer,
-            &state.diag,
-            &state.frontend,
-            &mut state.match_state,
-            &state.process_assets,
-            &mut state.audio.sfx_player,
-            &state.persistence,
-            button,
-            btn_state,
-        ),
-        ChromeRoute::Minimap => minimap_mouse(
-            &state.platform,
-            &mut state.renderer,
-            &state.diag,
-            &state.frontend,
-            &mut state.match_state,
-            &state.process_assets,
-            &mut state.audio.sfx_player,
-            &state.persistence,
-            button,
-            btn_state,
-        ),
+        ChromeRoute::Tactical => {
+            let mut sounds = UiSounds::default();
+            tactical_mouse(
+                &state.platform,
+                &state.renderer,
+                &state.diag,
+                &state.frontend,
+                &mut state.match_state,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
+                button,
+                btn_state,
+            );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
+            );
+        }
+        ChromeRoute::Minimap => {
+            let mut sounds = UiSounds::default();
+            minimap_mouse(
+                &state.platform,
+                &mut state.renderer,
+                &state.diag,
+                &state.frontend,
+                &mut state.match_state,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
+                button,
+                btn_state,
+            );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
+            );
+        }
         // Consumed (chrome/cameo/control button) → handled by the chrome.
         // NotConsumed → the click hit no live control; nothing to do (every
         // in-game surface is on the chrome).
@@ -332,8 +371,9 @@ fn handle_mouse_input_inner(state: &mut AppState, button: MouseButton, btn_state
         &state.frontend,
         &mut state.match_state,
         &state.process_assets,
+        &state.strings,
         &mut state.audio,
-        &state.persistence,
+        &state.settings,
     );
 }
 
@@ -396,7 +436,7 @@ fn left_click_can_issue_orders(
     input: &MatchInputState,
     options_profile: &RetailOptionsProfile,
 ) -> bool {
-    !options_profile.right_click_orders
+    !options_profile.right_click_orders()
         || input.queued_order_mode == OrderMode::AttackMove
         || is_ctrl_held(input)
         || is_alt_held(input)
@@ -413,9 +453,9 @@ pub(crate) fn tactical_mouse(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     button: MouseButton,
     btn_state: ElementState,
 ) {
@@ -431,8 +471,8 @@ pub(crate) fn tactical_mouse(
                     diag,
                     frontend,
                     match_state,
-                    process_assets,
-                    persistence,
+                    strings,
+                    settings,
                 ) {
                     return;
                 }
@@ -446,7 +486,7 @@ pub(crate) fn tactical_mouse(
                     renderer,
                     frontend,
                     match_state,
-                    persistence,
+                    settings,
                 )
                 .is_some();
                 // gamemd takes the mouse capture on the press edge whether or
@@ -487,6 +527,8 @@ pub(crate) fn tactical_mouse(
                     || crate::app::input::beacon::mode_active(&match_state.match_presentation)
                     // VERA ferry: the armed click names the drop spot.
                     || match_state.input.ferry.armed()
+                    // VERA guard zone: the armed click names the area to guard.
+                    || match_state.input.guard_zone.armed()
                 {
                     return; // suppress selection drag while a targeting / repair / sell / power / beacon mode is active
                 }
@@ -521,14 +563,15 @@ pub(crate) fn tactical_mouse(
                         diag,
                         frontend,
                         match_state,
-                        process_assets,
-                        sfx_player,
-                        persistence,
+                        strings,
+                        sounds,
+                        settings,
                         &path,
                     )
                 {
                     // As BandBox_LeftUp ends the attack-move mode (`0x00731CF0`).
                     match_state.input.queued_order_mode = OrderMode::Move;
+                    match_state.input.touch_force_fire = false;
                     return;
                 }
                 band_box_left_up(
@@ -537,9 +580,9 @@ pub(crate) fn tactical_mouse(
                     diag,
                     frontend,
                     match_state,
-                    process_assets,
-                    sfx_player,
-                    persistence,
+                    strings,
+                    sounds,
+                    settings,
                     LeftUp::Tactical,
                 );
             }
@@ -552,7 +595,7 @@ pub(crate) fn tactical_mouse(
                     renderer,
                     frontend,
                     match_state,
-                    persistence,
+                    settings,
                 );
                 // Otherwise the native right press has no game effect: it
                 // records the pan anchor and takes the capture, and only does
@@ -579,9 +622,9 @@ pub(crate) fn tactical_mouse(
                             diag,
                             frontend,
                             match_state,
-                            process_assets,
-                            sfx_player,
-                            persistence,
+                            strings,
+                            sounds,
+                            settings,
                         );
                     }
                     // The native release tears the band rectangle down too.
@@ -648,9 +691,9 @@ pub(crate) fn band_box_left_up(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     click: LeftUp,
 ) {
     left_up_branches(
@@ -659,12 +702,13 @@ pub(crate) fn band_box_left_up(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         click,
     );
     match_state.input.queued_order_mode = OrderMode::Move;
+    match_state.input.touch_force_fire = false;
 }
 
 fn left_up_branches(
@@ -673,9 +717,9 @@ fn left_up_branches(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     click: LeftUp,
 ) {
     // A pending placement takes the clicked Cell, whatever the action
@@ -695,9 +739,9 @@ fn left_up_branches(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             &type_id,
             cell,
         );
@@ -715,9 +759,9 @@ fn left_up_branches(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
         );
         return;
     };
@@ -730,9 +774,9 @@ fn left_up_branches(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             target.cell,
         );
         return;
@@ -758,9 +802,9 @@ fn left_up_branches(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         ContextOrderTarget::Radar(target),
         true,
     );
@@ -788,9 +832,9 @@ fn tactical_left_up(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) {
     // DetermineAction answers the armed superweapon's action only with
     // nothing selected (`0x00692610..0x00692673`); with a selection it is the
@@ -815,7 +859,7 @@ fn tactical_left_up(
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
                 &section,
             );
             return;
@@ -827,9 +871,9 @@ fn tactical_left_up(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
             );
             return;
         }
@@ -840,9 +884,9 @@ fn tactical_left_up(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
             );
             return;
         }
@@ -851,6 +895,11 @@ fn tactical_left_up(
     // VERA ferry: the armed click sets the selected transports' route, a
     // left-button tool in both control schemes like the ones around it.
     if crate::app::input::ferry::drop_click(match_state) {
+        return;
+    }
+    // VERA guard zone: the armed click assigns the selected units to guard
+    // the clicked area (ground area defense or air patrol & rearm).
+    if crate::app::input::guard_zone::zone_click(match_state) {
         return;
     }
     // Planning-node editing stays a left-button tool in both control schemes,
@@ -862,8 +911,8 @@ fn tactical_left_up(
         diag,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
     ) {
         return;
     }
@@ -882,9 +931,9 @@ fn tactical_left_up(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             cell,
         );
         return;
@@ -901,7 +950,7 @@ fn tactical_left_up(
                 renderer,
                 &frontend.screen,
                 &match_state.match_presentation,
-                persistence,
+                settings,
             ),
         )
     } else {
@@ -949,7 +998,7 @@ fn tactical_left_up(
                 renderer,
                 &frontend.screen,
                 match_state,
-                persistence,
+                settings,
             );
         if band_caught_drawn_object(
             platform,
@@ -980,9 +1029,9 @@ fn tactical_left_up(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
                 cell,
             );
             return;
@@ -997,7 +1046,7 @@ fn tactical_left_up(
     // without Shift's toggle.
     let pick_toggles = match route_click_action_before_type_select(
         action,
-        left_click_can_issue_orders(&match_state.input, &persistence.options_profile),
+        left_click_can_issue_orders(&match_state.input, settings),
         |sx, sy| {
             Some(try_queue_context_order(
                 platform,
@@ -1005,9 +1054,9 @@ fn tactical_left_up(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
                 ContextOrderTarget::ScreenPoint(sx, sy),
                 true,
             ))
@@ -1033,7 +1082,7 @@ fn tactical_left_up(
         let window_point = renderer
             .tactical_zoom(&frontend.screen)
             .map_or((sx, sy), |zoom| zoom.source_to_window(sx, sy));
-        let admitted = ordinary && persistence.options_profile.right_click_orders;
+        let admitted = ordinary && settings.right_click_orders();
         let now = frontend.shell_controller.now();
         let double_click = match_state.input.note_tactical_selection_click(
             admitted,
@@ -1046,7 +1095,7 @@ fn tactical_left_up(
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
                 sx,
                 sy,
             )
@@ -1057,9 +1106,9 @@ fn tactical_left_up(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
                 mutation,
                 ORDINARY_SELECTION_VOICE_POLICY,
             );
@@ -1076,7 +1125,7 @@ fn tactical_left_up(
                 renderer,
                 &frontend.screen,
                 match_state,
-                persistence,
+                settings,
             );
         let current_selection = selected_stable_ids_in_order(
             match_state.sim_runtime.runtime().map(|rt| &rt.simulation),
@@ -1263,9 +1312,9 @@ fn tactical_left_up(
                     diag,
                     frontend,
                     match_state,
-                    process_assets,
-                    sfx_player,
-                    persistence,
+                    strings,
+                    sounds,
+                    settings,
                     mutation,
                     ORDINARY_SELECTION_VOICE_POLICY,
                 );
@@ -1278,9 +1327,9 @@ fn tactical_left_up(
                     diag,
                     frontend,
                     match_state,
-                    process_assets,
-                    sfx_player,
-                    persistence,
+                    strings,
+                    sounds,
+                    settings,
                     mutation,
                     HELD_TYPE_SELECT_VOICE_POLICY,
                 );
@@ -1293,9 +1342,9 @@ fn tactical_left_up(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
                 mutation,
                 ORDINARY_SELECTION_VOICE_POLICY,
             );
@@ -1317,7 +1366,7 @@ fn double_click_type_select(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     sx: f32,
     sy: f32,
 ) -> Option<SelectionMutation> {
@@ -1336,7 +1385,7 @@ fn double_click_type_select(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     let world_x = sx / match_state.input.zoom_level + match_state.input.camera_x;
     let world_y = sy / match_state.input.zoom_level + match_state.input.camera_y;
@@ -1367,9 +1416,9 @@ fn cancel_armed_pointer_mode(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) -> bool {
     if match_state
         .input
@@ -1385,15 +1434,15 @@ fn cancel_armed_pointer_mode(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             crate::app::input::beacon::BeaconModeRequest::Off,
         );
         return true;
     }
-    // VERA ferry: the armed drop click is one more mode a right click ends.
-    match_state.input.ferry.disarm()
+    // VERA ferry / guard zone: an armed click is one more mode a right click ends.
+    match_state.input.ferry.disarm() || match_state.input.guard_zone.disarm()
 }
 
 fn handle_tactical_right_click(
@@ -1402,9 +1451,9 @@ fn handle_tactical_right_click(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) {
     if cancel_armed_pointer_mode(
         platform,
@@ -1412,9 +1461,9 @@ fn handle_tactical_right_click(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
     ) {
         return;
     }
@@ -1422,20 +1471,21 @@ fn handle_tactical_right_click(
     // Reuse the same context owner as retail left-click orders, including
     // admission, modifiers, audio, feedback and network scheduling. Never
     // fall through to selection on a refused right-click command.
-    if persistence.options_profile.right_click_orders {
+    if settings.right_click_orders() {
         try_queue_context_order(
             platform,
             renderer,
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             ContextOrderTarget::ScreenPoint(match_state.input.cursor_x, match_state.input.cursor_y),
             true,
         );
         match_state.input.queued_order_mode = OrderMode::Move;
+        match_state.input.touch_force_fire = false;
     } else {
         unselect_all(
             platform,
@@ -1443,9 +1493,9 @@ fn handle_tactical_right_click(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
         );
     }
 }
@@ -1458,9 +1508,9 @@ pub(crate) fn unselect_all(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
 ) {
     queue_selection_snapshot_command(
         platform,
@@ -1468,9 +1518,9 @@ pub(crate) fn unselect_all(
         diag,
         frontend,
         match_state,
-        process_assets,
-        sfx_player,
-        persistence,
+        strings,
+        sounds,
+        settings,
         Vec::new(),
         false,
     );
@@ -1513,21 +1563,21 @@ pub(crate) fn minimap_mouse(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     button: MouseButton,
     btn_state: ElementState,
 ) {
     if crate::app::input::campaign_input::is_locked(match_state) {
         return;
     }
-    let right_click_orders = persistence.options_profile.right_click_orders;
+    let right_click_orders = settings.right_click_orders();
     match (button, btn_state.is_pressed()) {
         (MouseButton::Left, true)
             if right_click_orders && match_state.input.minimap_press_active() => {}
         (MouseButton::Left, true)
-            if left_click_can_issue_orders(&match_state.input, &persistence.options_profile)
+            if left_click_can_issue_orders(&match_state.input, settings)
                 || match_state.input.targeting_mode.is_some()
                 // VERA minimap beacons: the beacon click stays on the left
                 // button, as on the battlefield, in both schemes. RESIDUAL:
@@ -1539,7 +1589,7 @@ pub(crate) fn minimap_mouse(
                     renderer,
                     frontend,
                     match_state,
-                    persistence,
+                    settings,
                 ) =>
         {
             crate::app::input::radar::begin_context_press(
@@ -1547,7 +1597,7 @@ pub(crate) fn minimap_mouse(
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
             );
         }
         (MouseButton::Right, true) if right_click_orders => {
@@ -1556,7 +1606,7 @@ pub(crate) fn minimap_mouse(
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
                 MouseButton::Right,
             );
         }
@@ -1566,7 +1616,7 @@ pub(crate) fn minimap_mouse(
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
             );
         }
         (MouseButton::Left, false) => {
@@ -1576,9 +1626,9 @@ pub(crate) fn minimap_mouse(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
                 MouseButton::Left,
             );
         }
@@ -1592,9 +1642,9 @@ pub(crate) fn minimap_mouse(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
             ) {
                 match_state.input.cancel_minimap_press();
             } else {
@@ -1604,9 +1654,9 @@ pub(crate) fn minimap_mouse(
                     diag,
                     frontend,
                     match_state,
-                    process_assets,
-                    sfx_player,
-                    persistence,
+                    strings,
+                    sounds,
+                    settings,
                     MouseButton::Right,
                 );
             }
@@ -1638,28 +1688,43 @@ pub(crate) fn handle_cursor_moved_in_game(state: &mut AppState) {
         &state.renderer,
         &state.frontend,
         &state.match_state,
-        &state.persistence,
+        &state.settings,
     ) {
         Some(ModalPage::NetworkFailure) => {
+            let mut sounds = UiSounds::default();
             crate::app::match_runtime::network_failure::cursor_moved(
                 &state.platform,
                 &state.renderer,
                 &mut state.frontend,
                 &mut state.match_state,
+                &mut sounds,
+            );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
                 &state.process_assets,
                 &mut state.audio.sfx_player,
+                sounds,
             );
             return;
         }
         Some(ModalPage::NetworkWait) => {
+            let mut sounds = UiSounds::default();
             crate::app::input::connection::cursor_moved(
                 &state.platform,
                 &state.renderer,
                 &state.frontend,
                 &mut state.match_state,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
+            );
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
                 &state.process_assets,
                 &mut state.audio.sfx_player,
-                &state.persistence,
+                sounds,
             );
             return;
         }
@@ -1677,8 +1742,8 @@ pub(crate) fn handle_cursor_moved_in_game(state: &mut AppState) {
             &state.renderer,
             &state.frontend,
             &mut state.match_state,
-            &state.process_assets,
-            &state.persistence,
+            &state.strings,
+            &state.settings,
         );
     }
     // VERA: a part grabbed in the layout edit mode follows the cursor.
@@ -1692,8 +1757,9 @@ pub(crate) fn handle_cursor_moved_in_game(state: &mut AppState) {
             &state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &state.persistence,
+            &state.settings,
         );
         return;
     }
@@ -1712,8 +1778,11 @@ pub(crate) fn handle_cursor_moved_in_game(state: &mut AppState) {
                 &mut state.frontend,
                 &mut state.match_state,
                 &mut state.process_assets,
+                &mut state.strings,
                 &mut state.audio,
-                &mut state.persistence,
+                &state.persistence,
+                &mut state.settings,
+                &state.startup,
                 menu,
                 None,
             ),
@@ -1741,7 +1810,7 @@ pub(crate) fn handle_cursor_moved_in_game(state: &mut AppState) {
             &state.renderer,
             &state.frontend.screen,
             &state.match_state.match_presentation,
-            &state.persistence,
+            &state.settings,
         ),
     );
 

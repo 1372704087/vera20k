@@ -11,10 +11,15 @@ fn corpus() -> &'static Value {
 struct LocalHealthHost<'a, F> {
     entity: &'a mut GameEntity,
     strength: &'a Cell<i32>,
+    npatch: bool,
     callback: F,
 }
 
 impl<F: FnMut(&mut GameEntity, HealthCallback)> ObjectHealthHost for LocalHealthHost<'_, F> {
+    fn npatch_fixes(&self) -> bool {
+        self.npatch
+    }
+
     fn object(&self) -> Option<&GameEntity> {
         Some(self.entity)
     }
@@ -87,74 +92,76 @@ fn observe_virtual(
 
 #[test]
 fn actual_signed_object_commit_matches_original_packet_results_and_callbacks() {
-    let corpus = corpus();
-    let rows = corpus["receiver"].as_array().unwrap();
-    assert_eq!(rows.len(), 718);
-    for row in rows {
-        let input = &row["input"];
-        let output = &row["output"];
-        let mut entity = GameEntity::test_default(1, "X", "Americans", 2, 2);
-        entity
-            .health
-            .set_for_test(input["current"].as_i64().unwrap() as i32);
-        entity
-            .lifecycle
-            .set_object_alive_for_test(input["alive"] == 1);
-        entity.estimated_health =
-            crate::sim::estimated_health::EstimatedHealth::from_raw(-987654321);
-        let mut packet = input["damage"].as_i64().unwrap() as i32;
-        let admitted = packet != 0;
-        let mut callbacks = Vec::new();
-        let strength = Cell::new(input["strength"].as_i64().unwrap() as i32);
-        let callback = |entity: &mut GameEntity, callback: HealthCallback| {
-                    observe_virtual(
-                        entity,
-                        callback,
-                        input["callback"].as_str().unwrap(),
-                        0,
-                        &mut callbacks,
-                    );
-                };
-        let mut host = LocalHealthHost {
-            entity: &mut entity,
-            strength: &strength,
-            callback,
-        };
-        let result = commit(
-            &mut host,
-            &mut packet,
-            strength.get(),
-            admitted,
-            input["kind"] == "building" && input["can_c4"] == false,
-            false,
-            0.25,
-            false,
-            crate::rules::ares_switch::ares_way(),
-            false,
-        );
-        drop(host);
-        assert_eq!(
-            entity.health.current(),
-            output["actual"].as_i64().unwrap() as i32,
-            "{input}"
-        );
-        assert_eq!(entity.estimated_health.get(), -987654321, "{input}");
-        assert_eq!(
-            packet,
-            output["damage_packet"].as_i64().unwrap() as i32,
-            "{input}"
-        );
-        assert_eq!(
-            result as i32,
-            output["result"].as_i64().unwrap() as i32,
-            "{input}"
-        );
-        assert_eq!(
-            u8::from(entity.lifecycle.object_alive()),
-            output["alive"].as_u64().unwrap() as u8,
-            "{input}"
-        );
-        assert_eq!(json!(callbacks), output["callbacks"], "{input}");
+    for ares_way in [false, true] {
+        let _ares = crate::rules::ares_switch::read_ares_way(ares_way);
+        let corpus = corpus();
+        let rows = corpus["receiver"].as_array().unwrap();
+        assert_eq!(rows.len(), 718);
+        for row in rows {
+            let input = &row["input"];
+            let output = &row["output"];
+            let mut entity = GameEntity::test_default(1, "X", "Americans", 2, 2);
+            entity
+                .health
+                .set_for_test(input["current"].as_i64().unwrap() as i32);
+            entity
+                .lifecycle
+                .set_object_alive_for_test(input["alive"] == 1);
+            entity.estimated_health =
+                crate::sim::estimated_health::EstimatedHealth::from_raw(-987654321);
+            let mut packet = input["damage"].as_i64().unwrap() as i32;
+            let admitted = packet != 0;
+            let mut callbacks = Vec::new();
+            let strength = Cell::new(input["strength"].as_i64().unwrap() as i32);
+            let callback = |entity: &mut GameEntity, callback: HealthCallback| {
+                observe_virtual(
+                    entity,
+                    callback,
+                    input["callback"].as_str().unwrap(),
+                    0,
+                    &mut callbacks,
+                );
+            };
+            let mut host = LocalHealthHost {
+                entity: &mut entity,
+                strength: &strength,
+                npatch: false,
+                callback,
+            };
+            let result = commit(
+                &mut host,
+                &mut packet,
+                strength.get(),
+                admitted,
+                input["kind"] == "building" && input["can_c4"] == false,
+                0.25,
+                false,
+                ares_way,
+            );
+            drop(host);
+            assert_eq!(
+                entity.health.current(),
+                output["actual"].as_i64().unwrap() as i32,
+                "{input}"
+            );
+            assert_eq!(entity.estimated_health.get(), -987654321, "{input}");
+            assert_eq!(
+                packet,
+                output["damage_packet"].as_i64().unwrap() as i32,
+                "{input}"
+            );
+            assert_eq!(
+                result as i32,
+                output["result"].as_i64().unwrap() as i32,
+                "{input}"
+            );
+            assert_eq!(
+                u8::from(entity.lifecycle.object_alive()),
+                output["alive"].as_u64().unwrap() as u8,
+                "{input}"
+            );
+            assert_eq!(json!(callbacks), output["callbacks"], "{input}");
+        }
     }
 }
 
@@ -269,6 +276,49 @@ fn is_full_matches_the_masked_ratio_compare() {
             assert_eq!(health.is_full(strength), native, "{health:?} / {strength}");
         }
     }
+}
+
+/// NPatch #2968 (NPExt bug-fix changelog item 65): a hit landing exactly on
+/// `strength >> 1` is the yellow crossing, and the next hit from that boundary
+/// does not cross it again, so the yellow Tags (39 with a source, 42) run once.
+#[test]
+fn npatch_exact_yellow_hit_crosses_once() {
+    let strength = Cell::new(100);
+    let mut entity = GameEntity::test_default(1, "X", "Americans", 2, 2);
+    entity.health.set_for_test(100);
+    entity.lifecycle.set_object_alive_for_test(true);
+    let mut results = Vec::new();
+    let mut yellow_tags = Vec::new();
+    for damage in [50, 10] {
+        let mut host = LocalHealthHost {
+            entity: &mut entity,
+            strength: &strength,
+            npatch: true,
+            callback: |_: &mut GameEntity, callback: HealthCallback| {
+                if let HealthCallback::Tag {
+                    kind: kind @ (39 | 42),
+                    ..
+                } = callback
+                {
+                    yellow_tags.push(kind);
+                }
+            },
+        };
+        let mut packet = damage;
+        results.push(commit(
+            &mut host,
+            &mut packet,
+            strength.get(),
+            true,
+            false,
+            0.25,
+            true,
+            false,
+        ));
+    }
+    assert_eq!(results, [DamageState::Yellow, DamageState::Damaged]);
+    assert_eq!(yellow_tags, [39, 42]);
+    assert_eq!(entity.health.current(), 40);
 }
 
 #[path = "object_health_trigger_tests.rs"]

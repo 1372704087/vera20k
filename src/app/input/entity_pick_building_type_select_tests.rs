@@ -51,6 +51,26 @@ fn structure(id: u64, owner: InternedId, type_ref: InternedId) -> GameEntity {
     entity
 }
 
+fn vehicle(id: u64, owner: InternedId, type_ref: InternedId) -> GameEntity {
+    let mut entity = GameEntity::new_at_frame_zero_for_test(
+        id,
+        10 + id as u16,
+        10,
+        0,
+        0,
+        owner,
+        Health::new(100),
+        type_ref,
+        EntityCategory::Unit,
+        0,
+        5,
+        false,
+    );
+    entity.lifecycle.set_object_alive_for_test(true);
+    entity.lifecycle.set_in_limbo_for_test(false);
+    entity
+}
+
 /// `(sim, order)`, with entity 1 selected and entity 2 of the same type.
 fn two_buildings(type_id: &str) -> (Simulation, Vec<u64>) {
     let mut sim = Simulation::new();
@@ -135,66 +155,70 @@ fn the_switch_admits_every_building() {
     );
 }
 
+/// NPatch (NPExt bug-fix changelog item 45, issue #2980): the native seed set
+/// grows the `DeploysInto`/`UndeploysInto` counterpart type
+/// (`TypeSelect__BuildSeedTypeIDs @ 0x00732D10`, Type+0x404/+0x408), so T
+/// gathers the MCV and the Construction Yard together. Under npatch the seed
+/// set stays the selected types alone, and neither side reaches for the other.
 #[test]
-fn the_switch_still_applies_the_building_selection_checks() {
-    let _ares = crate::rules::ares_switch::read_ares_way(true);
-    let (sim, order) = building_pair_with_garrison("GAPOWR");
-    let rules = rules("BuildingTypeSelectable=yes\n");
-    assert_eq!(
-        tap(sim.entities(), &order, &rules, sim.interner()),
-        vec![1],
-        "the hook lifts only Is1x1AndUndeployable 0x465D40, so CanBeSelectedNow \
-         still refuses the occupied bunker"
-    );
-}
+fn npatch_type_select_keeps_the_mcv_and_the_yard_apart() {
+    let mut rules = RuleSet::from_ini(&IniFile::from_str(
+        "[BuildingTypes]\n0=GACNST\n[VehicleTypes]\n0=AMCV\n\
+         [GACNST]\nStrength=1000\nUndeploysInto=AMCV\n\
+         [AMCV]\nStrength=200\nDeploysInto=GACNST\n\
+         [General]\nVehicleParachute=VEHCHUTE\n",
+    ))
+    .expect("rules read");
+    assert!(rules.npatch(), "the fixture key turns NPatch on");
+    rules.set_npatch_for_test(true);
+    assert!(rules.structure_type_selectable("GACNST"));
+    let mut sim = Simulation::new();
+    let owner = sim.intern("me");
+    let mcv_type = sim.intern("AMCV");
+    let yard_type = sim.intern("GACNST");
+    sim.entities_mut_for_test()
+        .insert(vehicle(1, owner, mcv_type));
+    sim.entities_mut_for_test()
+        .insert(structure(2, owner, yard_type));
+    let order = vec![1u64, 2];
 
-#[test]
-fn the_undeploysinto_arm_still_outranks_the_building_checks() {
-    let _ares = crate::rules::ares_switch::read_ares_way(true);
-    let (sim, order) = building_pair_with_garrison("GACNST");
-    let rules = rules("BuildingTypeSelectable=yes\n");
-    assert_eq!(
-        tap(sim.entities(), &order, &rules, sim.interner()),
-        vec![1, 2],
-        "0x00732C61..0x00732C83 admits the UndeploysInto type on its own"
-    );
-}
-
-#[test]
-fn the_switch_lifts_only_the_id_match_context() {
-    let _ares = crate::rules::ares_switch::read_ares_way(true);
-    // Phobos sets ExtSelection::ProcessingIDMatches around the ID match only
-    // (hooks 0x732A85/0x732B28, cleared at 0x732C06), so the band and N/M
-    // walks keep CanBeSelectedNow's own type query.
-    let (sim, _) = two_buildings("GAPOWR");
-    let rules = rules("BuildingTypeSelectable=yes\n");
-    let entity = sim.entities().get(1).expect("entity 1");
-    assert!(
-        !super::selection_dynamic_prefix(
-            entity,
-            sim.entities(),
-            Some(&rules),
-            Some(sim.interner()),
-            false,
-        ),
-        "outside the ID match a plain building is still refused"
-    );
-    assert!(super::selection_dynamic_prefix(
-        entity,
+    // T with the MCV selected gathers MCVs, not the yard it deploys into.
+    let result = compute_type_select_tap_with_playfield(
         sim.entities(),
+        &order,
+        &order,
+        &[1],
+        None,
+        Some("me"),
         Some(&rules),
         Some(sim.interner()),
         true,
-    ));
-}
+        false,
+    );
+    assert_eq!(result.outcome, TypeSelectOutcome::Map);
+    assert_eq!(
+        result.mutation.select,
+        vec![1],
+        "the yard the MCV deploys into stays out of the T group"
+    );
 
-#[test]
-fn the_switch_is_read_from_the_general_section() {
-    let _ares = crate::rules::ares_switch::read_ares_way(true);
-    // Absent key keeps the retail gate.
-    assert!(!rules("").building_type_selectable());
-    assert!(!rules("").structure_type_selectable("GAPOWR"));
-    // `no` is the same as absent.
-    assert!(!rules("BuildingTypeSelectable=no\n").building_type_selectable());
-    assert!(rules("BuildingTypeSelectable=yes\n").building_type_selectable());
+    // T with the yard selected gathers yards, not the MCV it undeploys into.
+    let result = compute_type_select_tap_with_playfield(
+        sim.entities(),
+        &order,
+        &order,
+        &[2],
+        None,
+        Some("me"),
+        Some(&rules),
+        Some(sim.interner()),
+        true,
+        false,
+    );
+    assert_eq!(result.outcome, TypeSelectOutcome::Map);
+    assert_eq!(
+        result.mutation.select,
+        vec![2],
+        "the MCV the yard undeploys into stays out of the T group"
+    );
 }

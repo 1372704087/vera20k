@@ -3,8 +3,9 @@
 //! concrete-class and base Tag prefixes before the arithmetic/accounting continuation.
 
 use super::*;
+use crate::sim::world::CallFollowUps;
 
-/// Pay one kill's veterancy award ([`record_the_kill`]'s `points`); the
+/// Pay one kill's veterancy award ([`record_kill_and_award`]'s `points`); the
 /// recipient's own cost divides it inside `VeterancyClass::Add @ 0x0074FF50`.
 ///
 /// Who receives it is the native redirection chain at
@@ -36,8 +37,13 @@ use super::*;
 ///
 /// Every cost on both sides is the type's Cost_Of for the VICTIM's house
 /// (`victim_house`; `0x00702ED1`, `0x00702F13`, `0x00702F77`, `0x00702FD4`).
+/// NPATCH deviation (NPExt bug-fix changelog item 55, issue #2981): the
+/// recipient's divisor is Cost_Of for the RECIPIENT's own house instead, so
+/// the victim's industrial plants and country cost ratios stop skewing the
+/// award.
 fn award_kill_experience(
     entities: &mut EntityStore,
+    houses: &crate::sim::houses::Houses,
     rules: &RuleSet,
     interner: &StringInterner,
     killer_id: u64,
@@ -50,6 +56,18 @@ fn award_kill_experience(
         return;
     }
     let cost_of = |object: &ObjectType| rules.cost_of(object, victim_house);
+    let recipient_cost = |recipient_id: u64, object: &ObjectType| -> i32 {
+        if rules.npatch_fixes() {
+            let house = entities
+                .get(recipient_id)
+                .map(|entity| entity.owner())
+                .and_then(|owner| houses.get(&owner))
+                .map(crate::sim::house_state::HouseState::cost_factors);
+            rules.cost_of(object, house.as_ref())
+        } else {
+            cost_of(object)
+        }
+    };
     let Some(killer) = entities.get(killer_id) else {
         return;
     };
@@ -58,7 +76,7 @@ fn award_kill_experience(
     };
     let trainable_cost = |id: u64| -> Option<(u64, i32)> {
         let object = interner.object_type(entities.get(id)?.type_ref(), rules)?;
-        object.trainable.then_some((id, cost_of(object)))
+        object.trainable.then_some((id, recipient_cost(id, object)))
     };
     // Branch 1: a passenger firing from an OpenTopped transport pays its
     // transporter (the `+0x82`/`+0x11C` pair).
@@ -67,7 +85,7 @@ fn award_kill_experience(
         Some(transporter)
     } else if killer_type.trainable {
         // Branch 2: the killer itself.
-        Some((killer_id, cost_of(killer_type)))
+        Some((killer_id, recipient_cost(killer_id, killer_type)))
     } else if killer_type.missile_spawn {
         // Branch 3: a spawned missile pays its launcher.
         killer
@@ -77,9 +95,17 @@ fn award_kill_experience(
             .and_then(trainable_cost)
     } else {
         // Branch 4: an occupied building pays the occupant at its fire index.
-        combat_weapon::firing_occupant_id(killer, killer_type).and_then(|occupant| {
+        // NPATCH (#2982, NPExt changelog item 66): FireAt already advanced the
+        // index past the shooter, so stock pays the NEXT one in line. The
+        // shooter is the rotation slot one step back.
+        let occupant = if rules.npatch_fixes() {
+            combat_weapon::garrison_shooter_id(killer, killer_type)
+        } else {
+            combat_weapon::firing_occupant_id(killer, killer_type)
+        };
+        occupant.and_then(|occupant| {
             let occupant_type = interner.object_type(entities.get(occupant)?.type_ref(), rules)?;
-            Some((occupant, cost_of(occupant_type)))
+            Some((occupant, recipient_cost(occupant, occupant_type)))
         })
     };
     let Some((recipient_id, recipient_cost)) = recipient else {
@@ -368,7 +394,8 @@ impl KillSource {
 /// `killer_owner`: the kill/score record and the experience award
 /// ([`award_kill_experience`]). Every cost it reads is Cost_Of for the victim's
 /// house. The victim's base cost is captured before Tag callbacks at702D61;
-/// recipient costs reread the victim's current House at702ED1/702F13/702FD4.
+/// recipient costs reread the victim's current House at702ED1/702F13/702FD4
+/// (under NPatch the recipient's own House, see [`award_kill_experience`]).
 /// One award feeds both the score
 /// (`0x0070300F`) and the experience: the victim's cost, zero when the
 /// killer's house is allied with the victim, else doubled for a veteran or
@@ -388,11 +415,11 @@ impl KillSource {
 /// The Iron Curtain and Genetic Mutator infantry kills, aircraft
 /// self-destruct and a collapsing bridge's members reach it through
 /// ReceiveDamage; passengers dying with their transport through
-/// `Simulation::kill_passengers`.
+/// `Simulation::kill_cargo_passengers`.
 ///
 /// An absorbed passenger that cannot leave its building reaches it in
 /// `Simulation::eject_absorbed_passengers`.
-fn record_the_kill(
+fn record_kill_and_award(
     entities: &mut EntityStore,
     houses: &mut crate::sim::houses::Houses,
     interner: &StringInterner,
@@ -470,6 +497,7 @@ fn record_the_kill(
         if let Some(killer_id) = killer_id {
             award_kill_experience(
                 entities,
+                houses,
                 rules,
                 interner,
                 killer_id,
@@ -608,11 +636,13 @@ impl crate::sim::world::Simulation {
                         && kind == 7
                         && let KillSource::Techno(Some(destroyer)) = source
                     {
-                        self.raise_ares_destroyed_by_house(
+                        raise_ares_destroyed_by_house(
+                            &self.substrate.entities,
+                            &mut self.substrate.call_follow_ups,
                             victim_id,
                             destroyer,
-                            context.reborrow(),
                         );
+                        self.apply_call_follow_ups(rules, context.effects());
                     }
                     if kind != 7 || source.is_present() {
                         self.dispatch_object_tag_event(
@@ -659,7 +689,7 @@ impl crate::sim::world::Simulation {
             .trigger_runtime
             .module_listens(vera20k_wasm_ext::triggers::EVENT_EXPERIENCE_GAINED)
             .then(Vec::new);
-        let promote_now = record_the_kill(
+        let promote_now = record_kill_and_award(
             &mut self.substrate.entities,
             &mut self.houses,
             &self.interner,
@@ -790,7 +820,13 @@ impl crate::sim::world::Simulation {
         if context.rules().ares()
             && let KillSource::Techno(Some(destroyer)) = source
         {
-            self.raise_ares_destroyed_by_house(victim, destroyer, context.reborrow());
+            raise_ares_destroyed_by_house(
+                &self.substrate.entities,
+                &mut self.substrate.call_follow_ups,
+                victim,
+                destroyer,
+            );
+            self.apply_call_follow_ups(context.rules(), context.effects());
         }
         for kind in [7, 48, 29] {
             if kind == 7 && !source.is_present() {
@@ -812,19 +848,22 @@ impl crate::sim::world::Simulation {
             }
         }
     }
+}
 
-    /// Event 85 from E0: the source slot holds `destroyer->Owner`, read now.
-    fn raise_ares_destroyed_by_house(
-        &mut self,
-        victim: u64,
-        destroyer: u64,
-        context: crate::sim::world::UninitContext<'_>,
-    ) {
-        let house = self.substrate.entities.get(destroyer).map(|destroyer| {
-            crate::sim::trigger_runtime::AresEventSource::House(destroyer.owner())
-        });
-        self.dispatch_object_ares_event(victim, 85, house, context);
-    }
+/// Event 85 from E0: the source slot holds `destroyer->Owner`, read now.
+/// The raise is left for the caller to make when its call returns.
+fn raise_ares_destroyed_by_house(
+    entities: &crate::sim::entity_store::EntityStore,
+    call_follow_ups: &mut CallFollowUps,
+    victim: u64,
+    destroyer: u64,
+) {
+    let house = entities
+        .get(destroyer)
+        .map(|destroyer| crate::sim::trigger_runtime::AresEventSource::House(destroyer.owner()));
+    call_follow_ups.tag(crate::sim::trigger_runtime::TagNote::ares(
+        victim, 85, house,
+    ));
 }
 
 /// The object's kill bookkeeping:

@@ -6,8 +6,8 @@ use crate::{
     render::{batch::SpriteInstance, bit_font::BitFont},
     rules::ruleset::RuleSet,
     sim::{
-        cloak_disguise::VisualCharacterQuery, components::DriveCoord, flying_text::BountyText,
-        projectile::ProjectileCoord, world::Simulation,
+        bounty::BountyText, cloak_disguise::VisualCharacterQuery, components::DriveCoord,
+        projectile::ProjectileCoord, world::ClientWorld,
     },
 };
 
@@ -30,7 +30,7 @@ pub(crate) struct FlyingCredits {
 impl FlyingCredits {
     ///10044497..1004459D has already consumed the pending sum/deadline.
     /// Test visibility at GetCoords BEFORE adding the text's height lift.
-    pub(crate) fn admit(&mut self, sim: &Simulation, rules: &RuleSet, event: BountyText) {
+    pub(crate) fn admit(&mut self, sim: ClientWorld<'_>, rules: &RuleSet, event: BountyText) {
         let Some(viewer) = sim.session().current_house() else {
             return;
         };
@@ -235,14 +235,14 @@ mod tests {
             pixel_offset: [0, 0],
         };
         let mut credits = FlyingCredits::default();
-        credits.admit(&sim, &rules, event);
+        credits.admit(sim.client_world(), &rules, event);
         assert!(credits.live.is_empty(), "unmapped origin refuses a label");
         sim.fog_mut_for_test().reveal_all_for_owner(viewer);
-        credits.admit(&sim, &rules, event);
+        credits.admit(sim.client_world(), &rules, event);
         assert_eq!(credits.live[0].text, "+$30");
         assert_eq!(credits.live[0].rgb, [0, 255, 0]);
         credits.admit(
-            &sim,
+            sim.client_world(),
             &rules,
             BountyText {
                 amount: -7,
@@ -280,7 +280,7 @@ mod tests {
             assert!(composite(&mut credits, [1e6, 1e6], [0, 0, 1, 1]).is_empty());
         }
         assert!(credits.live.is_empty(), "offscreen labels still expire");
-        credits.admit(&sim, &rules, event);
+        credits.admit(sim.client_world(), &rules, event);
         credits.clear_on_load();
         assert!(credits.live.is_empty());
     }

@@ -25,17 +25,17 @@ use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::shell_main_menu::ClientStep;
 use crate::app::shell_wol::WolVisit;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSound, UiSounds, play_ui_sounds};
 use crate::app::{App, AppState};
-use crate::audio::sfx::SfxPlayer;
 use crate::render::gpu::GpuContext;
 use crate::ui::shell::controller::DialogController;
-use crate::ui::shell::page::{PageCue, PageEvent};
+use crate::ui::shell::page::PageEvent;
 use crate::ui::wol_buddy::*;
 use crate::ui::wol_login::WolAccountGlobals;
 use crate::ui::wol_shell::WolMode;
 use vera20k_gui::NodeId;
 use winit::keyboard::KeyCode;
-use winit::window::Window;
 
 /// `SetTimer(dlg, 0, 1000)`.
 const TIMER_PERIOD: Duration = Duration::from_millis(1000);
@@ -91,8 +91,8 @@ pub(crate) fn sync(frontend: &mut FrontendState, renderer: &RendererState) -> Op
 }
 
 /// Shows the page in its widgets (under `0x115` too).
-fn present(frontend: &mut FrontendState, process_assets: &ProcessAssets, renderer: &RendererState) {
-    let unknown = process_assets.csf_text(UNKNOWN_STATS_KEY);
+fn present(frontend: &mut FrontendState, strings: &Strings, renderer: &RendererState) {
+    let unknown = strings.text(UNKNOWN_STATS_KEY);
     sync(frontend, renderer);
     let image = layout(&renderer.gpu).rect_of(crate::ui::wol_buddy::OBSERVER_IMAGE);
     let Some(root) = frontend.shell_controller.root_in(DIALOG) else {
@@ -121,12 +121,20 @@ fn present(frontend: &mut FrontendState, process_assets: &ProcessAssets, rendere
 /// welcome and `0x114` have none, so that wait is not modelled.
 pub(super) fn lobbies_listed(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
 ) {
-    open_dialog(frontend, window, process_assets, renderer, options_profile);
+    open_dialog(
+        frontend,
+        window,
+        process_assets,
+        strings,
+        renderer,
+        options_profile,
+    );
 }
 
 /// The dialog loop (`0x0079F312`): the art, then `0x116` and its init
@@ -134,8 +142,9 @@ pub(super) fn lobbies_listed(
 /// runs. The rows wait for the buddy list.
 pub(super) fn open_dialog(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
 ) {
@@ -154,7 +163,7 @@ pub(super) fn open_dialog(
     super::leaf::open_art(frontend, process_assets, renderer, DIALOG);
     frontend.shell_controller.reset_to(DIALOG);
     super::buddies::restart(frontend);
-    present(frontend, process_assets, renderer);
+    present(frontend, strings, renderer);
     window.request_redraw();
 }
 
@@ -175,9 +184,10 @@ pub(super) fn dialog_ended(frontend: &mut FrontendState) {
 /// no path here leaves one set.
 pub(crate) fn stopped(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
 ) {
@@ -186,7 +196,14 @@ pub(crate) fn stopped(
     }
     dialog_ended(frontend);
     super::lobby::buddy_runner_resumes(frontend.wol.as_mut());
-    open_dialog(frontend, window, process_assets, renderer, options_profile);
+    open_dialog(
+        frontend,
+        window,
+        process_assets,
+        strings,
+        renderer,
+        options_profile,
+    );
 }
 
 /// The runner returned 0 with mode 5: `WOL_Main` takes the return mode and
@@ -225,9 +242,10 @@ fn returned(
 #[must_use]
 pub(crate) fn commit_close(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
     audio: &mut AppAudioRuntime,
@@ -246,7 +264,7 @@ pub(crate) fn commit_close(
         }
         CREATE => {
             dialog_ended(frontend);
-            super::lobby::begin_create(frontend, process_assets, renderer, options_profile);
+            super::lobby::begin_create(frontend, strings, renderer, options_profile);
             None
         }
         JOIN => join_selected(
@@ -254,13 +272,21 @@ pub(crate) fn commit_close(
             window,
             match_state,
             process_assets,
+            strings,
             renderer,
             options_profile,
             audio,
         ),
         _ => {
             dialog_ended(frontend);
-            open_dialog(frontend, window, process_assets, renderer, options_profile);
+            open_dialog(
+                frontend,
+                window,
+                process_assets,
+                strings,
+                renderer,
+                options_profile,
+            );
             None
         }
     }
@@ -271,9 +297,10 @@ pub(crate) fn commit_close(
 #[must_use]
 fn join_selected(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
     audio: &mut AppAudioRuntime,
@@ -283,7 +310,14 @@ fn join_selected(
     let name = buddies.selected.clone();
     let status = buddies.status(&name);
     let Some(channel) = buddies.channel(&name).cloned().filter(|_| !name.is_empty()) else {
-        open_dialog(frontend, window, process_assets, renderer, options_profile);
+        open_dialog(
+            frontend,
+            window,
+            process_assets,
+            strings,
+            renderer,
+            options_profile,
+        );
         return None;
     };
     match status {
@@ -315,13 +349,21 @@ fn join_selected(
             window,
             match_state,
             process_assets,
+            strings,
             renderer,
             options_profile,
             &channel.name,
             false,
         ),
         _ => {
-            open_dialog(frontend, window, process_assets, renderer, options_profile);
+            open_dialog(
+                frontend,
+                window,
+                process_assets,
+                strings,
+                renderer,
+                options_profile,
+            );
             None
         }
     }
@@ -334,9 +376,10 @@ fn join_selected(
 #[must_use]
 pub(super) fn game_listed(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
     name: &str,
@@ -352,23 +395,31 @@ pub(super) fn game_listed(
             window,
             match_state,
             process_assets,
+            strings,
             renderer,
             options_profile,
             game,
         ),
         (None, false) => {
-            super::lobby::buddy_find_game(frontend, process_assets, name.to_owned());
+            super::lobby::buddy_find_game(frontend, strings, name.to_owned());
             None
         }
         (None, true) => {
             log::debug!("WOL Buddy List Join: no game {name} (Find Channel by name failed)");
-            open_dialog(frontend, window, process_assets, renderer, options_profile);
+            open_dialog(
+                frontend,
+                window,
+                process_assets,
+                strings,
+                renderer,
+                options_profile,
+            );
             None
         }
     }
 }
 
-fn texts(wol: Option<&WolVisit>, process_assets: &ProcessAssets) -> BuddyTexts {
+fn texts(wol: Option<&WolVisit>, strings: &Strings) -> BuddyTexts {
     let [
         find_disabled,
         offline,
@@ -376,7 +427,7 @@ fn texts(wol: Option<&WolVisit>, process_assets: &ProcessAssets) -> BuddyTexts {
         playing,
         quick_matching,
         unknown,
-    ] = BuddyTexts::KEYS.map(|key| process_assets.csf_text(key));
+    ] = BuddyTexts::KEYS.map(|key| strings.text(key));
     BuddyTexts {
         find_disabled,
         offline,
@@ -384,7 +435,7 @@ fn texts(wol: Option<&WolVisit>, process_assets: &ProcessAssets) -> BuddyTexts {
         playing,
         quick_matching,
         unknown,
-        lobby_names: super::lobby::base_names(wol, process_assets),
+        lobby_names: super::lobby::base_names(wol, strings),
     }
 }
 
@@ -392,27 +443,27 @@ fn texts(wol: Option<&WolVisit>, process_assets: &ProcessAssets) -> BuddyTexts {
 /// after the buddy list Refresh is enabled again (`KillTimer(0x704)`).
 pub(super) fn buddies_changed(
     frontend: &mut FrontendState,
-    window: &Window,
-    process_assets: &ProcessAssets,
+    window: &crate::app::state::PlatformWindow,
+    strings: &Strings,
     renderer: &RendererState,
     list_arrived: bool,
 ) {
     if !page_open(frontend.wol.as_ref()) {
         return;
     }
-    rows(frontend, process_assets);
+    rows(frontend, strings);
     if list_arrived && let Some(dialog) = page_mut(frontend.wol.as_mut()) {
         dialog.refresh_at = None;
         dialog.ui.set_enabled(REFRESH, true);
     }
-    present(frontend, process_assets, renderer);
+    present(frontend, strings, renderer);
     window.request_redraw();
 }
 
 /// `0x0079AF10`: every buddy's row, the selection found again, then the
 /// enables and statistics.
-fn rows(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
-    let texts = texts(frontend.wol.as_ref(), process_assets);
+fn rows(frontend: &mut FrontendState, strings: &Strings) {
+    let texts = texts(frontend.wol.as_ref(), strings);
     let games = super::lobby::games(frontend.wol.as_ref());
     let buddies = &frontend.wol_buddies;
     let rows: Vec<WolBuddyRow> = buddies
@@ -432,11 +483,11 @@ fn rows(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
     if let Some(dialog) = page_mut(frontend.wol.as_mut()) {
         dialog.ui.update_rows(rows, &selected);
     }
-    enables(frontend, process_assets);
+    enables(frontend, strings);
 }
 
 /// The Remove, Join and Page enables, then `0x0079C040`.
-fn enables(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
+fn enables(frontend: &mut FrontendState, strings: &Strings) {
     let observer = frontend.multiplayer_shell_runtime.lan_observer();
     let games = super::lobby::games(frontend.wol.as_ref());
     let buddies = &frontend.wol_buddies;
@@ -455,19 +506,19 @@ fn enables(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
     if let Some(dialog) = page_mut(frontend.wol.as_mut()) {
         dialog.ui.set_enables(remove, join, page);
     }
-    stats(frontend, process_assets);
+    stats(frontend, strings);
 }
 
 /// The ladder sink while `0x116` is open: `0x0079C040`.
 pub(super) fn stats_changed(
     frontend: &mut FrontendState,
-    window: &Window,
-    process_assets: &ProcessAssets,
+    window: &crate::app::state::PlatformWindow,
+    strings: &Strings,
     renderer: &RendererState,
 ) {
     if page_open(frontend.wol.as_ref()) {
-        stats(frontend, process_assets);
-        present(frontend, process_assets, renderer);
+        stats(frontend, strings);
+        present(frontend, strings, renderer);
         window.request_redraw();
     }
 }
@@ -475,7 +526,7 @@ pub(super) fn stats_changed(
 /// `0x0079C040`: no selection empties the heading and statistics;
 /// otherwise `GUI:UserProfileLabel` names the buddy and the ladder table
 /// (by lowered name) gives the five values, or `GUI:UnknownStats`.
-fn stats(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
+fn stats(frontend: &mut FrontendState, strings: &Strings) {
     use crate::assets::csf_file::{CsfArg, format_csf};
     let selected = frontend.wol_buddies.selected.clone();
     let texts = if selected.is_empty() {
@@ -486,7 +537,7 @@ fn stats(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
             .collect()
     } else {
         let heading = format_csf(
-            &process_assets.csf_text("GUI:UserProfileLabel"),
+            &strings.text("GUI:UserProfileLabel"),
             &[CsfArg::Str(&selected)],
         );
         let record = frontend
@@ -502,7 +553,7 @@ fn stats(frontend: &mut FrontendState, process_assets: &ProcessAssets) {
                 record.points,
             ]
             .map(|value| value.to_string()),
-            None => std::array::from_fn(|_| process_assets.csf_text(UNKNOWN_STATS_KEY)),
+            None => std::array::from_fn(|_| strings.text(UNKNOWN_STATS_KEY)),
         };
         std::iter::once((HEADING, heading))
             .chain(STATS.into_iter().zip(values))
@@ -529,8 +580,9 @@ fn apply(state: &mut AppState, action: WolBuddyAction) {
                         &state.platform.window,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &state.renderer,
-                        &state.persistence.options_profile,
+                        &state.settings,
                         &mut state.audio,
                         control,
                     );
@@ -542,7 +594,7 @@ fn apply(state: &mut AppState, action: WolBuddyAction) {
         }
         WolBuddyAction::Select(name) => {
             state.frontend.wol_buddies.selected = name;
-            enables(&mut state.frontend, &state.process_assets);
+            enables(&mut state.frontend, &state.strings);
         }
         WolBuddyAction::Page => super::page::open_received_modal(
             &mut state.frontend,
@@ -568,11 +620,11 @@ fn apply(state: &mut AppState, action: WolBuddyAction) {
             if state.frontend.wol_buddies.valid_new(&name, &local) {
                 super::buddies::add(&mut state.frontend, name);
             }
-            rows(&mut state.frontend, &state.process_assets);
+            rows(&mut state.frontend, &state.strings);
         }
         WolBuddyAction::CloseAdd => {
             close_add(&mut state.frontend);
-            rows(&mut state.frontend, &state.process_assets);
+            rows(&mut state.frontend, &state.strings);
         }
         WolBuddyAction::Remove(name) => {
             super::buddies::remove(&mut state.frontend, &name);
@@ -580,7 +632,7 @@ fn apply(state: &mut AppState, action: WolBuddyAction) {
             if let Some(dialog) = page_mut(state.frontend.wol.as_mut()) {
                 dialog.ui.delete_row(&name);
             }
-            rows(&mut state.frontend, &state.process_assets);
+            rows(&mut state.frontend, &state.strings);
         }
         WolBuddyAction::Refresh => {
             super::buddies::refresh(&mut state.frontend);
@@ -593,7 +645,7 @@ fn apply(state: &mut AppState, action: WolBuddyAction) {
             .multiplayer_shell_runtime
             .set_lan_observer(observer),
     }
-    present(&mut state.frontend, &state.process_assets, &state.renderer);
+    present(&mut state.frontend, &state.strings, &state.renderer);
     state.frontend.shell_status_line.repaint();
     state.platform.window.request_redraw();
 }
@@ -614,8 +666,8 @@ fn close_add(frontend: &mut FrontendState) {
 /// NewEdit keeps its caret in view (`0x00623880`).
 fn sync_add(controller: &mut DialogController, renderer: &RendererState) -> Option<NodeId> {
     let (width, height) = (
-        renderer.gpu.config.width as i32,
-        renderer.gpu.config.height as i32,
+        renderer.gpu.config().width as i32,
+        renderer.gpu.config().height as i32,
     );
     let layout = crate::ui::shell::modal::wol_add_buddy_layout(width, height);
     leaf::sync(
@@ -634,42 +686,42 @@ fn add_open(wol: Option<&WolVisit>) -> bool {
 
 pub(super) fn cursor_moved(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
     renderer: &RendererState,
-    sfx_player: &mut Option<SfxPlayer>,
+    sounds: &mut UiSounds,
 ) {
     if add_open(frontend.wol.as_ref()) {
         sync_add(&mut frontend.shell_controller, renderer);
     } else {
         sync(frontend, renderer);
     }
-    leaf::pointer(
-        frontend,
-        window,
-        match_state,
-        process_assets,
-        sfx_player,
-        Pointer::Move,
-    );
+    leaf::pointer(frontend, window, match_state, sounds, Pointer::Move);
 }
 
 pub(super) fn mouse(state: &mut AppState, pressed: bool) {
-    if shell_transition::blocks_shell_input(&state.frontend) {
+    if shell_transition::blocks_shell_input(&state.frontend, &state.exit) {
         return;
     }
     let at = if pressed { Pointer::Down } else { Pointer::Up };
     if add_open(state.frontend.wol.as_ref()) {
         sync_add(&mut state.frontend.shell_controller, &state.renderer);
-        for event in leaf::pointer(
+        let mut sounds = UiSounds::default();
+        let events = leaf::pointer(
             &mut state.frontend,
             &state.platform.window,
             &state.match_state,
+            &mut sounds,
+            at,
+        );
+        play_ui_sounds(
+            &state.frontend,
+            &state.match_state,
             &state.process_assets,
             &mut state.audio.sfx_player,
-            at,
-        ) {
+            sounds,
+        );
+        for event in events {
             if let PageEvent::Activated(id) = event
                 && let Some(action) =
                     WolAddBuddy::activate(&mut state.frontend.shell_controller, id)
@@ -682,14 +734,21 @@ pub(super) fn mouse(state: &mut AppState, pressed: bool) {
     if sync(&mut state.frontend, &state.renderer).is_none() {
         return;
     }
-    present(&mut state.frontend, &state.process_assets, &state.renderer);
+    present(&mut state.frontend, &state.strings, &state.renderer);
+    let mut sounds = UiSounds::default();
     let events = leaf::pointer(
         &mut state.frontend,
         &state.platform.window,
         &state.match_state,
+        &mut sounds,
+        at,
+    );
+    play_ui_sounds(
+        &state.frontend,
+        &state.match_state,
         &state.process_assets,
         &mut state.audio.sfx_player,
-        at,
+        sounds,
     );
     for event in events {
         let Some(ui) = page_mut(state.frontend.wol.as_mut()).map(|dialog| &mut dialog.ui) else {
@@ -697,12 +756,12 @@ pub(super) fn mouse(state: &mut AppState, pressed: bool) {
         };
         let (action, doubled) = match event {
             PageEvent::Cue(cue) => {
-                App::play_page_cue(
+                play_ui_sounds(
                     &state.frontend,
                     &state.match_state,
                     &state.process_assets,
                     &mut state.audio.sfx_player,
-                    cue,
+                    UiSound::from(cue).into(),
                 );
                 continue;
             }
@@ -713,12 +772,12 @@ pub(super) fn mouse(state: &mut AppState, pressed: bool) {
             _ => continue,
         };
         if doubled {
-            App::play_page_cue(
+            play_ui_sounds(
                 &state.frontend,
                 &state.match_state,
                 &state.process_assets,
                 &mut state.audio.sfx_player,
-                PageCue::ListClick,
+                UiSound::GenericClick.into(),
             );
         }
         if let Some(action) = action {
@@ -728,7 +787,7 @@ pub(super) fn mouse(state: &mut AppState, pressed: bool) {
             double_click(state);
         }
     }
-    present(&mut state.frontend, &state.process_assets, &state.renderer);
+    present(&mut state.frontend, &state.strings, &state.renderer);
 }
 
 /// `LBN_DBLCLK` (`0x0079EB52`) after the selection.
@@ -747,13 +806,13 @@ fn double_click(state: &mut AppState) {
 
 /// Keys reach only `0x115`'s edit while it runs.
 pub(super) fn key_press(state: &mut AppState, code: Option<KeyCode>, text: Option<&str>) {
-    if shell_transition::blocks_shell_input(&state.frontend) {
+    if shell_transition::blocks_shell_input(&state.frontend, &state.exit) {
         return;
     }
     let local = local_nickname(&state.frontend.wol_account);
     let names = state.frontend.wol_buddies.names().to_vec();
     let valid = |name: &str| super::buddies::valid_new_buddy(&names, name, &local);
-    let shift = state.platform.live_modifiers.shift_key();
+    let shift = state.platform.modifiers.live().shift_key();
     let event = crate::ui::shell::controller::gui_input(code, shift, text);
     let Some(event) = event.filter(|_| add_open(state.frontend.wol.as_ref())) else {
         return;
@@ -768,8 +827,8 @@ pub(super) fn key_press(state: &mut AppState, code: Option<KeyCode>, text: Optio
 /// hold) and the list's scroll repeats.
 pub(super) fn poll(
     frontend: &mut FrontendState,
-    window: &Window,
-    process_assets: &ProcessAssets,
+    window: &crate::app::state::PlatformWindow,
+    strings: &Strings,
     renderer: &RendererState,
 ) -> Option<Instant> {
     let now = Instant::now();
@@ -793,7 +852,7 @@ pub(super) fn poll(
         super::buddies::timer(frontend, now);
     }
     if reenabled {
-        present(frontend, process_assets, renderer);
+        present(frontend, strings, renderer);
         window.request_redraw();
     }
     deadlines.into_iter().flatten().min()

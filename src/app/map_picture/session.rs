@@ -82,8 +82,7 @@ impl MapPictureSession {
     pub(crate) fn prepare_state(&mut self, state: &mut AppState) -> Result<()> {
         let config = state
             .platform
-            .game_config
-            .as_ref()
+            .game_config()
             .context("VERA20k has no game folder")?;
         let assets = state
             .process_assets
@@ -134,7 +133,7 @@ impl MapPictureSession {
             source: crate::app::match_bootstrap::MatchSeedSource::Controlled,
             seed_authority_certifying: false,
         };
-        state.platform.capture_presentation.map_picture = true;
+        state.platform.capture.start_map_picture();
         crate::app::loading::pump::begin_loading(
             state,
             crate::app::loading::pump::LoadingRequest::unverified_legacy_skirmish(session, seed),
@@ -151,7 +150,7 @@ impl MapPictureSession {
         renderer: &crate::app::renderer_state::RendererState,
         screen: &GameScreen,
         match_state: &mut crate::app::match_runtime::state::MatchState,
-        persistence: &crate::app::persistence::PersistenceState,
+        settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
     ) -> Result<()> {
         ensure!(self.outcome.is_none(), "the map picture already ended");
         ensure!(
@@ -166,7 +165,7 @@ impl MapPictureSession {
             _ => bail!("{} did not load", self.request.map),
         }
         if self.plan.is_none() {
-            self.plan = Some(self.plan(platform, renderer, screen, match_state, persistence)?);
+            self.plan = Some(self.plan(platform, renderer, screen, match_state, settings)?);
             // The battle starts with the cursor at the battlefield's centre
             // (`loading::transitions`); it rests on the sidebar instead,
             // outside every frame's battlefield.
@@ -188,7 +187,7 @@ impl MapPictureSession {
             platform,
             renderer,
             match_state,
-            persistence,
+            settings,
             width,
             height,
         );
@@ -205,7 +204,7 @@ impl MapPictureSession {
         renderer: &crate::app::renderer_state::RendererState,
         screen: &GameScreen,
         match_state: &crate::app::match_runtime::state::MatchState,
-        persistence: &crate::app::persistence::PersistenceState,
+        settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
     ) -> Result<Plan> {
         let view = crate::app::input::camera::tactical_view_area(&match_state.sim_runtime)
             .and_then(WorldRect::of_view_area)
@@ -231,7 +230,7 @@ impl MapPictureSession {
             renderer,
             screen,
             &match_state.match_presentation,
-            persistence,
+            settings,
         );
         let tiles = tiles(area, battlefield);
         let canvas = Canvas::new(area, largest).context("the picture's area is empty")?;
@@ -325,12 +324,18 @@ impl MapPictureSession {
             std::mem::take(&mut self.readback_armed),
             "a frame arrived that was not asked for"
         );
+        // The readback hands every 8-bit colour frame over as BGRA bytes; an
+        // RGBA one (`GpuContext::new_offscreen`'s, the Android helper's) was
+        // swapped there.
         ensure!(
             matches!(
                 format,
-                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+                wgpu::TextureFormat::Bgra8Unorm
+                    | wgpu::TextureFormat::Bgra8UnormSrgb
+                    | wgpu::TextureFormat::Rgba8Unorm
+                    | wgpu::TextureFormat::Rgba8UnormSrgb
             ),
-            "the frame is {format:?}, not BGRA8"
+            "the frame is {format:?}, not an 8-bit colour frame"
         );
         let plan = self.plan.as_mut().context("no plan for the frame")?;
         // The renderer draws the world at the rounded camera (`update_camera`).
@@ -340,7 +345,7 @@ impl MapPictureSession {
             plan.tiles[self.next_tile].fills,
             camera,
             pixels,
-            renderer.gpu.config.width,
+            renderer.gpu.config().width,
             plan.battlefield,
         );
         self.next_tile += 1;

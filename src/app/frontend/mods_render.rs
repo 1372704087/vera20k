@@ -6,6 +6,7 @@ use std::borrow::Cow;
 
 use anyhow::Result;
 
+use crate::app::frontend::main_menu_shell_render as main_menu;
 use crate::app::frontend::menu_page_render::{
     FamilyFrame, encode_family_page, family_art_ready, page_panel_state, page_tree,
 };
@@ -15,11 +16,13 @@ use crate::app::frontend::skirmish_shell_render::gui_paint::{CellRow, GuiStyle, 
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::mods::Listed;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::hud_paint::Material;
+use crate::render::movie_backdrop::WidePage;
 use crate::render::shell_paint::SHELL_TEXT_RGB_ENABLED;
 use crate::ui::mods_shell::{self, PAGE};
 use crate::ui::movies_credits_shell::{family_list_selected, find_family_list};
@@ -124,19 +127,16 @@ pub(crate) fn render_mods_page(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> Result<bool> {
-    if !family_art_ready(
-        renderer,
-        frontend,
-        process_assets,
-        &persistence.options_profile,
-    ) {
+    if !family_art_ready(renderer, frontend, process_assets, settings) {
         return Ok(false);
     }
-    let layout = crate::app::frontend::shell_layout::mods_layout(&renderer.gpu);
+    let layout =
+        crate::app::frontend::shell_layout::mods_layout(&renderer.gpu, frontend.wide_menus);
     let (scale, dialog) = (layout.page.scale, PAGE.dialog);
     // Use This Mod is dark while the selection is nothing to change to, Check
     // Files while it is the original game.
@@ -164,7 +164,7 @@ pub(crate) fn render_mods_page(
     let kind = ShellSlideKind::Mods;
     let panel = page_panel_state(
         frontend,
-        process_assets,
+        strings,
         kind,
         true,
         status,
@@ -178,7 +178,10 @@ pub(crate) fn render_mods_page(
         dialog,
         &tree,
     );
-    frame.backdrop = true;
+    let is_wide = layout.page.is_wide();
+    frame.backdrop = !is_wide;
+    frame.wide =
+        main_menu::wide_still_draws(renderer, frontend, &layout.page, WidePage::Options);
     // Android: the name dialog is painted over the finished page, so the
     // page's pass must not draw the cursor under the dialog's art; the
     // dialog's own pass draws it last.
@@ -239,7 +242,7 @@ pub(crate) fn render_mods_page(
                 &renderer.bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 Some(atlas),
                 gui,
                 node,
@@ -248,8 +251,14 @@ pub(crate) fn render_mods_page(
                 style,
             );
         }
-        frame.list_boxes.push((layout.list, geometry.scrollbar));
-        frame.list_boxes.push((layout.details, None));
+        if is_wide {
+            let grounds = [layout.list, layout.details];
+            let draw = main_menu::wide_grounds(frontend, &grounds);
+            frame.under.extend(draw);
+        } else {
+            frame.list_boxes.push((layout.list, geometry.scrollbar));
+            frame.list_boxes.push((layout.details, None));
+        }
         if let Some(atlas) = atlas {
             frame.over.draw(Material::Controls, |details, _| {
                 crate::app::frontend::skirmish_shell_render::paint_list_frame(
@@ -269,7 +278,7 @@ pub(crate) fn render_mods_page(
                 &renderer.bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 Some(atlas),
                 gui,
                 root,
@@ -284,8 +293,8 @@ pub(crate) fn render_mods_page(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         encoder,
         destination,
         frame,
@@ -298,7 +307,7 @@ pub(crate) fn render_mods_page(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
     );

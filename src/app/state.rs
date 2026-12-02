@@ -1,16 +1,19 @@
-//! Application orchestration through eight explicit state owners.
+//! Application orchestration through explicit state owners.
 //!
-//! Platform, renderer, diagnostics, frontend, match, process assets, audio and
-//! persistence each own their state and lifecycle. AppState coordinates these
-//! owners; match-scoped input and presentation live inside MatchState.
-//! The architecture guards keep unrelated flat fields from returning.
+//! Platform, renderer, diagnostics, frontend, match, process assets, strings,
+//! audio, persistence, the process's random sources, startup, exit and device
+//! loss each own their state and lifecycle. AppState coordinates these owners;
+//! match-scoped input and presentation live inside MatchState. The
+//! architecture guards keep unrelated flat fields from returning.
 
 use super::OverlayTypeRegistry;
 use crate::app::shell_route::ShellRoute;
 
 mod platform;
+mod platform_window;
 
 pub(crate) use platform::{CapturePresentation, PlatformState};
+pub(crate) use platform_window::PlatformWindow;
 
 /// All initialized state. Created in `resumed()` when the window is available.
 /// pub(crate) so the app presentation/render paths can access fields.
@@ -29,10 +32,25 @@ pub(crate) struct AppState {
     /// Process-wide asset ownership (F11): the one retail MIX manager for
     /// the process, leased to the loading pipeline and always returned.
     pub(crate) process_assets: crate::app::process_assets::ProcessAssets,
+    /// The game's string table in the language in use, and the language
+    /// files' watch.
+    pub(crate) strings: crate::app::strings::Strings,
     /// Process-wide audio owner (F12): players and registries.
     pub(crate) audio: crate::app::audio_runtime::AppAudioRuntime,
     /// Save repository, cached listing, and last save/load metadata.
     pub(crate) persistence: crate::app::persistence::PersistenceState,
+    /// The player's saved options (`VERA.INI`'s Options/Video/Audio
+    /// profile). UI, window, render and audio state are projections of this
+    /// one retained value; it changes only through its own operations.
+    pub(crate) settings: crate::app::persistence::options_profile::RetailOptionsProfile,
+    /// The process's random sources outside the simulation.
+    pub(crate) random: crate::app::process_random::ProcessRandom,
+    /// The start-up splash and intro, and the status card.
+    pub(crate) startup: crate::app::startup::Startup,
+    /// The process's exit while it waits on the network.
+    pub(crate) exit: crate::app::process_exit::ProcessExit,
+    /// What the process does about a lost graphics device.
+    pub(crate) device_loss: crate::app::device_loss::DeviceLoss,
 }
 
 /// Drop app-owned scenario-exit runtime and failure modal after a successful world replacement.
@@ -46,6 +64,7 @@ pub(crate) fn reset_scenario_exit_runtime(
     frontend: &mut crate::app::frontend::state::FrontendState,
     match_state: &mut crate::app::match_runtime::state::MatchState,
     audio: &mut crate::app::audio_runtime::AppAudioRuntime,
+    npatch: bool,
 ) {
     match_state.scenario_outcome = None;
     match_state.scenario_exit = None;
@@ -58,21 +77,16 @@ pub(crate) fn reset_scenario_exit_runtime(
     crate::app::ui_modules::drop_modules(match_state);
     crate::app::lan_service::return_transport(frontend, match_state);
     audio.restore_sound_master();
-}
-
-/// The correction matrix for `[VERA] ColorVisionMode=`, or `None` for `Off`.
-/// Startup needs it before an `AppState` exists, so the mapping lives here
-/// rather than on the state: `render/` only ever sees a plain matrix.
-pub(crate) fn color_vision_matrix_for(
-    mode: crate::ui::main_menu_dialogs::options::ColorVisionMode,
-) -> Option<crate::render::color_vision::Mat3> {
-    use crate::render::color_vision as cv;
-    use crate::ui::main_menu_dialogs::options::ColorVisionMode as Mode;
-    match mode {
-        Mode::Off => None,
-        Mode::Generic | Mode::Deuteranopia => Some(cv::CORRECT_DEUTERANOPIA),
-        Mode::Protanopia => Some(cv::CORRECT_PROTANOPIA),
-        Mode::Tritanopia => Some(cv::CORRECT_TRITANOPIA),
+    // NPATCH (NPExt bug-fix changelog item 79, issue #2931): a mid-shake
+    // exit carries the offset into the next scenario, as native's Map
+    // `+4`/`+8` only decays while battle input runs (`0x004F4BB0`). Clear it
+    // at every transition. The caller reads the active rules before its
+    // mutable borrows.
+    if npatch {
+        match_state
+            .match_presentation
+            .screen_shake
+            .reset_for_scenario();
     }
 }
 
@@ -95,8 +109,8 @@ pub(crate) fn focus_freeze_active(
     match_state: &crate::app::match_runtime::state::MatchState,
 ) -> bool {
     focus_freeze_from_flags(
-        platform.pause_on_focus_loss,
-        platform.window_active,
+        platform.focus.pauses_on_focus_loss(),
+        platform.focus.window_active(),
         Some(match_state.session_mode()),
     )
 }
@@ -137,13 +151,15 @@ pub(crate) fn main_menu_at_rest(
     renderer: &crate::app::renderer_state::RendererState,
     frontend: &crate::app::frontend::state::FrontendState,
     match_state: &crate::app::match_runtime::state::MatchState,
-    persistence: &crate::app::persistence::PersistenceState,
+    settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
+    exit: &crate::app::process_exit::ProcessExit,
 ) -> bool {
     use crate::app::input::precedence::{InputLayer, ScreenPage, input_layer};
-    input_layer(platform, renderer, frontend, match_state, persistence)
+    input_layer(platform, renderer, frontend, match_state, settings, exit)
         == InputLayer::Screen(ScreenPage::MainMenu)
         && frontend.shell_route == ShellRoute::MainMenu
-        && frontend.startup_splash.is_none()
+        && !startup.shows_splash()
         && !frontend.main_menu_dialog_open()
 }
 
@@ -173,7 +189,7 @@ pub(crate) fn use_software_cursor(
     renderer: &crate::app::renderer_state::RendererState,
     frontend: &crate::app::frontend::state::FrontendState,
     match_state: &crate::app::match_runtime::state::MatchState,
-    persistence: &crate::app::persistence::PersistenceState,
+    settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
 ) -> bool {
     platform.owns_pointer()
         && !(frontend.screen == crate::ui::game_screen::GameScreen::MainMenu
@@ -185,7 +201,7 @@ pub(crate) fn use_software_cursor(
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
             )
             || match_state
                 .match_presentation
@@ -200,8 +216,7 @@ pub(crate) fn ra2_dir<'a>(
     process_assets: &'a crate::app::process_assets::ProcessAssets,
 ) -> Option<&'a std::path::Path> {
     platform
-        .game_config
-        .as_ref()
+        .game_config()
         .map(|config| config.paths.ra2_dir.as_path())
         .or_else(|| process_assets.manager().map(|assets| assets.ra2_dir()))
 }
@@ -211,7 +226,7 @@ pub(crate) fn ra2_dir<'a>(
 /// layout (`MatchPresentationState::sidebar_layout_spec`).
 pub(crate) fn sidebar_frame(
     platform: &PlatformState,
-    persistence: &crate::app::persistence::PersistenceState,
+    settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
     renderer: &crate::app::renderer_state::RendererState,
     screen: &crate::ui::game_screen::GameScreen,
     spec: &crate::ui::sidebar::SidebarChromeLayoutSpec,
@@ -219,15 +234,15 @@ pub(crate) fn sidebar_frame(
     let zoom = renderer
         .match_zoom_pass(screen)
         .map_or(100, |pass| pass.geometry().percent);
-    let capture = platform.capture_choices();
+    let capture = platform.capture.choices();
     let (width, height) = renderer.render_size(screen);
-    let frame = sidebar_frame_for(platform, persistence, spec, width, height).in_window(
+    let frame = sidebar_frame_for(platform, settings, spec, width, height).in_window(
         zoom,
-        persistence.hd_radar(capture) || persistence.smooth_sidebar(capture),
+        settings.draws_hd_radar(capture) || settings.draws_smooth_sidebar(capture),
     );
     // VERA's HD sidebar draws Normal at 2 and Large at 3 and halves them: its
     // pictures need a whole scale of 2 or more (`render::sidebar_smoothing`).
-    if hd_art_on(persistence).0 {
+    if hd_art_on(settings).0 {
         frame.with_whole_draw_scale()
     } else {
         frame
@@ -239,24 +254,33 @@ pub(crate) fn sidebar_frame(
 /// list and the HD art key (Page Up) set. Either way only with an HD art pack
 /// (`render::hd_art::pack_available`): without one the setting is kept but
 /// draws nothing.
-pub(crate) fn hd_art_on(persistence: &crate::app::persistence::PersistenceState) -> (bool, bool) {
+pub(crate) fn hd_art_on(
+    settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
+) -> (bool, bool) {
     if !crate::render::hd_art::pack_available() {
         return (false, false);
     }
-    crate::render::hd_switch::env_override()
-        .unwrap_or((persistence.options_profile.hd_art_on, false))
+    crate::render::hd_switch::env_override().unwrap_or((settings.hd_art_on(), false))
 }
 
 /// [`sidebar_frame`] for a frame of `width` x `height`. Captures take their
 /// own size (`CapturePresentation`), Normal unless the profile says.
 pub(crate) fn sidebar_frame_for(
     platform: &PlatformState,
-    persistence: &crate::app::persistence::PersistenceState,
+    settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
     spec: &crate::ui::sidebar::SidebarChromeLayoutSpec,
     width: u32,
     height: u32,
 ) -> crate::ui::sidebar::SidebarFrame {
-    let size = persistence.sidebar_size(platform.capture_choices());
+    // The browser touch HUD sizes its radar to the page's overlay.
+    #[cfg(any(
+        target_os = "android",
+        all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+    ))]
+    if let Some(percent) = crate::app::mobile_hud::sidebar_percent(platform, width) {
+        return crate::ui::sidebar::SidebarFrame::for_layout(width, height, percent, spec);
+    }
+    let size = settings.sidebar_size(platform.capture.choices());
     // The side's layout decides how wide the column is and where it and
     // the bar sit.
     crate::ui::sidebar::SidebarFrame::for_layout(width, height, size.percent(width, height), spec)

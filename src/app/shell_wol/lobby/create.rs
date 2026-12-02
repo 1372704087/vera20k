@@ -18,9 +18,9 @@ use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::render::gpu::GpuContext;
 use crate::util::config::GameConfig;
-use winit::window::Window;
 
 /// Create's slide has run: `UI__BeginDialog(0xC2)` over a hidden `0x113`.
 pub(crate) fn commit_create(state: &mut AppState, observe: bool) {
@@ -30,6 +30,7 @@ pub(crate) fn commit_create(state: &mut AppState, observe: bool) {
             &mut state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
             &state.renderer,
             crate::i18n::tr(HOST_ROOM_LINE),
         );
@@ -43,7 +44,7 @@ pub(crate) fn commit_create(state: &mut AppState, observe: bool) {
 pub(super) fn send_create(
     frontend: &mut FrontendState,
     game_config: Option<&GameConfig>,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     channel: WolChannel,
     key: String,
     observe: bool,
@@ -53,8 +54,10 @@ pub(super) fn send_create(
     // no registry), the nickname's persona Country and Color become the
     // MultiPlayer picks the host node then takes (0x0069B700/0x0069B720).
     let nickname = nickname(&frontend.wol_account);
-    super::persona::take_side_and_color(frontend, game_config, process_assets, &nickname);
+    super::persona::take_side_and_color(frontend, game_config, strings, &nickname);
     if let Some(lobby) = lobby_mut(frontend.wol.as_mut()) {
+        // VERA: a player who makes their own room no longer waits for another.
+        lobby.next_room = None;
         lobby.step = Step::Creating {
             observe,
             channel: channel.clone(),
@@ -69,7 +72,7 @@ pub(super) fn send_create(
             ranked,
         },
     );
-    show_wait(frontend, process_assets, "GUI:CreatingChannel");
+    show_wait(frontend, strings, "GUI:CreatingChannel");
 }
 
 /// `0x00789B60`'s record (`0x10C` bytes): type `0x29`, `"%s's_game"` of the
@@ -227,6 +230,7 @@ pub(super) fn create_confirmed(
     game_config: Option<&GameConfig>,
     session: &MatchSession,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     gpu: &GpuContext,
     options_profile: &RetailOptionsProfile,
     password: String,
@@ -259,7 +263,7 @@ pub(super) fn create_confirmed(
     leave_then_create(
         frontend,
         game_config,
-        process_assets,
+        strings,
         channel,
         key,
         observe,
@@ -274,7 +278,7 @@ pub(super) fn create_confirmed(
 pub(super) fn leave_then_create(
     frontend: &mut FrontendState,
     game_config: Option<&GameConfig>,
-    process_assets: &ProcessAssets,
+    strings: &Strings,
     channel: WolChannel,
     key: String,
     observe: bool,
@@ -298,12 +302,12 @@ pub(super) fn leave_then_create(
     request(frontend.wol.as_mut(), WolServiceRequest::LeaveChannel);
     if joined {
         request(frontend.wol.as_mut(), WolServiceRequest::LeaveChannel);
-        retext_wait(frontend.wol.as_mut(), process_assets, "WOL:LeavingChannel");
+        retext_wait(frontend.wol.as_mut(), strings, "WOL:LeavingChannel");
     } else {
         send_create(
             frontend,
             game_config,
-            process_assets,
+            strings,
             channel,
             key,
             observe,
@@ -317,9 +321,10 @@ pub(super) fn leave_then_create(
 /// runner takes its stop path back to `0x116`.
 pub(super) fn create_ended(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
 ) {
@@ -329,6 +334,7 @@ pub(super) fn create_ended(
             window,
             match_state,
             process_assets,
+            strings,
             renderer,
             options_profile,
         );

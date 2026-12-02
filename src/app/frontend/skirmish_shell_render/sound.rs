@@ -8,10 +8,10 @@ use super::gui_paint::{ButtonArt, GuiStyle};
 use crate::app::frontend::state::FrontendState;
 use crate::app::input::sound::DIALOG;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::ui::shell::sound;
 
 pub(crate) fn render_sound_shell(
@@ -19,26 +19,26 @@ pub(crate) fn render_sound_shell(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
-    crate::app::input::sound::sync(platform, renderer, frontend, match_state, persistence)
+    crate::app::input::sound::sync(platform, renderer, frontend, match_state, settings)
         .expect("active B8 geometry");
     let frame = super::in_game_shell::paint_dialog(
         platform,
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         &DIALOG,
         |paint, ui| {
             let (ime, bit_font) = (&platform.ime, &renderer.bit_font);
             let text_of = |id: i32| -> Option<String> {
                 let (key, fallback) = sound::caption(u16::try_from(id).ok()?)?;
-                Some(process_assets.csf_label(key, fallback))
+                Some(strings.label(key, fallback))
             };
             // 609FC7..609FE2/60A330 selects type3. MNBTTN uses native canvas
             // centered on the resource control, not the side column's SIDEBTTN.
@@ -52,7 +52,7 @@ pub(crate) fn render_sound_shell(
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 ui,
                 &sound::PAINT_ORDER,
                 style,
@@ -64,7 +64,7 @@ pub(crate) fn render_sound_shell(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         frame,

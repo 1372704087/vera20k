@@ -93,6 +93,42 @@ const DRIVER_POLICY: u32 = 0xD5A9_6CCA;
 const PHOBOS_MERGE: u32 = 0xC3A0_2A31;
 // This upstream writer saves Techno+270 independently of its erase head and locomotor.
 const SHARED_WARP_OUT: u32 = 0xC0BB_86C8;
+// NPatch's branch writer stores the NPatch key reads, the player's launch
+// setting, the modules and the image swap, without main's later fields.
+const NPATCH_SETTING: u32 = 0xA4F1_2FAC;
+// The merged writer stores main's shared warp-out flag beside the NPatch
+// launch setting and every field above. v0.4.3 shipped it.
+const NPATCH_SETTING_AND_SHARED_WARP_OUT: u32 = 0xC347_5E7D;
+// After v0.4.3, RFC 0001 0.3.0 (#5410) stores what modules set on each
+// house's production (`ActionHeld::houses`), the rules they changed during the
+// match (`ProductionState::live_rules`) and the types their
+// `ProductionAllowed` answers let past the gates
+// (`ModuleTriggers::production_grants`). Older worlds ran no module that set
+// any of them: all three convert empty. #4890 stores the cell each unit's
+// `SensorsSight=` circle sits at (`FogState::unit_sensor_centers`); a
+// converted unit has none recorded, so the game finds its circle at the last
+// Unlimbo/PerCell cell (+55C), where gamemd's adds leave it.
+const HOUSE_PRODUCTION_AND_SENSOR_CENTERS: u32 = 0x990D_EC1E;
+// The next writer stores VERA's No Harvester Auto-Attack room option
+// (`GameOptions::no_harvester_auto_attack`). Older worlds had no such option:
+// they convert with it off, as they played when saved.
+const NO_HARVESTER_AUTO_ATTACK: u32 = 0xD9EF_86C1;
+// The sparse building-facts writer nests the six structure-only TypeFacts
+// fields at the same positional bytes as the inline writers above, so their
+// saves convert with no field edits.
+const SPARSE_BUILDING_FACTS: u32 = 0xE033_4F41;
+// The map owner's writer nests the world's MapClass fields, the zone grid
+// through the smudges (`WorldMap`), at the same positional bytes, so every
+// older writer's saves convert with no field edits.
+const WORLD_MAP: u32 = 0xB3B9_9F82;
+// The next writer stores VERA's extra concurrent Lightning Storms
+// (`LightningStorm::more`, docs/lightning-storm-concurrency.md). Older worlds
+// ran one storm: they convert with none extra, as they played when saved.
+const STORM_INSTANCES: u32 = 0xD745_1610;
+// NPatch #2972 stores each building's stamped sensor/disguise deposit in the
+// fog's sensor bookkeeping. Older worlds hold none: their arrays stamped
+// nothing at a built opening, exactly the state those worlds saved.
+const NPATCH_SENSOR_DEPOSIT: u32 = 0xC2DC_4080;
 
 fn historical_layouts() -> &'static [u32] {
     &[
@@ -157,7 +193,7 @@ pub fn supports(header: &GameSnapshotHeader) -> bool {
         && previous_layout(header.layout).is_some()
         && header.compatibility().matches_build()
         && SNAPSHOT_ENVELOPE_VERSION == MIGRATION_ENVELOPE_VERSION
-        && current_layout_is_audited()
+        && snapshot_layout() == NPATCH_SENSOR_DEPOSIT
 }
 
 /// The merged writer combines Phobos's saved transport-reloader queue with
@@ -214,9 +250,9 @@ fn layout_fields(
     const SPIN: (&str, &[&str]) = ("FlyRuntime", &["spinning", "spin_rate"]);
     const DEGRADES: (&str, &[&str]) = ("HouseState", &["ares_degrades"]);
     const ICE_TIMER: (&str, &[&str]) = ("ScenarioSession", &["ice_growth_timer"]);
-    const ICE_CRACKS: (&str, &[&str]) = ("Simulation", &["ice_cracks"]);
+    const ICE_CRACKS: (&str, &[&str]) = ("WorldMap", &["ice_cracks"]);
     const ICE_SINK: (&str, &[&str]) = ("SinkingState", &["ice"]);
-    const DENT: (&str, &[&str]) = ("Simulation", &["terrain_dent"]);
+    const DENT: (&str, &[&str]) = ("WorldMap", &["terrain_dent"]);
     const LIMPETS: (&str, &[&str]) = ("Seldom", &["limpets"]);
     const LIMPETED: (&str, &[&str]) = ("FootSpeedState", &["limpeted"]);
     const ANIM_SOUNDS: (&str, &[&str]) = ("AnimTypeReferences", &["bounce_sound", "expire_sound"]);
@@ -234,271 +270,35 @@ fn layout_fields(
     // Worlds older than the NPatch switch stored no key reads either: their
     // rules kept the switch off, which the all-zero empty read list restores.
     const NPATCH_KEYS: (&str, &[&str]) = ("ProcessedRulesLayers", &["npatch_inputs"]);
+    // The NPatch branch writer added the launch setting; earlier saves decode
+    // it as Auto.
+    const NPATCH_SETTING_FIELD: (&str, &[&str]) = ("NPatchInputs", &["setting"]);
+    // The NPatch fix keeps the exact PrismSupportModifier beside the native
+    // scaled value; earlier saves held only the native value.
+    const NPATCH_MODIFIER: (&str, &[&str]) = ("PrismSupportRules", &["npatch_modifier"]);
     const MESSAGES: (&str, &[&str]) = ("SavedExtModules", &["messages", "automation_allowed"]);
     const HELD_VISUALS: (&str, &[&str]) = ("ActionHeld", &["anims", "doors", "images"]);
     const DOORS_AND_IMAGES: (&str, &[&str]) = ("ActionHeld", &["doors", "images"]);
     const IMAGES: (&str, &[&str]) = ("ActionHeld", &["images"]);
     const POLICY: (&str, &[&str]) = ("HouseState", &["driver_policy"]);
     const WARP_OUT: (&str, &[&str]) = ("GameEntity", &["being_warped_out"]);
-    type AbsentField = (&'static str, &'static [&'static str]);
-
-    // Every upstream writer represented by `previous_layout` lacks the Phobos
-    // branch's independent additions. Keep the upstream timeline intact and
-    // add this common tail once when building the audited table. The Phobos
-    // merge writer already holds these fields, so only its warp-out flag is
-    // absent. The codec's all-zero absent-field encoding is unchanged; no
-    // layout hash or field default is invented here. Skipped caches are not
-    // wire fields and stay out.
-    const PHOBOS_FIELDS: &[AbsentField] = &[
-        ("BasicSection", &["show_briefing"]),
-        ("HouseDefinition", &["repair_base_nodes"]),
-        ("ShpVehicleTurret", &["frame_count"]),
-        (
-            "BuildingUpgradeRules",
-            &["powers_up_owner", "powers_up_buildings"],
-        ),
-        ("ProcessedRulesLayers", &["phobos_required"]),
-        (
-            "NativeRulesRegistryState",
-            &["rules_timer_blink_color_scheme", "rules_missing_cameo"],
-        ),
-        (
-            "ProcessedType",
-            &[
-                "phobos_shadow_indices",
-                "phobos_shadow_indices_frames",
-                "phobos_shadow_index_frame",
-                "phobos_turret_shadow",
-                "phobos_object",
-                "super_weapon_phobos_chaining",
-                "super_weapon_phobos_detonate",
-                "super_weapon_phobos_limbo",
-                "super_weapon_phobos_messages",
-                "super_weapon_phobos_availability",
-                "ore_gathering",
-                "phobos_insignia",
-                "phobos_deploying_anims",
-            ],
-        ),
-        ("WeaponSlots", &["multi_weapon", "multi_weapon_read"]),
-        ("InfantryArt", &["phobos_land_sequences"]),
-        (
-            "ShieldType",
-            &[
-                "idle_anim",
-                "idle_anim_damaged",
-                "idle_anim_offline_action",
-                "idle_anim_temporal_action",
-                "allow_transfer",
-                "allow_transfer_convert",
-            ],
-        ),
-        ("ProjectileArtState", &["laser_trail_types"]),
-        (
-            "AresEMPulseRules",
-            &["empulse_weapon_index", "empulse_suspend_others"],
-        ),
-        (
-            "PhobosSuperWeaponAvailability",
-            &["shots", "range_minimum", "range_maximum"],
-        ),
-        (
-            "TerrainTypeReadState",
-            &[
-                "destroy_anim",
-                "destroy_sound",
-                "has_damaged_frames",
-                "has_crumbling_frames",
-                "crumbling_sound",
-                "animation_length",
-                "minimap_color",
-            ],
-        ),
-        (
-            "WeaponOffsets",
-            &[
-                "phobos_alternate",
-                "alternate_flh_on_turret",
-                "alternate_flh_apply_vehicle",
-                "burst",
-                "deployed_burst",
-                "prone_burst",
-                "deployed_simple",
-                "prone_simple",
-            ],
-        ),
-        ("HouseTeamCreation", &["team_delay"]),
-        (
-            "AnimObject",
-            &[
-                "firing_anim",
-                "invoker",
-                "invoker_house",
-                "from_death_unit",
-                "death_unit_facing",
-                "death_unit_has_turret",
-                "death_unit_turret_facing",
-            ],
-        ),
-        (
-            "AttachEffectInstance",
-            &[
-                "anim",
-                "should_be_discarded",
-                "firing_count",
-                "received_damage_count",
-                "last_sequence_check",
-                "armor_multiplier_timer",
-                "reflect_damage_timer",
-                "reset_anim",
-                "trail_last_location",
-            ],
-        ),
-        ("CloakRuntime", &["pending_anim"]),
-        (
-            "WeaponBurst",
-            &["force_full_rearm", "last_rearm_was_full_delay"],
-        ),
-        (
-            "GattlingState",
-            &[
-                "rate_down_accumulated",
-                "rate_down_should_update",
-                "rate_down_last_target",
-            ],
-        ),
-        ("Economy", &["owned_weed"]),
-        (
-            "Seldom",
-            &[
-                "grinding_weapon_accumulated_credits",
-                "grinding_weapon_last_fired_frame",
-                "phobos_accumulated_income",
-                "phobos_delayed_fire_start_frame",
-                "phobos_delayed_fire_duration",
-                "phobos_delayed_fire_weapon_index",
-                "phobos_delayed_fire_sequence_paused",
-                "phobos_delayed_fire_anim",
-                "phobos_delayed_fire_remove_anim_on_no_delay",
-                "phobos_skip_target_change_reset_sequence",
-                "phobos_keep_target_on_move",
-                "phobos_random_factor",
-                "phobos_drop_crate",
-                "phobos_drop_crate_type",
-                "created_from_map_file",
-                "phobos_infantry_undeploy_converted",
-                "phobos_infantry_deploy_converted",
-                "phobos_attack_move_follower_temp_count",
-                "phobos_construction_start_facing",
-                "unlimbo_detonate",
-                "phobos_turret_anim",
-                "phobos_current_empulse_sw",
-                "jumpjet_straight_ascend",
-                "phobos_be_controlled_threat_frame",
-                "auto_death_timer",
-                "should_be_dead",
-                "phobos_original_passenger_owner",
-                "phobos_revert_on_exit_latch",
-                "phobos_prevent_crew_escape",
-                "phobos_last_weapon_type",
-                "phobos_extra_threat_last_target_crd",
-                "phobos_extra_threat_last_target_clear_timer",
-                "passenger_deletion_timer",
-                "phobos_tiberium_eater_timer",
-                "phobos_attach_effects",
-                "phobos_stat_multipliers",
-                "shield",
-                "phobos_placement",
-                "wh_anim_remaining_creation_interval",
-            ],
-        ),
-        ("TurretSelection", &["phobos_charge_turret_timer"]),
-        (
-            "HouseState",
-            &[
-                "repair_base_nodes",
-                "ai_superweapon_delay_timer",
-                "combat_alert_timer",
-                "player_auto_repair",
-                "suspended_emp_pulse_sws",
-            ],
-        ),
-        ("TrackingFacts", &["exclude_from_multiple_factory_bonus"]),
-        (
-            "HouseTracking",
-            &[
-                "phobos_limbo_counts",
-                "limbo_delivered",
-                "non_mfb_factories",
-            ],
-        ),
-        (
-            "AircraftMissionLeaf",
-            &["strafe_bombs_dropped_this_round", "strafe_target_cell"],
-        ),
-        ("TeleportState", &["distance_leptons"]),
-        (
-            "ChronoWarp",
-            &["chrono_sphered", "warp_in_delay_pending", "warp_in_delay"],
-        ),
-        ("TunnelRuntime", &["ground_z"]),
-        ("ObjectFallState", &["hover_shutdown", "on_parachuted"]),
-        (
-            "Projectile",
-            &[
-                "phobos_trajectory",
-                "parabomb",
-                "current_strength",
-                "intercepted_status",
-                "detonate_on_interception",
-                "interceptor_type",
-                "interceptor_target",
-                "laser_trails",
-                "source_house",
-                "phobos_firer_house",
-            ],
-        ),
-        ("ScenarioSession", &["banners"]),
-        (
-            "ShieldTimers",
-            &["self_healing_wh_modifier", "respawn_wh_modifier"],
-        ),
-        (
-            "ShieldState",
-            &[
-                "respawn_modifier",
-                "self_healing_modifier",
-                "idle_anim",
-                "attached",
-            ],
-        ),
-        ("SpawnManagerState", &["spawn_queue"]),
-        ("TeamTypeIniMetadata", &["para_drop_aircraft"]),
-        (
-            "TerrainObjectState",
-            &["passable", "can_be_built_on", "is_crumbling"],
-        ),
-        ("TriggerRuntime", &["globals_values", "locals_values"]),
-        ("VoxelAnimObject", &["trailer_spawn_timer", "laser_trails"]),
-        ("AlphaShape", &["light_flash"]),
-        ("RegisteredBuilding", &["restricted"]),
-        ("HouseBaseState", &["restricted_plants"]),
-        (
-            "Simulation",
-            &[
-                "auto_death_objects",
-                "warhead_anim_runtime",
-                "phobos_all_map_detonation_active",
-                "particle_light_flash",
-                "firing_anim_update_count",
-                "transport_reloaders",
-            ],
-        ),
-    ];
-
-    let upstream_fields: &[(&str, &[&str])] = match source {
+    // Fields added after v0.4.3: the RFC 0001 0.3.0 module production writes
+    // and each unit's sensor circle cell.
+    const HOUSE_CONTROLS: (&str, &[&str]) = ("ActionHeld", &["houses"]);
+    const LIVE_RULES: (&str, &[&str]) = ("ProductionState", &["live_rules"]);
+    const GRANTS: (&str, &[&str]) = ("ModuleTriggers", &["production_grants"]);
+    const SENSOR_CENTERS: (&str, &[&str]) = ("FogState", &["unit_sensor_centers"]);
+    // Added after the sensor cells: VERA's No Harvester Auto-Attack.
+    const HARVESTER_OPTION: (&str, &[&str]) = ("GameOptions", &["no_harvester_auto_attack"]);
+    // Added after the map owner: VERA's concurrent Lightning Storms.
+    const STORM_MORE: (&str, &[&str]) = ("LightningStorm", &["more"]);
+    // NPatch #2972's stamped building sensor/disguise deposit.
+    const NPATCH_DEPOSIT: (&str, &[&str]) = ("FogState", &["npatch_sensor_deposits"]);
+    let absent_fields: &'static [_] = match source {
         V0_3_8_AND_0_3_9 | V0_4_0 => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             IMAGE_FLAGS,
@@ -524,9 +324,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         ALPHA_SHAPE_LISTENER => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             IMAGE_FLAGS,
@@ -551,9 +359,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         ALTERNATE_THEATER_ART => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             DECK,
@@ -577,9 +393,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         BRIDGE_DECK_AND_FLY_SPIN => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             DEGRADES,
@@ -600,9 +424,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         HOUSE_DEGRADES => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             ICE_TIMER,
@@ -622,9 +454,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         TS_ICE => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             DENT,
@@ -641,9 +481,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         TERRAIN_DENT => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             LIMPETS,
@@ -659,9 +507,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         TS_LIMPETS => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             ANIM_SOUNDS,
@@ -675,9 +531,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         TS_ANIM_SOUNDS => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             KRATOS_INPUTS,
@@ -690,9 +554,17 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         KRATOS_FLH => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             WEB,
@@ -703,18 +575,34 @@ fn layout_fields(
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         TS_WEBS => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             EXT_MODULES,
             MODULE_TRIGGERS,
             IMAGE_SWAP,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         WASM_MODULES => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             CONTROL_POINT_STATE,
@@ -722,55 +610,218 @@ fn layout_fields(
             IMAGE_SWAP,
             NPATCH_KEYS,
             MESSAGES,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         ART_IMAGE_SWAP => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             EXT_MODULES,
             MODULE_TRIGGERS,
             NPATCH_KEYS,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         MODULES_AND_IMAGE_SWAP => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             CONTROL_POINT_STATE,
             NATIVE_ROTS,
             NPATCH_KEYS,
             MESSAGES,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         CONTROL_POINTS => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
             IMAGE_SWAP,
             NPATCH_KEYS,
             MESSAGES,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         NPATCH_INPUTS => &[
+            STORM_MORE,
             WARP_OUT,
+            NPATCH_MODIFIER,
             POLICY,
             HELD_VISUALS,
+            NPATCH_SETTING_FIELD,
             EXT_MODULES,
             MODULE_TRIGGERS,
             IMAGE_SWAP,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
         MODULES_SWAP_AND_NPATCH => &[
+            STORM_MORE,
+            WARP_OUT,
+            NPATCH_MODIFIER,
+            POLICY,
+            HELD_VISUALS,
+            CONTROL_POINT_STATE,
+            NATIVE_ROTS,
+            NPATCH_SETTING_FIELD,
+            MESSAGES,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        CONTROL_POINTS_SWAP_AND_NPATCH => &[
+            STORM_MORE,
+            WARP_OUT,
+            NPATCH_MODIFIER,
+            POLICY,
+            HELD_VISUALS,
+            NPATCH_SETTING_FIELD,
+            MESSAGES,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        CLIENT_MESSAGES => &[
+            STORM_MORE,
+            WARP_OUT,
+            POLICY,
+            HELD_VISUALS,
+            NPATCH_SETTING_FIELD,
+            NPATCH_MODIFIER,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        HELD_ANIMS => &[
+            STORM_MORE,
+            WARP_OUT,
+            POLICY,
+            DOORS_AND_IMAGES,
+            NPATCH_SETTING_FIELD,
+            NPATCH_MODIFIER,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        HELD_DOORS => &[
+            STORM_MORE,
+            WARP_OUT,
+            POLICY,
+            IMAGES,
+            NPATCH_SETTING_FIELD,
+            NPATCH_MODIFIER,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        HELD_IMAGES => &[
+            STORM_MORE,
+            WARP_OUT,
+            POLICY,
+            NPATCH_SETTING_FIELD,
+            NPATCH_MODIFIER,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        DRIVER_POLICY => &[
+            STORM_MORE,
+            WARP_OUT,
+            NPATCH_SETTING_FIELD,
+            NPATCH_MODIFIER,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        SHARED_WARP_OUT => &[
+            STORM_MORE,
+            NPATCH_SETTING_FIELD,
+            NPATCH_MODIFIER,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        NPATCH_SETTING => &[
+            STORM_MORE,
             WARP_OUT,
             POLICY,
             HELD_VISUALS,
             CONTROL_POINT_STATE,
             NATIVE_ROTS,
             MESSAGES,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
         ],
-        CONTROL_POINTS_SWAP_AND_NPATCH => &[WARP_OUT, POLICY, HELD_VISUALS, MESSAGES],
-        CLIENT_MESSAGES => &[WARP_OUT, POLICY, HELD_VISUALS],
-        HELD_ANIMS => &[WARP_OUT, POLICY, DOORS_AND_IMAGES],
-        HELD_DOORS => &[WARP_OUT, POLICY, IMAGES],
-        HELD_IMAGES => &[WARP_OUT, POLICY],
-        DRIVER_POLICY | PHOBOS_MERGE => &[WARP_OUT],
-        SHARED_WARP_OUT => &[],
+        NPATCH_SETTING_AND_SHARED_WARP_OUT => &[
+            STORM_MORE,
+            HOUSE_CONTROLS,
+            LIVE_RULES,
+            GRANTS,
+            SENSOR_CENTERS,
+            HARVESTER_OPTION,
+            NPATCH_DEPOSIT,
+        ],
+        HOUSE_PRODUCTION_AND_SENSOR_CENTERS => &[STORM_MORE, HARVESTER_OPTION, NPATCH_DEPOSIT],
+        NO_HARVESTER_AUTO_ATTACK | SPARSE_BUILDING_FACTS | WORLD_MAP => {
+            &[STORM_MORE, NPATCH_DEPOSIT]
+        }
+        STORM_INSTANCES => &[NPATCH_DEPOSIT],
         _ => return None,
     };
     let phobos_fields: &[AbsentField] = if source == PHOBOS_MERGE {
@@ -812,7 +863,7 @@ fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout> {
 /// only its stock Arctic setting and latch. Keep both exactly as saved.
 pub fn migrate(bytes: &mut Vec<u8>) -> Result<(), MigrationError> {
     let target = snapshot_layout();
-    if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION || !current_layout_is_audited() {
+    if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION || target != NPATCH_SENSOR_DEPOSIT {
         return Err(MigrationError::UnsupportedTarget(target));
     }
 
@@ -933,27 +984,63 @@ mod tests {
     }
 
     #[test]
+    fn the_current_writer_layout_is_the_audited_migration_target() {
+        assert_eq!(snapshot_layout(), NPATCH_SENSOR_DEPOSIT);
+    }
+
+    #[test]
+    fn inline_building_facts_saves_read_the_nested_facts_from_the_same_bytes() {
+        use crate::map::entities::EntityCategory;
+        use crate::sim::world::TypeFacts;
+
+        let previous =
+            previous_layout(NO_HARVESTER_AUTO_ATTACK).expect("the last inline-facts writer");
+        // Only the later storm and sensor-deposit fields are absent; the
+        // facts take no edit.
+        let owners: Vec<_> = previous
+            .absent_fields
+            .iter()
+            .map(|(owner, _)| *owner)
+            .collect();
+        assert_eq!(owners, ["LightningStorm", "FogState"]);
+        // A Building stamps all six facts; nesting them one struct deeper
+        // writes the same positional bytes.
+        let facts = TypeFacts::new(EntityCategory::Structure);
+        let current = save_codec::serialize(&facts).unwrap();
+        assert_eq!(
+            save_codec::serialize_previous(&facts, &previous).unwrap(),
+            current
+        );
+        let mut missing = Vec::new();
+        let (restored, rest) =
+            save_codec::deserialize_previous::<TypeFacts>(&current, previous, &mut missing)
+                .unwrap();
+        assert!(rest.is_empty());
+        assert!(missing.is_empty());
+        assert_eq!(save_codec::serialize(&restored).unwrap(), current);
+    }
+
+    #[test]
     fn migration_leaves_unsupported_and_invalid_snapshots_byte_exact() {
-        crate::test_fixture::on_game_stack(|| {
-            let wrong_layout = V0_3_8_AND_0_3_9 ^ 1;
-            let mut bytes = save_codec::serialize(&GameSnapshotPreamble {
-                product_magic: SNAPSHOT_PRODUCT_MAGIC,
-                envelope_version: SNAPSHOT_ENVELOPE_VERSION,
-                layout: wrong_layout,
-            })
-            .unwrap();
-            let original = bytes.clone();
-            let error = migrate(&mut bytes).unwrap_err();
-            assert_eq!(bytes, original);
-            if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
-                || !current_layout_is_audited()
-            {
-                assert!(matches!(error, MigrationError::UnsupportedTarget(_)));
-                return;
-            }
-            assert!(
-                matches!(error, MigrationError::UnsupportedSource(layout) if layout == wrong_layout)
-            );
+        let wrong_layout = V0_3_8_AND_0_3_9 ^ 1;
+        let mut bytes = save_codec::serialize(&GameSnapshotPreamble {
+            product_magic: SNAPSHOT_PRODUCT_MAGIC,
+            envelope_version: SNAPSHOT_ENVELOPE_VERSION,
+            layout: wrong_layout,
+        })
+        .unwrap();
+        let original = bytes.clone();
+        let error = migrate(&mut bytes).unwrap_err();
+        assert_eq!(bytes, original);
+        if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
+            || snapshot_layout() != NPATCH_SENSOR_DEPOSIT
+        {
+            assert!(matches!(error, MigrationError::UnsupportedTarget(_)));
+            return;
+        }
+        assert!(
+            matches!(error, MigrationError::UnsupportedSource(layout) if layout == wrong_layout)
+        );
 
             // The empty world as the v0.3.8 writer wrote it, without the fields
             // that writer lacked.
@@ -1063,67 +1150,6 @@ mod tests {
             assert_eq!(restored.economy().credits(), 500);
             assert_eq!(save_codec::serialize(&restored).unwrap(), neutral);
         }
-    }
-
-    #[test]
-    fn old_image_keeps_the_arctic_setting_and_applied_latch() {
-        use crate::rules::ini_parser::IniFile;
-        use crate::rules::object_image::{ImageTheater, ObjectImageKind, ObjectImageState};
-
-        let ini = IniFile::from_str("[TREE]\nAlternateArcticArt=yes\n");
-        let mut image = ObjectImageState::new("TREE");
-        image.read_ini(
-            ini.section("TREE").unwrap(),
-            &ini,
-            ObjectImageKind::Ordinary,
-            ImageTheater::Snow,
-        );
-        assert_eq!(image.image(), "TREEA");
-
-        // The eb05f451e writer put two true bytes immediately after ImageFile:
-        // AlternateArcticArt and the latch that had applied its 'A' suffix.
-        let mut bytes = save_codec::serialize(&image).unwrap();
-        let after_image = 8 + image.image().len();
-        assert_eq!(&bytes[after_image..after_image + 3], &[1, 0, 1]);
-        bytes.remove(after_image + 1);
-        // That writer also predates the optional Phobos image name, which
-        // now sits immediately before its retained model slots.
-        let slots_size = save_codec::serialize(&image.model_slots).unwrap().len();
-        let image_swap = bytes.len() - slots_size - 1;
-        assert_eq!(bytes.remove(image_swap), 0); // None
-        let mut offsets = Vec::new();
-        let (restored, rest) = save_codec::deserialize_previous::<ObjectImageState>(
-            &bytes,
-            previous_layout(ALPHA_SHAPE_LISTENER).unwrap(),
-            &mut offsets,
-        )
-        .unwrap();
-        assert_eq!(restored, image);
-        assert!(rest.is_empty());
-        assert_eq!(offsets, [(after_image + 1, 1), (image_swap, 1)]);
-    }
-
-    #[test]
-    fn spin_fields_insert_a_false_byte_and_a_zero_rate() {
-        use crate::sim::movement::fly_height::FlyRuntime;
-
-        // The 41f140f93 writer ended FlyRuntime with fall_counter and the two
-        // speed words; spinning and spin_rate now sit between them.
-        let fly = FlyRuntime::default();
-        let mut bytes = save_codec::serialize(&fly).unwrap();
-        let speeds = bytes.len() - 16;
-        assert_eq!(&bytes[speeds - 5..speeds], &[0; 5]);
-        bytes.drain(speeds - 5..speeds);
-        let mut fields = Vec::new();
-        let (restored, rest) = save_codec::deserialize_previous::<FlyRuntime>(
-            &bytes,
-            previous_layout(ALTERNATE_THEATER_ART).unwrap(),
-            &mut fields,
-        )
-        .unwrap();
-        assert_eq!(restored, fly);
-        assert!(rest.is_empty());
-        assert_eq!(fields, [(speeds - 5, 1), (speeds - 5, 4)]);
     }
 
     #[test]

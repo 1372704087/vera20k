@@ -9,14 +9,15 @@ use crate::app::frontend::state::FrontendState;
 use crate::app::input::dialog_page::InGameDialog;
 use crate::app::input::ime::ImeState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::state::MatchPresentationState;
-use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::batch::SpriteInstance;
 use crate::render::bit_font::BitFont;
 use crate::render::hud_paint::{HudPaint, Material};
+use crate::render::movie_backdrop::{MovieBackdrop, WidePage};
 use crate::render::scaled_copy::ScaledSurface;
 use crate::render::sidebar_chrome::{SidebarChromeAtlas, SidebarChromeEntry};
 use crate::ui::game_screen::GameScreen;
@@ -71,11 +72,11 @@ pub(crate) fn in_game_shell_size(
     renderer: &RendererState,
     screen: &GameScreen,
     presentation: &MatchPresentationState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> (i32, i32) {
     let (width, height) = crate::app::state::sidebar_frame(
         platform,
-        persistence,
+        settings,
         renderer,
         screen,
         &presentation.sidebar_layout_spec,
@@ -91,12 +92,12 @@ pub(crate) fn in_game_shell_cursor(
     renderer: &RendererState,
     screen: &GameScreen,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> (i32, i32) {
     let (x, y) = match_state.input.cursor_position();
     crate::app::state::sidebar_frame(
         platform,
-        persistence,
+        settings,
         renderer,
         screen,
         &match_state.match_presentation.sidebar_layout_spec,
@@ -131,7 +132,7 @@ pub(crate) fn native_in_game_shell_active(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> bool {
     frontend.screen == crate::app::GameScreen::InGame
         && matches!(
@@ -151,7 +152,7 @@ pub(crate) fn native_in_game_shell_active(
         ) || frontend.skirmish_shell_chrome.is_some())
         && crate::app::presentation::sidebar_render::current_sidebar_chrome(frontend, match_state)
             .is_some_and(|atlas| atlas.in_game_shell.panel_tile.is_some())
-        && current_in_game_shell_layout(platform, renderer, frontend, match_state, persistence)
+        && current_in_game_shell_layout(platform, renderer, frontend, match_state, settings)
             .is_some()
 }
 
@@ -160,7 +161,7 @@ pub(crate) fn current_in_game_shell_layout(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<InGameShellGeometry> {
     let atlas =
         crate::app::presentation::sidebar_render::current_sidebar_chrome(frontend, match_state)?;
@@ -169,7 +170,7 @@ pub(crate) fn current_in_game_shell_layout(
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     // The loaded UIMD switch defaults false, keeping the native top-left
     // placement until a mod turns it on.
@@ -214,10 +215,10 @@ impl<'a> InGamePaint<'a> {
         renderer: &RendererState,
         frontend: &'a FrontendState,
         match_state: &'a MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Self {
         let shell =
-            current_in_game_shell_layout(platform, renderer, frontend, match_state, persistence)
+            current_in_game_shell_layout(platform, renderer, frontend, match_state, settings)
                 .expect("active-game shell geometry");
         let atlas =
             crate::app::presentation::sidebar_render::current_sidebar_chrome(frontend, match_state)
@@ -229,7 +230,7 @@ impl<'a> InGamePaint<'a> {
                 frontend,
                 match_state,
             ),
-            art: background_instances(atlas, shell.layout, shell.width, shell.height),
+            art: background_instances(renderer, frontend, match_state, atlas, &shell),
             controls: Vec::new(),
             texts: Vec::new(),
         }
@@ -269,7 +270,7 @@ impl<'a> InGamePaint<'a> {
         bit_font: &BitFont,
         frontend: &FrontendState,
         match_state: &MatchState,
-        process_assets: &ProcessAssets,
+        strings: &Strings,
         ui: &DialogController,
         ids: &[u16],
         style: super::gui_paint::GuiStyle<'_>,
@@ -280,7 +281,7 @@ impl<'a> InGamePaint<'a> {
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 ui.gui(),
                 root,
                 ids,
@@ -297,7 +298,7 @@ impl<'a> InGamePaint<'a> {
         bit_font: &BitFont,
         frontend: &FrontendState,
         match_state: &MatchState,
-        process_assets: &ProcessAssets,
+        strings: &Strings,
         gui: &vera20k_gui::Gui,
         root: vera20k_gui::NodeId,
         ids: &[u16],
@@ -321,7 +322,7 @@ impl<'a> InGamePaint<'a> {
                 bit_font,
                 frontend,
                 match_state,
-                process_assets,
+                strings,
                 atlas,
                 gui,
                 node,
@@ -350,8 +351,8 @@ pub(super) fn paint_dialog(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     dialog: &InGameDialog,
     extras: impl FnOnce(&mut InGamePaint<'_>, &DialogController),
 ) -> InGameShellFrame {
@@ -383,26 +384,20 @@ pub(super) fn paint_dialog_with_text(
 ) -> InGameShellFrame {
     use crate::ui::shell::in_game_shell::{FOOTER, TITLE};
     let ui = (dialog.ui)(&match_state.match_presentation).expect("the open dialog's controls");
-    let mut paint = InGamePaint::new(platform, renderer, frontend, match_state, persistence);
+    let mut paint = InGamePaint::new(platform, renderer, frontend, match_state, settings);
     let (lower, (key, fallback)) = dialog.lower;
-    let under = dialog.help_under_held.then(|| {
-        in_game_shell_cursor(
-            platform,
-            renderer,
-            &frontend.screen,
-            match_state,
-            persistence,
-        )
-    });
+    let under = dialog
+        .help_under_held
+        .then(|| in_game_shell_cursor(platform, renderer, &frontend.screen, match_state, settings));
     let text_of = |id: i32| -> Option<String> {
         text_override(id).or_else(|| match u16::try_from(id).ok()? {
             TITLE => dialog
                 .title
-                .map(|(key, fallback)| process_assets.csf_label(key, fallback)),
+                .map(|(key, fallback)| strings.label(key, fallback)),
             FOOTER => crate::app::input::dialog_page::help(ui, under)
-                .map(|key| process_assets.csf_label(key, (dialog.help_fallback)(key))),
-            _ => Some(process_assets.csf_label(key, fallback)),
-        })
+                .map(|key| strings.label(key, (dialog.help_fallback)(key))),
+            _ => Some(strings.label(key, fallback)),
+        }
     };
     let style = super::gui_paint::GuiStyle {
         buttons: super::gui_paint::ButtonArt::Side,
@@ -416,7 +411,7 @@ pub(super) fn paint_dialog_with_text(
         bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         ui,
         &[lower, TITLE],
         style,
@@ -427,7 +422,7 @@ pub(super) fn paint_dialog_with_text(
         bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         ui,
         &[FOOTER],
         style,
@@ -467,11 +462,68 @@ fn push_art_scaled(
     });
 }
 
+/// VERA: the player's own picture for the sidebar's side, behind a match's
+/// menus in a window wider than 4:3 ([`FrontendState::wide_menus`]), and
+/// the battlefield it fills. None without one: the side's art shows.
+fn wide_picture<'a>(
+    renderer: &RendererState,
+    frontend: &'a FrontendState,
+    match_state: &MatchState,
+    shell: &InGameShellGeometry,
+) -> Option<(&'a MovieBackdrop, RectPx)> {
+    if !frontend.wide_menus || shell.width * 3 <= shell.height * 4 {
+        return None;
+    }
+    let theme = crate::app::presentation::sidebar_render::current_sidebar_theme(
+        frontend,
+        match_state,
+    );
+    let pictures = &frontend.in_game_pictures;
+    let page = WidePage::in_game(theme);
+    let picture = pictures.own(&renderer.gpu, &renderer.batch_renderer, page)?;
+    Some((picture, shell.layout.with_battlefield_background().background))
+}
+
+/// VERA: the pictures of the match's menus ([`wide_picture`]), from the folder
+/// `[VERA] WideMainMenu=` has as the match starts, with the local side's
+/// read at once: the match's start decodes it, not its first Esc, which
+/// builds the Skirmish shell's art again for the frame it opens in.
+pub(crate) fn prepare_in_game_pictures(
+    renderer: &RendererState,
+    frontend: &mut FrontendState,
+    match_state: &MatchState,
+    settings_dir: Option<&std::path::Path>,
+) {
+    let folder = frontend
+        .wide_menus
+        .then(|| crate::render::movie_backdrop::picture_folder(settings_dir));
+    frontend.in_game_pictures =
+        crate::render::movie_backdrop::PlayerPictures::new(folder.flatten());
+    let theme =
+        crate::app::presentation::sidebar_render::current_sidebar_theme(frontend, match_state);
+    let page = WidePage::in_game(theme);
+    let _ = (frontend.in_game_pictures).own(&renderer.gpu, &renderer.batch_renderer, page);
+}
+
+/// The active-game shell's art; its background only where the compositor
+/// does not draw the player's picture first ([`wide_picture`]).
 pub(super) fn background_instances(
+    renderer: &RendererState,
+    frontend: &FrontendState,
+    match_state: &MatchState,
+    atlas: &SidebarChromeAtlas,
+    shell: &InGameShellGeometry,
+) -> Vec<SpriteInstance> {
+    let pictured = wide_picture(renderer, frontend, match_state, shell).is_some();
+    shell_art_instances(atlas, shell.layout, shell.width, shell.height, pictured)
+}
+
+fn shell_art_instances(
     atlas: &SidebarChromeAtlas,
     layout: InGameShellLayout,
     width: i32,
     height: i32,
+    pictured: bool,
 ) -> Vec<SpriteInstance> {
     let mut out = Vec::new();
     let screen = RectPx::new(0, 0, width, height);
@@ -482,7 +534,7 @@ pub(super) fn background_instances(
     };
     // Original 72F540 order; the background clear is performed by the render
     // pass. The background fills its layout rectangle (`shell_layout`).
-    if let Some(entry) = background {
+    if let Some(entry) = background.filter(|_| !pictured) {
         push_art_scaled(&mut out, entry, layout.background, screen);
     }
     for (part, rect) in [
@@ -554,7 +606,7 @@ pub(super) fn render_in_game_shell_frame(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
     frame: InGameShellFrame,
@@ -564,7 +616,7 @@ pub(super) fn render_in_game_shell_frame(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         frame,
@@ -597,6 +649,13 @@ pub(super) struct ShellFrameOverlay {
     /// A dialog background from the score art's atlas (`SCRBK` under
     /// BC6), drawn before the parent art.
     pub score_backdrop: Option<SpriteInstance>,
+    /// On VERA's wide BC6, whose own picture shows instead of that
+    /// background, around its place. Without one the background stays, and
+    /// its blurred copy fills the window first.
+    pub wide_score: Option<(WidePage, RectPx)>,
+    /// Whose picture a VERA wide page shows, where, and where the blurred
+    /// shell background goes without one, before the parent art.
+    pub wide_background: Option<(WidePage, [RectPx; 2])>,
     /// Map thumbnail from the shared preview cache, below ordinary controls.
     pub preview: Option<SpriteInstance>,
     pub controls: Vec<SpriteInstance>,
@@ -623,7 +682,7 @@ pub(super) fn render_shell_frame(
     renderer: &mut RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
     frame: InGameShellFrame,
@@ -638,7 +697,7 @@ pub(super) fn render_shell_frame(
     let sidebar_frame = matches!(art, ShellFrameArt::Sidebar).then(|| {
         crate::app::state::sidebar_frame(
             platform,
-            persistence,
+            settings,
             renderer,
             &frontend.screen,
             &match_state.match_presentation.sidebar_layout_spec,
@@ -652,16 +711,16 @@ pub(super) fn render_shell_frame(
         let gpu = &renderer.gpu;
         let surface = renderer.in_game_shell_surface.get_or_insert_with(|| {
             ScaledSurface::new(
-                &gpu.device,
+                gpu.device(),
                 "In-Game Shell Surface",
-                gpu.surface_format,
+                gpu.surface_format(),
                 (width, height),
                 Some(wgpu::TextureFormat::Depth32Float),
             )
         });
-        surface.resize(&gpu.device, (width, height));
+        surface.resize(gpu.device(), (width, height));
         surface.place(
-            &gpu.queue,
+            gpu.queue(),
             frame.layout_origin(),
             frame.scale(),
             frame.is_sharp(),
@@ -683,7 +742,7 @@ pub(super) fn render_shell_frame(
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
             super::SHELL_CURSOR_DEPTH,
         )
         .map(|(_, instance)| cursor_raster.map_or(instance, |raster| raster.quad(instance)))
@@ -729,10 +788,54 @@ pub(super) fn render_shell_frame(
         1.0,
         crate::render::batch::DepthAxis::NONE,
     );
-    let backdrop_buffer = overlay
-        .score_backdrop
+    let screen = RectPx::new(0, 0, width as i32, height as i32);
+    let wide_score = overlay.wide_score.and_then(|(page, place)| {
+        let pictures = &control_atlas?.wide_pictures;
+        let depth = super::SHELL_PARENT_BACKGROUND_DEPTH;
+        let picture = pictures.own(gpu, batch, page)?;
+        Some((picture, picture.around_movie(screen, place, depth)))
+    });
+    let score_backdrop = overlay.score_backdrop.filter(|_| wide_score.is_none());
+    let blurred_score = || {
+        overlay.wide_score?;
+        let background = frontend
+            .campaign_score_art
+            .as_ref()?
+            .wide_background
+            .as_ref()?;
+        let quad = background.instance(screen, super::SHELL_PARENT_BACKGROUND_DEPTH);
+        Some((background, vec![quad]))
+    };
+    let wide_score = wide_score.or_else(blurred_score).and_then(|(picture, quads)| {
+        Some((picture, batch.create_instance_buffer(gpu, &quads)?))
+    });
+    let backdrop_buffer = score_backdrop
         .as_ref()
         .and_then(|instance| batch.create_instance_buffer(gpu, &[*instance]));
+    let wide_background = overlay
+        .wide_background
+        .and_then(|(page, [beside_panel, screen])| {
+            let atlas = control_atlas?;
+            let picture = atlas.wide_pictures.get(gpu, batch, page);
+            let blurred = atlas.wide_shell_background.as_ref();
+            picture
+                .map(|picture| (beside_panel, picture))
+                .or(blurred.map(|background| (screen, background)))
+        })
+        .and_then(|(area, background)| {
+            let instance = background.instance(area, super::SHELL_PARENT_BACKGROUND_DEPTH);
+            Some((background, batch.create_instance_buffer(gpu, &[instance])?))
+        });
+    let in_game = (sidebar_frame.as_ref())
+        .and_then(|_| {
+            current_in_game_shell_layout(platform, renderer, frontend, match_state, settings)
+        })
+        .and_then(|shell| {
+            let (picture, area) = wide_picture(renderer, frontend, match_state, &shell)?;
+            let quads = picture.framed(area, super::SHELL_PARENT_BACKGROUND_DEPTH);
+            Some((picture, batch.create_instance_buffer(gpu, &quads)?))
+        });
+    let wide_background = in_game.or(wide_score).or(wide_background);
     let background_buffer = batch.create_instance_buffer(gpu, &instances);
     let control_buffer = batch.create_instance_buffer(gpu, &controls);
     let preview_buffer = overlay
@@ -774,7 +877,7 @@ pub(super) fn render_shell_frame(
     let shell_surface = sidebar_frame.and(renderer.in_game_shell_surface.as_ref());
     let (color, depth) = match shell_surface {
         Some(surface) => (surface.color_view(), surface.depth_view()),
-        None => (&source, &renderer.depth_view),
+        None => (&source, renderer.depth_target.view()),
     };
     let color_load = match art {
         ShellFrameArt::Retained => wgpu::LoadOp::Load,
@@ -784,6 +887,14 @@ pub(super) fn render_shell_frame(
     // Both targets are at least frame-sized (the presenter's is the
     // window's); the frame is their top-left corner.
     pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+    if let Some((background, (buffer, count))) = &wide_background {
+        batch.draw_with_buffer_passthrough(
+            &mut pass,
+            background.batch_texture(),
+            buffer,
+            *count,
+        );
+    }
     if let (Some((buffer, count)), Some(art)) =
         (&backdrop_buffer, frontend.campaign_score_art.as_ref())
     {
@@ -814,23 +925,15 @@ pub(super) fn render_shell_frame(
             overlay.smooth_art,
         );
     }
-    for (draw, buffer) in texts.iter().zip(&text_buffers) {
-        if let Some((buffer, count)) = buffer.as_ref().filter(|_| window_raster.is_none()) {
-            let x = draw.scissor.x.min(shell_width);
-            let y = draw.scissor.y.min(shell_height);
-            let w = draw.scissor.w.min(shell_width - x);
-            let h = draw.scissor.h.min(shell_height - y);
-            if w == 0 || h == 0 {
-                continue;
-            }
-            pass.set_scissor_rect(x, y, w, h);
-            batch.draw_with_buffer_passthrough(
-                &mut pass,
-                renderer.bit_font.atlas(),
-                buffer,
-                *count,
-            );
-        }
+    if window_raster.is_none() {
+        crate::render::shell_text::draw_clipped(
+            &mut pass,
+            batch,
+            renderer.bit_font.atlas(),
+            &texts,
+            &text_buffers,
+            (shell_width, shell_height),
+        );
     }
     pass.set_scissor_rect(0, 0, shell_width, shell_height);
     if let (Some((buffer, count)), Some(atlas), None) =
@@ -844,23 +947,15 @@ pub(super) fn render_shell_frame(
             overlay.smooth_art,
         );
     }
-    for (draw, buffer) in overlay.texts.iter().zip(&overlay_text_buffers) {
-        if let Some((buffer, count)) = buffer.as_ref().filter(|_| window_raster.is_none()) {
-            let x = draw.scissor.x.min(shell_width);
-            let y = draw.scissor.y.min(shell_height);
-            let w = draw.scissor.w.min(shell_width - x);
-            let h = draw.scissor.h.min(shell_height - y);
-            if w == 0 || h == 0 {
-                continue;
-            }
-            pass.set_scissor_rect(x, y, w, h);
-            batch.draw_with_buffer_passthrough(
-                &mut pass,
-                renderer.bit_font.atlas(),
-                buffer,
-                *count,
-            );
-        }
+    if window_raster.is_none() {
+        crate::render::shell_text::draw_clipped(
+            &mut pass,
+            batch,
+            renderer.bit_font.atlas(),
+            &overlay.texts,
+            &overlay_text_buffers,
+            (shell_width, shell_height),
+        );
     }
     if let (Some(buffers), Some(atlas)) = (&zoom_buffers, control_atlas) {
         pass.set_scissor_rect(0, 0, shell_width, shell_height);
@@ -878,7 +973,7 @@ pub(super) fn render_shell_frame(
             encoder,
             label,
             &source,
-            &renderer.depth_view,
+            renderer.depth_target.view(),
             wgpu::LoadOp::Clear(wgpu::Color::BLACK),
             CLEAR_DEPTH,
         );
@@ -889,7 +984,7 @@ pub(super) fn render_shell_frame(
     if matches!(art, ShellFrameArt::Sidebar | ShellFrameArt::Launcher) {
         presenter.stage_cursor_free_composition(
             &renderer.retail_screenshot_frame_cache,
-            &gpu.device,
+            gpu.device(),
             encoder,
             (width, height),
         );
@@ -901,7 +996,7 @@ pub(super) fn render_shell_frame(
             encoder,
             "Shell cursor after retained composition",
             &source,
-            &renderer.depth_view,
+            renderer.depth_target.view(),
             wgpu::LoadOp::Load,
             wgpu::LoadOp::Load,
         );

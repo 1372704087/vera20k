@@ -11,23 +11,23 @@ use crate::ui::wol_chat;
 use crate::ui::wol_lobby::*;
 
 use super::{
-    BoxThen, Runner, Step, awaiting_room, base_names, close_runner, close_wait, created,
-    host_changed, join_picked_lobby, joined, leave_finished, lobby, lobby_dialog, lobby_mut,
-    message_line, modern_lobby, nickname, put_box, refill_games, refill_lobbies, refill_players,
-    request, request_squad, room_not_returned, room_reopened, setup_channel_left, show_box,
-    show_wait, sort_lobby, units, visit_joined, visit_room_left, visit_settles, visit_user_joined,
-    visit_user_left, visiting, watch_refused,
+    BoxThen, Runner, Step, awaiting_room, base_names, check_next_room, close_runner, close_wait,
+    created, host_changed, join_next_room, join_picked_lobby, joined, leave_finished, lobby,
+    lobby_dialog, lobby_mut, message_line, modern_lobby, nickname, put_box, refill_games,
+    refill_lobbies, refill_players, request, request_squad, room_not_returned, room_reopened,
+    setup_channel_left, show_box, show_wait, sort_lobby, units, visit_joined, visit_room_left,
+    visit_settles, visit_user_joined, visit_user_left, visiting, watch_refused,
 };
 use crate::app::PlatformState;
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::shell_wol::WolVisit;
-use crate::audio::sfx::SfxPlayer;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSound, UiSounds, play_ui_sounds};
 use crate::util::config::GameConfig;
 
 /// Lobby events of the service. Events nothing waits for are stale.
@@ -49,12 +49,12 @@ pub(in crate::app::shell_wol) fn service_event(state: &mut AppState, event: WolS
             }
             if kind == GAME_CHANNEL {
                 lobby.games = channels;
-                refill_games(&mut state.frontend, &state.process_assets);
+                refill_games(&mut state.frontend, &state.strings);
                 // The channel-list sink rebuilds an open 0x116's rows.
                 super::buddy::buddies_changed(
                     &mut state.frontend,
                     &state.platform.window,
-                    &state.process_assets,
+                    &state.strings,
                     &state.renderer,
                     false,
                 );
@@ -68,14 +68,17 @@ pub(in crate::app::shell_wol) fn service_event(state: &mut AppState, event: WolS
                         &state.platform.window,
                         &mut state.match_state,
                         &state.process_assets,
+                        &state.strings,
                         &state.renderer,
-                        &state.persistence.options_profile,
+                        &state.settings,
                         &name,
                         true,
                     );
                     if let Some(step) = step {
                         App::apply_step(state, step);
                     }
+                } else if let Some(step) = join_next_room(state) {
+                    App::apply_step(state, step);
                 }
                 return;
             }
@@ -94,11 +97,12 @@ pub(in crate::app::shell_wol) fn service_event(state: &mut AppState, event: WolS
                     &mut state.frontend,
                     &state.platform.window,
                     &state.process_assets,
+                    &state.strings,
                     &state.renderer,
-                    &state.persistence.options_profile,
+                    &state.settings,
                 );
             } else if let Step::ListingLobbies { .. } = lobby.step {
-                show_wait(&mut state.frontend, &state.process_assets, "TXT_JOINLOB");
+                show_wait(&mut state.frontend, &state.strings, "TXT_JOINLOB");
                 let skip_full = state
                     .frontend
                     .wol
@@ -118,6 +122,7 @@ pub(in crate::app::shell_wol) fn service_event(state: &mut AppState, event: WolS
             &mut state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
             &state.renderer,
             joined,
         ),
@@ -192,6 +197,7 @@ pub(in crate::app::shell_wol) fn service_event(state: &mut AppState, event: WolS
                 &mut state.frontend,
                 &mut state.match_state,
                 &state.process_assets,
+                &state.strings,
                 &state.renderer,
                 true,
             )
@@ -237,10 +243,17 @@ pub(in crate::app::shell_wol) fn service_event(state: &mut AppState, event: WolS
             lobby_mut(state.frontend.wol.as_mut())
                 .expect("checked")
                 .matches = matches;
-            refill_games(&mut state.frontend, &state.process_assets);
+            check_next_room(
+                &mut state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &state.strings,
+                &state.renderer,
+            );
+            refill_games(&mut state.frontend, &state.strings);
         }
         WolServiceEvent::WatchRefused(code) => {
-            watch_refused(&mut state.frontend, &state.process_assets, code)
+            watch_refused(&mut state.frontend, &state.strings, code)
         }
         other => log::debug!("WOL event not for the lobby: {other:?}"),
     }
@@ -338,6 +351,7 @@ pub(in crate::app::shell_wol) fn message_received(
     game_config: Option<&GameConfig>,
     match_state: &MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     options_profile: &RetailOptionsProfile,
     message: ReceivedMessage,
@@ -369,6 +383,7 @@ pub(in crate::app::shell_wol) fn message_received(
             game_config,
             match_state,
             process_assets,
+            strings,
             renderer,
             options_profile,
             &from,
@@ -399,6 +414,7 @@ pub(in crate::app::shell_wol) fn message_received(
             frontend,
             match_state,
             process_assets,
+            strings,
             line,
             sent_at,
         );
@@ -408,6 +424,7 @@ pub(in crate::app::shell_wol) fn message_received(
             frontend,
             match_state,
             process_assets,
+            strings,
             line,
             sent_at,
         );
@@ -439,29 +456,19 @@ pub(in crate::app::shell_wol) fn located(
     platform: &PlatformState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     diag: &DiagnosticsState,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     result: Result<WolChannel, u32>,
 ) {
     // 0x007A9986: a pending buddy locate takes any answer first.
-    if super::buddies::located(
-        frontend,
-        &platform.window,
-        process_assets,
-        renderer,
-        &result,
-    ) {
+    if super::buddies::located(frontend, &platform.window, strings, renderer, &result) {
         return;
     }
     // 0x007A997A: with 0xCF in the stack its status takes the answer.
-    if super::page::located(
-        frontend.wol.as_mut(),
-        &platform.window,
-        process_assets,
-        &result,
-    ) {
+    if super::page::located(frontend.wol.as_mut(), &platform.window, strings, &result) {
         return;
     }
     let Some(visit) = frontend.wol.as_ref() else {
@@ -472,14 +479,13 @@ pub(in crate::app::shell_wol) fn located(
     let text = match result {
         Ok(channel) => {
             let room = match channel.lobby_number().filter(|_| channel.kind == 0) {
-                Some(number) => WolLobbyRow::joined_name(
-                    number,
-                    &base_names(frontend.wol.as_ref(), process_assets),
-                ),
+                Some(number) => {
+                    WolLobbyRow::joined_name(number, &base_names(frontend.wol.as_ref(), strings))
+                }
                 None => channel.name.clone(),
             };
             format_csf(
-                &process_assets.csf_text("TXT_USER_FOUND"),
+                &strings.text("TXT_USER_FOUND"),
                 &[CsfArg::Str(&name), CsfArg::Str(&room)],
             )
         }
@@ -489,7 +495,7 @@ pub(in crate::app::shell_wol) fn located(
                 0x0004_0132 => "TXT_USER_FIND_DISABLED",
                 _ => "TXT_USER_NOT_ONLINE",
             };
-            format_csf(&process_assets.csf_text(key), &[CsfArg::Str(&name)])
+            format_csf(&strings.text(key), &[CsfArg::Str(&name)])
         }
     };
     // 0x007AA5D5..0x007AA685: colour [0x7EEF28] = -1; `[0xB76E28]` is
@@ -503,10 +509,11 @@ pub(in crate::app::shell_wol) fn located(
         platform,
         match_state,
         process_assets,
+        strings,
         renderer,
         diag,
-        sfx_player,
-        persistence,
+        sounds,
+        settings,
         line,
     ) {
         log::info!("WOL find result outside a transcript: {text}");
@@ -526,10 +533,11 @@ pub(in crate::app::shell_wol) fn page_result(
     platform: &PlatformState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     diag: &DiagnosticsState,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     result: Result<(), u32>,
 ) {
     let key = match result {
@@ -539,7 +547,7 @@ pub(in crate::app::shell_wol) fn page_result(
         Err(_) => "TXT_PAGEFAILED",
     };
     let line = LanChatLine {
-        text: units(process_assets, key),
+        text: units(strings, key),
         color: u32::MAX,
     };
     if result.is_ok() {
@@ -550,10 +558,11 @@ pub(in crate::app::shell_wol) fn page_result(
             platform,
             match_state,
             process_assets,
+            strings,
             renderer,
             diag,
-            sfx_player,
-            persistence,
+            sounds,
+            settings,
             line,
         );
     }
@@ -589,15 +598,23 @@ pub(in crate::app::shell_wol) fn net_status(state: &mut AppState, status: u32) {
             lobby.pending = None;
             lobby.members.clear();
         }
+        let mut sounds = UiSounds::default();
         crate::app::input::messages::post_wol_connection_lost(
             &state.platform,
             &state.renderer,
             &state.diag,
             &state.frontend,
             &mut state.match_state,
+            &state.strings,
+            &mut sounds,
+            &state.settings,
+        );
+        play_ui_sounds(
+            &state.frontend,
+            &state.match_state,
             &state.process_assets,
             &mut state.audio.sfx_player,
-            &state.persistence,
+            sounds,
         );
         return;
     }
@@ -636,7 +653,7 @@ pub(in crate::app::shell_wol) fn net_status(state: &mut AppState, status: u32) {
         super::buddy::dialog_ended(&mut state.frontend);
         show_box(
             &mut state.frontend,
-            &state.process_assets,
+            &state.strings,
             "TXT_YOURE_DISCON",
             false,
             BoxThen::Close,
@@ -664,7 +681,7 @@ pub(in crate::app::shell_wol) fn net_status(state: &mut AppState, status: u32) {
     // lists as they were, and the runner then closes.
     show_box(
         &mut state.frontend,
-        &state.process_assets,
+        &state.strings,
         "TXT_YOURE_DISCON",
         false,
         BoxThen::Close,
@@ -710,14 +727,15 @@ pub(in crate::app::shell_wol) fn kicked(
         if user.flags & MEMBER_LOCAL != 0 && visiting(state.frontend.wol.as_ref()) {
             let text = format_csf(
                 &state
-                    .process_assets
-                    .csf_text(setup::kicked_key(&state.match_state.session)),
+                    .strings
+                    .text(setup::kicked_key(&state.match_state.session)),
                 &[CsfArg::Str(&channel.name), CsfArg::Str(&by.name)],
             );
             visit_settles(
                 &mut state.frontend,
                 &mut state.match_state,
                 &state.process_assets,
+                &state.strings,
                 &state.renderer,
                 text,
             );
@@ -731,7 +749,7 @@ pub(in crate::app::shell_wol) fn kicked(
         if user.flags & MEMBER_LOCAL != 0 {
             let key = setup::kicked_key(&state.match_state.session);
             let text = format_csf(
-                &state.process_assets.csf_text(key),
+                &state.strings.text(key),
                 &[CsfArg::Str(&channel.name), CsfArg::Str(&by.name)],
             );
             crate::app::shell_lan::append_wol_lobby_chat(
@@ -739,6 +757,7 @@ pub(in crate::app::shell_wol) fn kicked(
                 &mut state.frontend,
                 &state.match_state,
                 &state.process_assets,
+                &state.strings,
                 LanChatLine {
                     text: text.encode_utf16().collect(),
                     color: u32::MAX,
@@ -749,7 +768,7 @@ pub(in crate::app::shell_wol) fn kicked(
             return;
         }
         let text = format_csf(
-            &state.process_assets.csf_text("TXT_USER_KICKED"),
+            &state.strings.text("TXT_USER_KICKED"),
             &[
                 CsfArg::Str(&user.name),
                 CsfArg::Str(&channel.name),
@@ -766,14 +785,14 @@ pub(in crate::app::shell_wol) fn kicked(
     }
     if user.flags & MEMBER_LOCAL != 0 {
         let text = format_csf(
-            &state.process_assets.csf_text("TXT_YOURE_KICKED"),
+            &state.strings.text("TXT_YOURE_KICKED"),
             &[CsfArg::Str(&channel.name), CsfArg::Str(&by.name)],
         );
-        let message = service::message_box(&state.process_assets, text, false);
+        let message = service::message_box(&state.strings, text, false);
         put_box(&mut state.frontend, message, BoxThen::Kicked);
     } else {
         let text = format_csf(
-            &state.process_assets.csf_text("TXT_USER_KICKED"),
+            &state.strings.text("TXT_USER_KICKED"),
             &[
                 CsfArg::Str(&user.name),
                 CsfArg::Str(&channel.name),
@@ -784,6 +803,7 @@ pub(in crate::app::shell_wol) fn kicked(
             &mut state.frontend,
             &state.match_state,
             &state.process_assets,
+            &state.strings,
             &state.renderer,
             text,
         );
@@ -800,6 +820,7 @@ pub(in crate::app::shell_wol) fn channel_ban(
     frontend: &mut FrontendState,
     match_state: &MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     name: &str,
     banned: bool,
@@ -813,10 +834,17 @@ pub(in crate::app::shell_wol) fn channel_ban(
         "TXT_CHAN_UNBAN"
     };
     let text = crate::assets::csf_file::format_csf(
-        &process_assets.csf_text(key),
+        &strings.text(key),
         &[crate::assets::csf_file::CsfArg::Str(name)],
     );
-    message_line(frontend, match_state, process_assets, renderer, text);
+    message_line(
+        frontend,
+        match_state,
+        process_assets,
+        strings,
+        renderer,
+        text,
+    );
 }
 
 /// The page sinks after their gates: the ANSI one (`0x007A9200`) keeps the
@@ -834,10 +862,11 @@ pub(in crate::app::shell_wol) fn page_received(
     platform: &PlatformState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     renderer: &RendererState,
     diag: &DiagnosticsState,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     from: WolMember,
     text: Vec<u16>,
     ansi: bool,
@@ -871,9 +900,9 @@ pub(in crate::app::shell_wol) fn page_received(
             diag,
             frontend,
             match_state,
-            process_assets,
-            sfx_player,
-            persistence,
+            strings,
+            sounds,
+            settings,
             &row,
         );
     } else {
@@ -891,6 +920,7 @@ pub(in crate::app::shell_wol) fn page_received(
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 line,
             );
         } else {
@@ -900,7 +930,5 @@ pub(in crate::app::shell_wol) fn page_received(
     // 0x7A94ED..0x7A9510: with [0xB77E40] the pager gets the Quick Match
     // away text (API+0xEC).
     super::quick_match::page_reply(frontend.wol.as_mut(), &from.name);
-    App::play_shell_rules_sound(frontend, match_state, process_assets, sfx_player, |rules| {
-        rules.general.incoming_message_sound()
-    });
+    sounds.push(UiSound::IncomingMessage);
 }

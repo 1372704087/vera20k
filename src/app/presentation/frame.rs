@@ -461,30 +461,20 @@ pub(crate) struct Place {
     pub(crate) landing_base: i32,
     /// `sim::movement::hover::hover_draw_slope` with the pose's rocking angles.
     pub(crate) hover_draw_slope: u8,
-    /// `sim::movement::motion_query::is_moving_now` at that frame.
-    pub(crate) moving_now: bool,
     /// `sim::movement::motion_query::is_moving`.
     pub(crate) moving: Option<bool>,
-    /// `sim::movement::ground_pose::object_center_xy`.
-    pub(crate) center_xy: [i32; 2],
     /// `object_world_z_leptons` without the map: its exact Z, else its
     /// stored level's.
     pub(crate) world_z_leptons_off_map: i32,
-    /// `sim::movement::turret::facing_toward_target` of its attack target.
-    pub(crate) facing_toward_target: Option<u16>,
+    /// The attack-target facing used by the jumpjet infantry SHP draw.
+    pub(crate) jumpjet_target_facing: Option<u16>,
     /// A Structure's art (`sim::building_art`), for its own type.
     pub(crate) structure: Option<StructureArt>,
     /// Its radio contact 0, the object it talks to.
     pub(crate) contact0: Option<Contact>,
-    /// `presentation::lighting::body_extra_light`.
-    pub(crate) extra_light: i32,
-    /// Infantry5192C9 reads the navigation cell for top lighting.
-    pub(crate) infantry_light_cell: Option<(u16, u16)>,
     /// Its action line's world endpoints
     /// (`target_lines::action_line_endpoints`).
     pub(crate) action_line: Option<crate::app::presentation::target_lines::SelectedActionLine>,
-    /// A Structure's rally line (`target_lines::rally_line_coords`).
-    pub(crate) rally_line: Option<[crate::sim::components::DriveCoord; 2]>,
     /// `Simulation::techno_intent_psychically_detected` by the current
     /// house's detectors.
     pub(crate) psychically_detected: bool,
@@ -542,6 +532,8 @@ pub(crate) struct StructureArt {
     /// How a Wasm module's `DoorOpen` write holds its door drawn
     /// (`Simulation::ext_module_door`).
     pub(crate) module_door: Option<bool>,
+    /// The roof/front choice retained for the current factory Unload.
+    pub(crate) factory_unload_roof: Option<bool>,
 }
 
 impl StructureArt {
@@ -589,6 +581,7 @@ impl StructureArt {
                 }
             }),
             module_door: at.sim.ext_module_door(entity.stable_id()),
+            factory_unload_roof: entity.building_art.factory_unload_roof(),
         })
     }
 }
@@ -596,8 +589,9 @@ impl StructureArt {
 impl Place {
     /// `world_z_leptons` is `object_world_z_leptons` on the live map.
     fn of(entity: &GameEntity, pose: &RenderPose, world_z_leptons: i32, at: &Capture<'_>) -> Self {
+        use crate::rules::locomotor_type::LocomotorKind;
         let sim = at.sim;
-        let display_frame = at.binary_frame.wrapping_sub(1);
+        let locomotor = entity.locomotor.as_ref().map(|loco| loco.active_kind());
         let psychically_detected = at.psychic.as_ref().is_some_and(|(viewer, sites)| {
             sim.techno_intent_psychically_detected(
                 entity.stable_id(),
@@ -630,40 +624,36 @@ impl Place {
                 sim.entities(),
                 Some((at.rules(), sim.interner())),
             ),
-            hover_draw_slope: crate::sim::movement::hover::hover_draw_slope(
-                entity,
-                at.cells.as_ref(),
-                pose.angles,
-            ),
-            moving_now: crate::sim::movement::motion_query::is_moving_now(
-                entity,
-                crate::sim::movement::SpeedRules::new(at.rules(), sim.interner(), sim.houses()),
-                display_frame,
-            ),
+            hover_draw_slope: if locomotor == Some(LocomotorKind::Hover) {
+                crate::sim::movement::hover::hover_draw_slope(
+                    entity,
+                    at.cells.as_ref(),
+                    pose.angles,
+                )
+            } else {
+                0
+            },
             moving: crate::sim::movement::motion_query::is_moving(entity),
-            center_xy: crate::sim::movement::ground_pose::object_center_xy(entity),
-            infantry_light_cell: (entity.category() == EntityCategory::Infantry)
-                .then(|| sim.foot_navigation_coordinate(entity.stable_id()).ok())
-                .flatten()
-                .map(|coord| {
-                    (
-                        crate::util::lepton::lepton_to_cell_packed(coord.x) as u16,
-                        crate::util::lepton::lepton_to_cell_packed(coord.y) as u16,
-                    )
-                }),
             world_z_leptons_off_map: crate::sim::movement::ground_pose::object_world_z_leptons(
                 entity, None,
             ),
-            facing_toward_target: entity.attack_target.target().and_then(|target| {
-                crate::sim::movement::turret::facing_toward_target(entity, &target, sim)
-            }),
+            jumpjet_target_facing: entity
+                .attack_target
+                .target()
+                .filter(|_| {
+                    entity.category() == EntityCategory::Infantry
+                        && locomotor == Some(LocomotorKind::Jumpjet)
+                })
+                .and_then(|target| {
+                    crate::sim::movement::turret::facing_toward_target(
+                        entity,
+                        &target,
+                        sim.entities(),
+                        sim.terrain_objects(),
+                        sim.resolved_terrain(),
+                    )
+                }),
             structure: StructureArt::of(entity, at),
-            extra_light: crate::app::presentation::lighting::body_extra_light(
-                entity,
-                at.rules(),
-                sim,
-                at.cells.as_ref(),
-            ),
             airstrike_designation: AirstrikeDesignation::of(entity, at),
             action_line: draws_action_line
                 .then(|| {
@@ -675,9 +665,6 @@ impl Place {
                     )
                 })
                 .flatten(),
-            rally_line: at.cells.as_ref().and_then(|cells| {
-                crate::app::presentation::target_lines::rally_line_coords(entity, sim, cells)
-            }),
             psychically_detected,
             // Only a Structure's is ever active.
             airstrike_tint_active: entity.category() == EntityCategory::Structure
@@ -719,7 +706,7 @@ impl Seen {
         let sim = at.sim;
         let rules = at.rules();
         let observer = crate::app::presentation::instances::observer_draw_context(
-            sim,
+            sim.client_world(),
             entity,
             at.observer,
             at.observer_id,
@@ -823,15 +810,24 @@ impl ObjectRecord {
             // the frame reaches the screen. Only a Structure holds art.
             building_art: entity.building_art.clone(),
             animation: entity.animation,
-            miner: entity.miner.as_deref().map(|miner| Miner {
-                harvesting: miner.harvesting(),
+            miner: entity.miner().map(|miner| Miner {
+                harvesting_at_rest: miner.harvesting()
+                    && !crate::sim::movement::motion_query::is_moving_now(
+                        entity,
+                        crate::sim::movement::SpeedRules::new(
+                            at.rules(),
+                            at.sim.interner(),
+                            at.sim.houses(),
+                        ),
+                        at.binary_frame.wrapping_sub(1),
+                    ),
             }),
-            cloak: entity.cloak.as_deref().map(|cloak| Cloak {
+            cloak: entity.cloak().map(|cloak| Cloak {
                 state: cloak.state(),
                 depth: cloak.depth(),
             }),
-            capture_manager: entity.capture_manager.as_ref().map(|_| ()),
-            spawn_manager: entity.spawn_manager.as_deref().map(|manager| SpawnManager {
+            capture_manager: entity.capture_manager().map(|_| ()),
+            spawn_manager: entity.spawn_manager().map(|manager| SpawnManager {
                 docked: manager.count_docked_spawns(),
             }),
             invulnerability: entity.invulnerability,
@@ -1107,7 +1103,7 @@ impl crate::render::snapshot::SnapshotObject for ObjectRecord {
         self.seen.visual_character
     }
     fn center_xy(&self) -> [i32; 2] {
-        self.place.center_xy
+        [self.hud.get_coords.x, self.hud.get_coords.y]
     }
     fn screen_position(&self) -> (f32, f32) {
         let [x, y] = self.pose.screen;
@@ -1176,12 +1172,13 @@ impl Mission {
 /// `GameEntity::miner` as drawing reads it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Miner {
-    harvesting: bool,
+    harvesting_at_rest: bool,
 }
 
 impl Miner {
-    pub(crate) fn harvesting(&self) -> bool {
-        self.harvesting
+    /// The ore-gathering overlay reads Is_Moving_Now at the display frame (0x0073D114).
+    pub(crate) fn is_harvesting_at_rest(self) -> bool {
+        self.harvesting_at_rest
     }
 }
 

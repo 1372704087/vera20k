@@ -12,8 +12,11 @@ use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::session::SessionMode;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 use crate::ui::pause_menu::{AbortConfirmAction, resolve_abort_action};
 use crate::ui::shell::abort::{self, AbortButton, AbortLayout, AbortSecondary, abort_layout};
 use crate::ui::shell::page::PageEvent;
@@ -87,7 +90,7 @@ pub(crate) fn current_abort_layout(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<AbortLayout> {
     let secondary = match_state.match_presentation.abort_secondary;
     super::dialog_page::layout(
@@ -95,7 +98,7 @@ pub(crate) fn current_abort_layout(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         |w, h, shell, size| abort_layout(w, h, shell, size, secondary),
     )
 }
@@ -107,9 +110,9 @@ pub(crate) fn sync(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> Option<AbortLayout> {
-    let layout = current_abort_layout(platform, renderer, frontend, match_state, persistence)?;
+    let layout = current_abort_layout(platform, renderer, frontend, match_state, settings)?;
     let nodes = || abort::spec(layout.secondary_kind);
     let rect_of = |id| layout.rect(id);
     DIALOG.sync(
@@ -129,27 +132,37 @@ pub(super) fn pointer(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     down: Option<bool>,
 ) {
-    let Some(layout) = current_abort_layout(platform, renderer, frontend, match_state, persistence)
+    let Some(layout) = current_abort_layout(platform, renderer, frontend, match_state, settings)
     else {
         return;
     };
     let nodes = || abort::spec(layout.secondary_kind);
+    let mut sounds = UiSounds::default();
     let events = DIALOG.route(
         platform,
         renderer,
         frontend,
         match_state,
-        process_assets,
-        &mut audio.sfx_player,
-        persistence,
+        &mut sounds,
+        settings,
         down,
         nodes,
         |id| layout.rect(id),
         super::dialog_page::no_sync,
+    );
+    play_ui_sounds(
+        frontend,
+        match_state,
+        process_assets,
+        &mut audio.sfx_player,
+        sounds,
     );
     for event in events {
         if let PageEvent::Activated(id) = event
@@ -162,8 +175,11 @@ pub(super) fn pointer(
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
                 button,
             );
         }
@@ -179,11 +195,14 @@ pub(crate) fn activate(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
+    strings: &Strings,
     audio: &mut AppAudioRuntime,
-    persistence: &mut PersistenceState,
+    persistence: &PersistenceState,
+    settings: &mut RetailOptionsProfile,
+    startup: &crate::app::startup::Startup,
     button: AbortButton,
 ) {
-    let Some(layout) = current_abort_layout(platform, renderer, frontend, match_state, persistence)
+    let Some(layout) = current_abort_layout(platform, renderer, frontend, match_state, settings)
     else {
         return;
     };
@@ -202,8 +221,11 @@ pub(crate) fn activate(
         frontend,
         match_state,
         process_assets,
+        strings,
         audio,
         persistence,
+        settings,
+        startup,
         resolve_abort_action(action),
     );
 }

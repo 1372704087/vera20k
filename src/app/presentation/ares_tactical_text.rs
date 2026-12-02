@@ -21,10 +21,10 @@
 
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::batch::SpriteInstance;
 use crate::rules::ruleset::RuleSet;
 use crate::ui::game_screen::GameScreen;
@@ -101,12 +101,12 @@ pub(crate) fn build_instances(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
 ) -> (Vec<SpriteInstance>, Vec<SpriteInstance>) {
     if !crate::app::state::active_rules(frontend, match_state).is_some_and(RuleSet::ares)
         || frontend.screen != GameScreen::InGame
-        || (platform.capture_client_size.is_some() && platform.capture_presentation.map_picture)
+        || (platform.capture.running() && platform.capture.map_picture())
     {
         return (Vec::new(), Vec::new());
     }
@@ -115,17 +115,14 @@ pub(crate) fn build_instances(
         let detail = presentation.detail.borrow();
         fps_text(detail.frame_rate(), detail.average_frame_rate())
     });
-    let release_note = process_assets
-        .csf
-        .as_ref()
-        .and_then(|csf| csf.get(RELEASE_NOTE_LABEL));
+    let release_note = strings.table().and_then(|csf| csf.get(RELEASE_NOTE_LABEL));
     let font = &renderer.bit_font;
     let (_, view_height) = crate::app::input::camera::tactical_viewport_size(
         platform,
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     let lines = place_lines(release_note, fps, view_height as i32, |text| {
         let [_, _, width, height] = font.compute_text_rect(text, [0, 0], 0, [0, 0]);
@@ -138,7 +135,7 @@ pub(crate) fn build_instances(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     let mut fills = Vec::with_capacity(lines.len());
     let mut texts = Vec::new();

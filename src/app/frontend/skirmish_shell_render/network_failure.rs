@@ -7,10 +7,11 @@ use super::in_game_shell::{
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::network_failure::{labels, vera_body};
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 
 pub(crate) fn render_network_failure(
     platform: &mut PlatformState,
@@ -18,7 +19,8 @@ pub(crate) fn render_network_failure(
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
@@ -29,8 +31,8 @@ pub(crate) fn render_network_failure(
     let (body, button) = labels(&match_state.sim_runtime);
     let shell_box = crate::ui::shell::modal::ShellBox::notice(
         vera_body(frontend, match_state, process_assets)
-            .unwrap_or_else(|| process_assets.csf_label(body.0, body.1)),
-        process_assets.csf_label(button.0, button.1),
+            .unwrap_or_else(|| strings.label(body.0, body.1)),
+        strings.label(button.0, button.1),
     )
     .on_screen();
     let parts = super::shell_box::skirmish_parts(&shell_box, (width as i32, height as i32));
@@ -75,7 +77,7 @@ pub(crate) fn render_network_failure(
         &renderer.bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         atlas,
         tree,
         &shell_box,
@@ -90,7 +92,7 @@ pub(crate) fn render_network_failure(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         InGameShellFrame {

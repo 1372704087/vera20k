@@ -35,7 +35,6 @@ use crate::audio::music::MusicPlayer;
 use crate::audio::sfx::SfxPlayer;
 use crate::map::basic::BasicSection;
 use crate::map::houses::HouseRoster;
-use crate::render::batch::BatchRenderer;
 use crate::render::bit_font::BitFont;
 use crate::render::gpu::GpuContext;
 use crate::rules::overlay_types::OverlayTypeRegistry;
@@ -52,22 +51,36 @@ pub(crate) mod chrono_screen;
 mod cncnet;
 #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
 mod browser_lifecycle;
+#[cfg(any(
+    target_os = "android",
+    all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+))]
+pub(crate) mod mobile_hud;
 #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
 pub(crate) use cncnet::SpawnAction;
 pub(crate) mod commander_feedback;
 mod cooperative_round;
 #[cfg(feature = "debug-tools")]
 pub(crate) mod debug_tools;
+mod device_loss;
 pub(crate) mod diagnostics;
+#[cfg(target_os = "macos")]
+pub(crate) mod quit_guard;
 /// Which screen the game opens on: the Display list's own translation between
 /// VERA's profile value and the window system's monitors.
 pub(crate) mod display_target;
 mod frame;
 pub mod frontend;
 mod game_data_check;
+#[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+mod graphics_recovery;
 #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
 mod graphics_lost;
 mod handler;
+mod headless;
+#[cfg(target_os = "android")]
+pub use headless::run_map_picture_helper;
+pub(crate) use headless::RunHost;
 mod hidden_run;
 mod in_game;
 mod initialize;
@@ -77,7 +90,11 @@ pub(crate) mod input;
 /// Android's hardware pointing-device bridge (the JNI entry point in the
 /// `vera20k-android` cdylib).
 #[cfg(target_os = "android")]
+pub use input::android_back;
+#[cfg(target_os = "android")]
 pub use input::android_mouse;
+#[cfg(target_os = "android")]
+pub use input::android_stylus;
 pub(crate) mod lan_service;
 pub(crate) mod loading;
 #[cfg(target_os = "macos")]
@@ -104,6 +121,8 @@ pub(crate) mod os_clipboard;
 pub(crate) mod phobos_version;
 pub(crate) mod presentation;
 pub(crate) mod process_assets;
+mod process_exit;
+mod process_random;
 #[cfg(any(feature = "telemetry-dashboard", feature = "perf"))]
 pub(crate) mod process_stats;
 pub(crate) mod radar_movie;
@@ -137,7 +156,9 @@ pub(crate) mod sidebar_projection;
 mod sidebar_projection_tests;
 pub(crate) mod spawn_frame_cost;
 pub(crate) mod spawn_probe;
+mod startup;
 mod state;
+pub(crate) mod strings;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod system_dialog;
 #[cfg(feature = "telemetry-dashboard")]
@@ -148,6 +169,7 @@ pub(crate) mod telemetry_capture;
 pub(crate) mod telemetry_server;
 pub(crate) mod types;
 pub(crate) mod ui_modules;
+pub(crate) mod ui_sound;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub(crate) mod updater;
 pub(crate) mod web_link;
@@ -157,11 +179,10 @@ pub(crate) mod worker;
 /// Main window title. The single-instance gate finds a running copy's window by
 /// this exact title, so `main` hands the same constant to
 /// `util::single_instance::acquire`.
-pub const WINDOW_TITLE: &str = match (crate::rules::PHOBOS_ENABLED, crate::rules::NPBUG_ENABLED) {
-    (true, false) => "VERA20K [Phobos]",
-    (false, false) => "VERA20K",
-    (true, true) => "VERA20K [Phobos+NPBug]",
-    (false, true) => "VERA20K [NPBug]",
+pub const WINDOW_TITLE: &str = if crate::rules::PHOBOS_ENABLED {
+    "VERA20K [Phobos]"
+} else {
+    "VERA20K"
 };
 
 /// Identity stamp shared by the status screen and the telemetry capture. Not a
@@ -407,7 +428,33 @@ impl App {
         app
     }
 
-    pub fn finish_capture(&mut self) -> Result<()> {
+    /// A hidden replay-to-video run still needs the recorded retail folder at
+    /// startup; the hidden session owns the loading, playback and encoder.
+    #[cfg(feature = "video")]
+    pub fn new_replay_video(request: crate::app::frontend::launch::ReplayVideoRequest) -> Self {
+        use crate::app::frontend::launch::ReplayLaunchRequest;
+
+        let mut app = Self::default();
+        app.replay_request = Some(ReplayLaunchRequest {
+            replay: std::sync::Arc::clone(&request.replay),
+            retail_dir: request.retail_dir.clone(),
+            capture_output: None,
+            replay_sha256: request.replay_sha256.clone(),
+            map_beside: request.map_beside.clone(),
+            video: Some(request.clone()),
+        });
+        app.hidden_run = hidden_run::DesktopRun::new(hidden_run::HiddenRun::ReplayVideo(
+            Box::new(crate::app::diagnostics::replay_video::session::ReplayVideoSession::new(
+                request,
+            )),
+        ));
+        app
+    }
+
+    /// The run's end, once the event loop has ended: the error of a launch
+    /// or capture that failed, else the fresh start the run asked for
+    /// (`app::restart`), which `entry::finish` starts once this copy is gone.
+    pub fn finish_run(&mut self) -> Result<Option<crate::app::restart::Restart>> {
         if let Some(error) = self.startup_failure.as_ref().or_else(|| {
             self.state
                 .as_ref()
@@ -416,11 +463,15 @@ impl App {
             anyhow::bail!("{error}");
         }
         match (self.shell_capture.as_mut(), self.hidden_run.as_mut()) {
-            (Some(session), None) => session.take_outcome(),
-            (None, Some(session)) => session.take_outcome(),
-            (None, None) => Ok(()),
+            (Some(session), None) => session.take_outcome()?,
+            (None, Some(session)) => session.take_outcome()?,
+            (None, None) => {}
             (Some(_), Some(_)) => anyhow::bail!("multiple capture modes were active"),
         }
+        Ok(self
+            .state
+            .as_mut()
+            .and_then(|state| state.exit.take_restart()))
     }
 
     /// Save the running match's diagnostic replay once a panic has ended the

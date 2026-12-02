@@ -15,11 +15,11 @@ use crate::app::input::dispatch::selected_stable_ids_in_order;
 use crate::app::input::entity_pick::HoverTargetKindWithId;
 use crate::app::match_runtime::sim_host::SimWrite;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
 use crate::app::types::{HoverTargetKind, OrderMode};
-use crate::audio::sfx::SfxPlayer;
+use crate::app::ui_sound::UiSounds;
 use crate::map::entities::EntityCategory;
 use crate::sim::combat::TargetKind;
 use crate::sim::command::{Command, CommandEnvelope};
@@ -613,9 +613,9 @@ pub(super) fn finish_order(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    sfx_player: &mut Option<SfxPlayer>,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    sounds: &mut UiSounds,
+    settings: &RetailOptionsProfile,
     mut queued: Vec<CommandEnvelope>,
     speaker_id: Option<u64>,
     rally_announce: bool,
@@ -657,8 +657,8 @@ pub(super) fn finish_order(
             diag,
             frontend,
             match_state,
-            process_assets,
-            persistence,
+            strings,
+            settings,
             &selected,
             queued,
             clicked_cell,
@@ -691,6 +691,12 @@ pub(super) fn finish_order(
                 accepted = sim.issue_local_commands(encoded);
             }
             if accepted {
+                // VERA guard zone: any manual context order (including SetRally
+                // on a guarded factory) replaces its automated guard assignment.
+                crate::app::input::guard_zone::cancel_for_commands(
+                    &mut match_state.input,
+                    &feedback,
+                );
                 if let Some(speaker_id) = speaker_id {
                     emit_resolved_order_voice(match_state, speaker_id, &feedback);
                 }
@@ -703,9 +709,9 @@ pub(super) fn finish_order(
                 diag,
                 frontend,
                 match_state,
-                process_assets,
-                sfx_player,
-                persistence,
+                strings,
+                sounds,
+                settings,
             );
         }
         accepted

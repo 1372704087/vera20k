@@ -43,8 +43,8 @@ mod crit_tests;
 pub(crate) mod damage;
 pub(crate) mod damage_multiplier;
 mod damage_incoming;
-pub(crate) mod destruction_effects;
 mod death_plan;
+pub(crate) mod destruction_effects;
 pub(crate) mod detonation_anim;
 mod effects;
 pub mod electric_bolt;
@@ -134,45 +134,15 @@ mod electric_bolt_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
 mod fire_particles_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
+mod fire_plan_tests;
+#[cfg(all(test, tests_sim_combat_d_z))]
 mod fireat_launch_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
 mod garrison_oracle_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
 mod homing_shipyard_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_au_underground_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_burst_sequence_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_delayed_fire_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_detonate_all_map_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_extra_warheads_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_feedback_weapon_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_no_turret_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_omni_fire_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_open_topped_fire_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_open_transport_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_gattling_select_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_shrapnel_trigger_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_shield_weapon_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_shield_armor_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_spawns_crate_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_unlimbo_detonate_tests;
-#[cfg(all(test, tests_sim_combat_d_z))]
-mod phobos_visual_scatter_tests;
+mod kratos_warhead_money_tests;
 // Phobos `ROF.RandomDelay` (`0x006FD0B5`) redraws the full-rearm jitter, so
 // this stock golden only holds without the capability.
 #[cfg(all(test, tests_sim_combat_d_z))]
@@ -199,6 +169,8 @@ mod radiation_beam_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
 mod railgun_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
+mod record_kill_tests;
+#[cfg(all(test, tests_sim_combat_d_z))]
 mod screen_shake_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
 mod shrapnel_chain_tests;
@@ -209,8 +181,8 @@ mod unit_damage_response_tests;
 #[cfg(all(test, tests_sim_combat_d_z))]
 mod walk_attack_tests;
 
-pub use attack_target::{TarCom, TargetKind};
 pub use attack_target::object_distance_to;
+pub use attack_target::{TarCom, TargetKind};
 pub(crate) use attack_target::{resolve_target_coords, target_present};
 pub(crate) use combat_targeting::build_attacker_snapshot;
 pub(crate) use detonation_anim::projectile_impact_cell;
@@ -338,6 +310,9 @@ use crate::util::native_x87::{NativeF32Bits, NativeF64Bits, X87Chop53};
 use super::game_entity::GameEntity;
 #[cfg(any(test, feature = "test-support"))]
 use super::occupancy::OccupancyGrid;
+pub(crate) use projectile_delivery::ares_inviso_obstacle;
+pub(crate) use projectile_delivery::ares_shrapnel_flak_placement;
+pub(crate) use techno_death::building_death_announcement;
 
 /// One Unit's post-Foot Facing slot output for this tick — the write half of
 /// `UnitClass::Facing_Update @ 0x00736990` plus the `Fire_At_Target @

@@ -93,6 +93,7 @@ use reads::{ClientView, LocalFacts};
 use storage::Storage;
 use tree::UiTree;
 
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 pub(crate) use crate::sim::ext_modules::client_reads::Viewer;
 
 /// Module log lines shown in the console per module and render frame; the
@@ -291,6 +292,13 @@ struct CallOutput {
 }
 
 impl UiModules {
+    /// Forget the pictures, drawn on a device that is gone: the nodes name
+    /// them again on the next paint (`App::recover_graphics`).
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    pub(crate) fn forget_art(&mut self) {
+        self.art = Default::default();
+    }
+
     /// What a module's `ItemTooltips` on cameo grid `grid` adds to type
     /// `type_name`'s tooltip (appendix 7.10), for the sidebar's cameo tips.
     pub(crate) fn item_tooltip(
@@ -404,6 +412,8 @@ impl UiModules {
         let outbox = std::mem::take(&mut self.outbox);
         self.local.deliver_outbox(&outbox, view);
         self.local.observe_selection(selected);
+        self.local
+            .observe_placement(inputs.placement, inputs.placement_submits);
         let mut shared = Vec::new();
         self.tree.take_events(&mut shared);
         let mut per_source: Vec<(Source, Vec<ClientEvent>)> = self
@@ -426,7 +436,14 @@ impl UiModules {
                 .unwrap_or_default();
             module.begin_frame();
             if !events.is_empty() {
-                module.events(host, &events)?;
+                let clicks = events
+                    .iter()
+                    .filter(|event| host.tree.module_input(host.source, event))
+                    .count();
+                host.local.begin_input(host.source, &events, clicks);
+                let handled = module.events(host, &events);
+                host.local.end_input();
+                handled?;
             }
             module.render(host, dt, alpha)
         });
@@ -504,7 +521,7 @@ fn viewport(state: &AppState) -> (u32, u32, u32, u32) {
         &state.renderer,
         &state.frontend.screen,
         &state.match_state.match_presentation,
-        &state.persistence,
+        &state.settings,
     )
 }
 
@@ -515,8 +532,20 @@ fn local_inputs(state: &AppState) -> LocalInputs {
         left as f32 + width as f32 / 2.0,
         top as f32 + height as f32 / 2.0,
     );
+    let input = &state.match_state.input;
+    let type_id = |name: &str| {
+        let runtime = state.match_state.sim_runtime.runtime()?;
+        runtime
+            .resources
+            .rules
+            .type_handle(name)
+            .map(|handle| handle.0)
+    };
+    let (submits, submitted) = input.building_placement_submits();
     LocalInputs {
         camera_cell: battlefield_cell(state, centre.0, centre.1),
+        placement: input.armed_building_type().and_then(type_id),
+        placement_submits: (submits, submitted.and_then(type_id)),
     }
 }
 
@@ -678,8 +707,7 @@ pub(crate) fn drop_modules(match_state: &mut MatchState) {
 fn storage_root(state: &AppState) -> PathBuf {
     state
         .platform
-        .game_config
-        .as_ref()
+        .game_config()
         .map(|config| config.paths.wasm_storage_dir())
         .unwrap_or_else(|| PathBuf::from("wasm-storage"))
 }
@@ -845,29 +873,45 @@ fn post_lines(state: &mut AppState, lines: Vec<(String, bool)>) {
     for (line, fault) in lines {
         if fault {
             let text = crate::i18n::tr_fill("VERA:ModuleStopped", &[("reason", &line)]);
+            let mut sounds = UiSounds::default();
             crate::app::input::messages::post_chat_line(
                 &state.platform,
                 &state.renderer,
                 &state.diag,
                 &state.frontend,
                 &mut state.match_state,
-                &state.process_assets,
-                &mut state.audio.sfx_player,
-                &state.persistence,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
                 &name,
                 &text, [1.0, 0.4, 0.4]);
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
+            );
         } else {
+            let mut sounds = UiSounds::default();
             crate::app::input::messages::post_chat_line(
                 &state.platform,
                 &state.renderer,
                 &state.diag,
                 &state.frontend,
                 &mut state.match_state,
-                &state.process_assets,
-                &mut state.audio.sfx_player,
-                &state.persistence,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
                 &name,
                 &line, [1.0, 0.8, 0.4]);
+            play_ui_sounds(
+                &state.frontend,
+                &state.match_state,
+                &state.process_assets,
+                &mut state.audio.sfx_player,
+                sounds,
+            );
         }
     }
 }

@@ -9,9 +9,12 @@ use crate::app::match_runtime::session::SessionMode;
 use crate::app::match_runtime::sim_host::SimWrite;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::state::MatchPresentationState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
+use crate::app::strings::Strings;
+use crate::app::ui_sound::{UiSounds, play_ui_sounds};
 
 impl App {
     /// Return the live Scenario cursor and header to the multiplayer shell.
@@ -124,8 +127,9 @@ impl App {
             &state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &state.persistence,
+            &state.settings,
             wall_ms,
         );
         crate::app::commander_feedback::retire(&mut state.match_state.match_presentation);
@@ -151,8 +155,11 @@ impl App {
             &mut state.frontend,
             &mut state.match_state,
             &state.process_assets,
+            &state.strings,
             &mut state.audio,
-            &mut state.persistence,
+            &state.persistence,
+            &mut state.settings,
+            &state.startup,
         );
         state.match_state.match_presentation.options_page_category = None;
         state.match_state.match_presentation.in_game_menu =
@@ -186,7 +193,7 @@ impl App {
         state.match_state.input.zoom_level = 1.0;
         state.match_state.input.zoom_target = 1.0;
         // The next match starts at HD art's zoom again (`render::hd_switch`).
-        state.renderer.hd_art_zoom_pending = true;
+        state.renderer.hd_art_zoom.ease_next_match();
     }
 
     /// Start_Scenario's inputs for the installed campaign mission again
@@ -199,11 +206,11 @@ impl App {
         let game_speed = match_state
             .sim_runtime
             .runtime()
-            .map_or(profile.game_speed, |runtime| {
+            .map_or(profile.game_speed(), |runtime| {
                 runtime.simulation.session().game_options().game_speed
             });
         Some(campaign.restart(
-            profile.difficulty,
+            profile.difficulty(),
             game_speed,
             &mut crate::app::match_bootstrap::OrdinaryMatchSeedClock,
         ))
@@ -220,8 +227,7 @@ impl App {
     /// VERA starts a fresh clock (unproven, not player-visible until a won
     /// mission's score).
     fn restart_campaign_scenario(state: &mut AppState) {
-        let Some(startup) =
-            Self::prepare_campaign_restart(&state.match_state, &state.persistence.options_profile)
+        let Some(startup) = Self::prepare_campaign_restart(&state.match_state, &state.settings)
         else {
             log::warn!("Restart has no installed campaign start; returning to the shell");
             Self::return_to_main_menu(state);
@@ -307,15 +313,14 @@ impl App {
         diag: &DiagnosticsState,
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
-        process_assets: &ProcessAssets,
-        persistence: &PersistenceState,
+        strings: &Strings,
+        settings: &RetailOptionsProfile,
         audio: &mut AppAudioRuntime,
         active: bool,
     ) {
-        if platform.window_active == active {
+        if !platform.focus.activation_edge(active) {
             return;
         }
-        platform.window_active = active;
         Self::sync_window_movies(
             platform,
             frontend,
@@ -329,8 +334,7 @@ impl App {
         // VERA formation line: its held key's release may never arrive.
         match_state.input.formation_line.clear_key();
         match_state.input.hotkey_modifiers = ModifiersState::empty();
-        platform.live_modifiers = ModifiersState::empty();
-        platform.held_modifier_keys.clear();
+        platform.modifiers.release_all();
         match_state.input.type_select.clear_held();
         crate::app::input::planning_mode::release_on_focus_change(
             platform,
@@ -338,8 +342,8 @@ impl App {
             diag,
             frontend,
             match_state,
-            process_assets,
-            persistence,
+            strings,
+            settings,
         );
         // gamemd-derived: the `WM_ACTIVATEAPP` changed edge at 0x007778AC
         // stops/restores the primary DirectSound output through 0x00407020 /
@@ -354,7 +358,10 @@ impl App {
         if let Some(player) = audio.sfx_player.as_mut() {
             player.set_focus_output_active(active);
         }
-        if platform.pause_on_focus_loss && active && match_state.session_mode().is_single_player() {
+        if platform.focus.pauses_on_focus_loss()
+            && active
+            && match_state.session_mode().is_single_player()
+        {
             // Only the configured freeze leaves a deactivated span to forget:
             // without it the match keeps pacing in the background. Forget the
             // pacing window so exactly one frame runs immediately on return,
@@ -378,7 +385,7 @@ impl App {
         session: SessionMode,
         presentation: &mut MatchPresentationState,
     ) {
-        if !platform.movie_activity(None).runs() {
+        if !platform.focus.movie_activity(None).runs() {
             frontend.main_menu_movie_clock.pause();
         }
         if let Some(movie) = frontend.fullscreen_movie.as_mut() {
@@ -396,10 +403,9 @@ impl App {
         presentation: &mut MatchPresentationState,
         hidden: bool,
     ) {
-        if platform.window_hidden == hidden {
+        if !platform.focus.visibility_edge(hidden) {
             return;
         }
-        platform.window_hidden = hidden;
         Self::sync_window_movies(platform, frontend, session, presentation);
         if !hidden {
             platform.window.request_redraw();
@@ -426,8 +432,11 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &mut ProcessAssets,
+        strings: &mut Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &mut PersistenceState,
+        persistence: &PersistenceState,
+        settings: &mut RetailOptionsProfile,
+        startup: &crate::app::startup::Startup,
     ) {
         use crate::ui::pause_menu::InGameMenuState;
 
@@ -440,8 +449,11 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
             ) || crate::app::input::pause_menu::back_from_options(
                 &mut match_state.match_presentation,
             ))
@@ -454,8 +466,11 @@ impl App {
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             current.on_escape(),
         );
     }
@@ -475,8 +490,11 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &mut PersistenceState,
+        persistence: &PersistenceState,
+        settings: &mut RetailOptionsProfile,
+        startup: &crate::app::startup::Startup,
         next: crate::ui::pause_menu::InGameMenuState,
     ) {
         use crate::ui::pause_menu::InGameMenuState;
@@ -495,8 +513,11 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
             );
         }
         if !next.is_open() {
@@ -511,12 +532,7 @@ impl App {
             // started: the menu's pages draw with it
             // (`native_in_game_shell_active`), so it is back before anything
             // in this frame reads the open state.
-            Self::ensure_skirmish_shell_chrome(
-                renderer,
-                frontend,
-                process_assets,
-                &persistence.options_profile,
-            );
+            Self::ensure_skirmish_shell_chrome(renderer, frontend, process_assets, settings);
         }
         if was_open != will_be_open {
             let locked = crate::app::input::campaign_input::is_locked(match_state);
@@ -582,9 +598,10 @@ impl App {
                 &renderer.performance_overlay,
                 frontend,
                 match_state,
-                process_assets,
-                audio.launcher_audio_available,
-                &persistence.options_profile,
+                strings,
+                startup,
+                audio.launcher_audio_available(),
+                settings,
             );
         }
         if next == InGameMenuState::AbortConfirm {
@@ -666,8 +683,11 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &mut PersistenceState,
+        persistence: &PersistenceState,
+        settings: &mut RetailOptionsProfile,
+        startup: &crate::app::startup::Startup,
         outcome: crate::ui::pause_menu::ModalOutcome,
     ) {
         use crate::ui::pause_menu::ModalOutcome;
@@ -679,8 +699,11 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
                 next,
             ),
             ModalOutcome::LeaveMatch { destruct } => {
@@ -694,8 +717,11 @@ impl App {
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
                     persistence,
+                    settings,
+                    startup,
                 )
             }
             ModalOutcome::Observe => {
@@ -710,8 +736,11 @@ impl App {
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
                     persistence,
+                    settings,
+                    startup,
                     crate::ui::pause_menu::InGameMenuState::Closed,
                 );
             }
@@ -725,8 +754,11 @@ impl App {
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     audio,
                     persistence,
+                    settings,
+                    startup,
                     crate::ui::pause_menu::InGameMenuState::Closed,
                 );
             }
@@ -768,8 +800,11 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &mut PersistenceState,
+        persistence: &PersistenceState,
+        settings: &mut RetailOptionsProfile,
+        startup: &crate::app::startup::Startup,
     ) {
         // The result is already decided and only its commander clip is left.
         // Leaving now cuts that clip: the card, the theme and the score page
@@ -788,8 +823,9 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
-                persistence,
+                settings,
                 wall_ms,
             );
             Self::enter_in_game_menu_state(
@@ -798,8 +834,11 @@ impl App {
                 frontend,
                 match_state,
                 process_assets,
+                strings,
                 audio,
                 persistence,
+                settings,
+                startup,
                 crate::ui::pause_menu::InGameMenuState::Closed,
             );
             return;
@@ -837,8 +876,11 @@ impl App {
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
             persistence,
+            settings,
+            startup,
             crate::ui::pause_menu::InGameMenuState::Closed,
         );
     }
@@ -853,23 +895,25 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         wall_ms: u64,
     ) {
         if Self::house_outcome_wait_pending(&match_state.sim_runtime) {
             return;
         }
         // Remote EXIT senders run DestroyConnection first (0x0064C9B1).
+        let mut sounds = UiSounds::default();
         crate::app::match_runtime::network_match::drain_departures(
             platform,
             renderer,
             diag,
             frontend,
             match_state,
-            process_assets,
-            &mut audio.sfx_player,
-            persistence,
+            strings,
+            &mut sounds,
+            settings,
         );
         crate::app::match_runtime::network_match::post_speed_changes(
             platform,
@@ -877,9 +921,9 @@ impl App {
             diag,
             frontend,
             match_state,
-            process_assets,
-            &mut audio.sfx_player,
-            persistence,
+            strings,
+            &mut sounds,
+            settings,
         );
         crate::app::match_runtime::network_match::post_pause_changes(
             platform,
@@ -887,9 +931,9 @@ impl App {
             diag,
             frontend,
             match_state,
-            process_assets,
-            &mut audio.sfx_player,
-            persistence,
+            strings,
+            &mut sounds,
+            settings,
         );
         crate::app::match_runtime::network_match::post_connection_changes(
             platform,
@@ -897,9 +941,9 @@ impl App {
             diag,
             frontend,
             match_state,
-            process_assets,
-            &mut audio.sfx_player,
-            persistence,
+            strings,
+            &mut sounds,
+            settings,
         );
         crate::app::match_runtime::network_match::post_caught_up(
             platform,
@@ -907,9 +951,16 @@ impl App {
             diag,
             frontend,
             match_state,
+            strings,
+            &mut sounds,
+            settings,
+        );
+        play_ui_sounds(
+            frontend,
+            match_state,
             process_assets,
             &mut audio.sfx_player,
-            persistence,
+            sounds,
         );
         let local_owner = crate::app::input::commands::preferred_local_owner(match_state);
         let local_owner_id = local_owner.as_deref().and_then(|owner| {
@@ -974,8 +1025,9 @@ impl App {
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
-            persistence,
+            settings,
             wall_ms,
         );
         crate::app::commander_feedback::retire(&mut match_state.match_presentation);
@@ -991,7 +1043,8 @@ impl App {
             frontend,
             match_state,
             process_assets,
-            &persistence.options_profile,
+            strings,
+            settings,
             elapsed_seconds,
         )
         .unwrap_or(crate::app::match_runtime::scenario_exit::ScenarioExitDestination::MainMenu);
@@ -1025,9 +1078,10 @@ impl App {
     /// owns its result dialogs, the second reports through cncnet, the third
     /// has `CooperativeResult`.
     fn aborted_score_destination(
-        frontend: &mut crate::app::frontend::state::FrontendState,
-        match_state: &crate::app::match_runtime::state::MatchState,
+        frontend: &crate::app::frontend::state::FrontendState,
+        match_state: &mut crate::app::match_runtime::state::MatchState,
         process_assets: &crate::app::process_assets::ProcessAssets,
+        strings: &crate::app::strings::Strings,
         options_profile: &crate::app::persistence::options_profile::RetailOptionsProfile,
         elapsed_seconds: i32,
     ) -> Option<crate::app::match_runtime::scenario_exit::ScenarioExitDestination> {
@@ -1043,7 +1097,7 @@ impl App {
         }
         // The page numbers itself from this counter, and the natural exit
         // increments before it builds the model.
-        frontend.finished_game_count = frontend.finished_game_count.saturating_add(1);
+        match_state.session.finish_game();
         log::info!("Abort Mission: the score page follows ({elapsed_seconds} s played)");
         Some(
             crate::app::match_runtime::scenario_exit::ScenarioExitDestination::Score {
@@ -1055,6 +1109,7 @@ impl App {
                     frontend,
                     match_state,
                     process_assets,
+                    strings,
                     options_profile,
                     elapsed_seconds,
                 ),
@@ -1087,8 +1142,9 @@ impl App {
         frontend: &mut FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
+        strings: &Strings,
         audio: &mut AppAudioRuntime,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) {
         let wall_ms = crate::app::match_runtime::frame_pacer::wall_clock_ms();
         crate::app::radar_movie::retire(
@@ -1098,8 +1154,9 @@ impl App {
             frontend,
             match_state,
             process_assets,
+            strings,
             audio,
-            persistence,
+            settings,
             wall_ms,
         );
         crate::app::commander_feedback::retire(&mut match_state.match_presentation);
@@ -1208,6 +1265,7 @@ impl App {
                     &state.renderer,
                     &mut state.frontend,
                     &state.process_assets,
+                    &state.strings,
                     model,
                     title,
                     detail,
@@ -1222,6 +1280,7 @@ impl App {
                     &state.renderer,
                     &mut state.frontend,
                     &state.process_assets,
+                    &state.strings,
                     &mut state.audio,
                     model,
                     title,

@@ -53,6 +53,13 @@ SizeLimit=15              ; the largest Size= that may enter
   the placement cursor marks those cells (buildLines `100113D0`,
   IsLinkable `1000D770`; `sim::ares_firestorm`,
   [ares-firestorm.md](ares-firestorm.md)).
+- **Trench frame.** A trench off Construction draws frame 0 at any health
+  and with any occupants, and one sold with a Buildup holds the Buildup's
+  frame 0 instead of running it backwards: the firestorm wall's
+  GetCurrentFrame hook (`100149E0`, hook `0x43EFB3`) takes
+  GetImageFrameIndex (`10011DB0`), which answers 0 for an `IsTrench=`
+  type (`sim::ares_firestorm::ares_static_image_frame`), and DrawBody
+  draws the Buildup at that frame in BState 0.
 - **Trench traversal.** With a trench selected whose occupants could
   fit, the cursor over another building that is `CanBeOccupied=` with
   room, of the same trench kind, and whose Location lies within 256
@@ -137,9 +144,9 @@ SizeLimit=15              ; the largest Size= that may enter
 | `0x509303` | `10015EE0` | HouseClass_AllyWith_unused | not applicable: gamemd `0x005092F0` has no caller |
 | `0x4557BC` | `10016DF0` | BuildingClass_SensorArray_BuildingRedraw | not applicable: marks a cloaked enemy building for redraw; VERA redraws every frame |
 | `0x455923` | `10016DF0` | BuildingClass_SensorArray_BuildingRedraw | not applicable: as above |
-| `0x443414` | `10016F60` | BuildingClass_ActionOnObject | ported: `app::input::context_order::building_object_orders` raises event 0x60 (`AresTrenchRedirectRecord`; handler `Simulation::ares_respond_to_trench_redirect`); its Deactivated arm is `Simulation::click_order_receivers` ([ares-techno-hooks.md](ares-techno-hooks.md)) |
+| `0x443414` | `10016F60` | BuildingClass_ActionOnObject | ported: `app::input::context_order::building_object_orders` raises event 0x60 (`AresTrenchRedirectRecord`; handler `ares_garrison::ares_respond_to_trench_redirect`); its Deactivated arm is `Simulation::click_order_receivers` ([ares-techno-hooks.md](ares-techno-hooks.md)) |
 | `0x44725F` | `100171B0` | BuildingClass_GetActionOnObject_TargetABuilding | ported: `app::input::cursor::capability_cursor_for_hover` and the click release, through `Simulation::ares_can_traverse_to` |
-| `0x4C6CCD` | `1006A540` | Networking_RespondToEvent | ported for 0x60: `decode_native_command_record` keeps the record raw and `apply_command` runs `Simulation::ares_respond_to_trench_redirect`; the 0x61 FirewallToggle arm has no raiser ([ares-firestorm.md](ares-firestorm.md)) |
+| `0x4C6CCD` | `1006A540` | Networking_RespondToEvent | ported for 0x60: `decode_native_command_record` keeps the record raw and `apply_command` runs `ares_garrison::ares_respond_to_trench_redirect`; the 0x61 FirewallToggle arm has no raiser ([ares-firestorm.md](ares-firestorm.md)) |
 | `0x64B704` | `1006A5F0` | sub_64B660_PayloadSize | ported: `sim::command::event_body_len` answers 10 for 0x60 (GetEventPayloadSize `1006A130`); 0x61 has no raiser |
 | `0x64BE83` | `1006A620` | sub_64BDD0_PayloadSize1 | ported: as above, the one payload table serves both directions |
 | `0x64C314` | `1006A660` | sub_64BDD0_PayloadSize2 | ported: as above |

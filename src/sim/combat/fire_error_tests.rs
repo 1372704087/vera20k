@@ -217,6 +217,7 @@ fn facts(input: &Value, ares: bool) -> FireFacts {
     });
     FireFacts {
         ares,
+        npatch: false,
         kratos: flag(&input["kratos"]),
         class,
         frame,
@@ -229,6 +230,7 @@ fn facts(input: &Value, ares: bool) -> FireFacts {
             sinking: flag(&f["sinking"]),
             berserk: flag(&f["berserk"]),
             falling: flag(&f["falling"]),
+            crashing: flag(&f["crashing"]),
             in_open_transport: flag(&f["in_open_transport"]),
             transporter: match f["transporter"].as_str() {
                 None => Transporter::None,
@@ -320,6 +322,11 @@ fn facts(input: &Value, ares: bool) -> FireFacts {
         firer_type: FirerTypeFacts {
             natural: flag(&ft["natural"]),
             pushy: flag(&ft["pushy"]),
+            // The oracle writes no `+0x600` (stock GetFireError reads it only
+            // inside the selector, a verdict here), so every row's firer
+            // holds the constructor 0 and npatch's NavalTargeting=6 arm
+            // (#2961) reaches no row.
+            naval_targeting: 0,
             land_targeting: int(&ft["land_targeting"]),
             mobile_fire: flag(&ft["mobile_fire"]),
             turret_count: int(&ft["turret_count"]),
@@ -361,6 +368,7 @@ fn facts(input: &Value, ares: bool) -> FireFacts {
             chrono_warp_latch: flag(&t["chrono_warp_latch"]),
             bunkered: flag(&t["bunkered"]),
             sinking: flag(&t["sinking"]),
+            crashing: flag(&t["crashing"]),
             tethered: flag(&t["docked"]),
             health: crate::sim::combat::Health::new(int(&t["health"])),
             parasite_lock_until: int(&t["parasite_lock_until"]),

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::app::AppState;
 use crate::app::PlatformState;
+use crate::app::diagnostics::debug_overlays::{DebugOverlay, DebugOverlays};
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::diagnostics::tactical_capture::evidence::{
     ArtifactEvidence, BitmapFontEvidence, BitmapFontSourceEvidence, FinalFingerprint,
@@ -37,7 +38,7 @@ use crate::app::frontend::state::FrontendState;
 use crate::app::match_bootstrap::{MatchSeedClock, MatchSeedSource, StartupSessionClassification};
 use crate::app::match_runtime::sim_host::SimHost;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::render::GameRenderOutput;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
@@ -185,7 +186,7 @@ impl TacticalCaptureSession {
                 &mut state.renderer,
                 &mut state.diag,
                 &mut state.match_state,
-                &state.persistence.options_profile,
+                &state.settings,
             )?;
             let launch = self.request.launch_session();
             if let Some(seed_name) = launch
@@ -201,7 +202,7 @@ impl TacticalCaptureSession {
                     "generated capture requires the normal accepted RandMap.Sed record"
                 );
                 let path = crate::map::source::random_map_dir(
-                    &state.platform.game_config.as_ref().unwrap().paths.ra2_dir,
+                    &state.platform.game_config().unwrap().paths.ra2_dir,
                 )
                 .join(seed_name);
                 let bytes = std::fs::read(&path).context("read capture setup seed")?;
@@ -224,6 +225,7 @@ impl TacticalCaptureSession {
                         &mut state.frontend,
                         &mut state.match_state,
                         &mut state.process_assets,
+                        &state.random,
                         &options,
                         false
                     ),
@@ -241,26 +243,26 @@ impl TacticalCaptureSession {
         profile.check_roster_mode(&state.frontend.skirmish_modes)?;
         let capture = &profile.capture;
         ensure!(
-            state.renderer.gpu.config.width == capture.output_width
-                && state.renderer.gpu.config.height == capture.output_height,
+            state.renderer.gpu.config().width == capture.output_width
+                && state.renderer.gpu.config().height == capture.output_height,
             "tactical surface is {}x{}, expected {}x{}",
-            state.renderer.gpu.config.width,
-            state.renderer.gpu.config.height,
+            state.renderer.gpu.config().width,
+            state.renderer.gpu.config().height,
             capture.output_width,
             capture.output_height
         );
         ensure!(
             capture
                 .surface_formats
-                .contains(&format!("{:?}", state.renderer.gpu.config.format)),
+                .contains(&format!("{:?}", state.renderer.gpu.config().format)),
             "tactical surface format {:?} is outside the sealed profile",
-            state.renderer.gpu.config.format
+            state.renderer.gpu.config().format
         );
         ensure!(
             state
                 .renderer
                 .gpu
-                .config
+                .config()
                 .usage
                 .contains(wgpu::TextureUsages::COPY_SRC),
             "tactical swapchain lacks COPY_SRC readback usage"
@@ -273,8 +275,7 @@ impl TacticalCaptureSession {
 
         let config = state
             .platform
-            .game_config
-            .as_ref()
+            .game_config()
             .context("tactical capture requires a loaded config.toml")?;
         ensure!(
             config.graphics.extra_animations == capture.extra_animations,
@@ -349,10 +350,11 @@ impl TacticalCaptureSession {
             &mut state.process_assets,
             &launch,
         );
-        let correlation = crate::app::match_bootstrap::allocate_match_correlation(
-            &mut state.frontend.next_match_correlation,
-        )
-        .context("allocate tactical match correlation")?;
+        let correlation = state
+            .match_state
+            .session
+            .next_match_correlation()
+            .context("allocate tactical match correlation")?;
         let mut clock = ControlledSeedClock(self.request.seed());
         let startup =
             crate::app::match_bootstrap::prepare_match_startup(correlation, accepted, &mut clock);
@@ -415,6 +417,7 @@ impl TacticalCaptureSession {
                 &mut state.frontend,
                 &mut state.match_state.sim_runtime,
                 &mut state.process_assets,
+                &state.random,
             );
             if let Some(step) = step {
                 crate::app::App::apply_step(state, step);
@@ -956,7 +959,7 @@ impl TacticalCaptureSession {
             }
         }
         let ready_buildings: Vec<String> =
-            production::ready_buildings_for_owner(sim, rules, &owner)
+            production::ready_buildings_for_owner(sim.interner(), sim.production(), rules, &owner)
                 .iter()
                 .map(|ready| sim.interner().resolve(ready.type_id).to_owned())
                 .collect();
@@ -1044,7 +1047,7 @@ impl TacticalCaptureSession {
         frontend: &FrontendState,
         match_state: &mut MatchState,
         process_assets: &ProcessAssets,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         output: &GameRenderOutput,
     ) -> Result<bool> {
         self.render_frames = self.render_frames.saturating_add(1);
@@ -1066,17 +1069,17 @@ impl TacticalCaptureSession {
                 frontend,
                 match_state,
                 process_assets,
-                persistence,
+                settings,
                 output,
             )?
         } else {
             self.render_readiness(
                 platform,
                 renderer,
-                diag,
+                &diag.overlays,
                 frontend,
                 match_state,
-                persistence,
+                settings,
                 output,
             )?
         };
@@ -1094,7 +1097,7 @@ impl TacticalCaptureSession {
                 renderer,
                 frontend,
                 match_state,
-                persistence,
+                settings,
             )?);
             self.readback_started = true;
             Ok(true)
@@ -1107,10 +1110,10 @@ impl TacticalCaptureSession {
         &self,
         platform: &PlatformState,
         renderer: &RendererState,
-        diag: &DiagnosticsState,
+        overlays: &DebugOverlays,
         frontend: &FrontendState,
         match_state: &MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         output: &GameRenderOutput,
     ) -> Result<(bool, Value)> {
         let profile = self.request.profile()?;
@@ -1154,7 +1157,7 @@ impl TacticalCaptureSession {
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
         );
         let insets = match_state
             .match_presentation
@@ -1183,7 +1186,7 @@ impl TacticalCaptureSession {
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
             &crate::app::input::cursor::CursorTargets::read(platform, frontend, match_state),
         )
         .and_then(crate::app::input::cursor::cursor_id_for_feedback)
@@ -1193,7 +1196,7 @@ impl TacticalCaptureSession {
             renderer,
             frontend,
             match_state,
-            persistence,
+            settings,
         ) && cursor_id == CursorId::Default
             && match_state.input.cursor_x == profile.capture.post_load_cursor.x as f32
             && match_state.input.cursor_y == profile.capture.post_load_cursor.y as f32;
@@ -1208,9 +1211,9 @@ impl TacticalCaptureSession {
         let bound_structures_ready = self.bound_structures_ready(&match_state.sim_runtime)?;
         let no_modal_or_debug = !match_state.paused()
             && !frontend.main_menu_dialog_open()
-            && !diag.debug_show_pathgrid
-            && !diag.debug_show_cell_grid
-            && !diag.debug_show_heightmap
+            && !overlays.shows(DebugOverlay::TerrainCosts)
+            && !overlays.shows(DebugOverlay::CellGrid)
+            && !overlays.shows(DebugOverlay::Heightmap)
             && match_state.input.targeting_mode.is_none()
             && match_state.input.building_placement_preview.is_none()
             && match_state
@@ -1375,7 +1378,7 @@ impl TacticalCaptureSession {
         renderer: &RendererState,
         frontend: &FrontendState,
         match_state: &MatchState,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
     ) -> Result<Value> {
         if self.request.map_profile().is_some() {
             return self.map_fingerprint(&match_state.sim_runtime);
@@ -1449,7 +1452,7 @@ impl TacticalCaptureSession {
                         renderer,
                         frontend,
                         match_state,
-                        persistence,
+                        settings,
                         &crate::app::input::cursor::CursorTargets::read(
                             platform,
                             frontend,
@@ -1488,7 +1491,7 @@ impl TacticalCaptureSession {
         frontend: &FrontendState,
         match_state: &MatchState,
         process_assets: &ProcessAssets,
-        persistence: &PersistenceState,
+        settings: &RetailOptionsProfile,
         surface_format: wgpu::TextureFormat,
         pixels: &[u8],
     ) -> Result<()> {
@@ -1505,8 +1508,7 @@ impl TacticalCaptureSession {
             .fingerprint_before_readback
             .as_ref()
             .context("pre-readback fingerprint is absent")?;
-        let after =
-            self.build_fingerprint(platform, renderer, frontend, match_state, persistence)?;
+        let after = self.build_fingerprint(platform, renderer, frontend, match_state, settings)?;
         ensure!(
             before == &after,
             "tactical state changed between encode and readback completion"
@@ -1596,8 +1598,8 @@ impl TacticalCaptureSession {
         let graphics = GraphicsEvidence::from_observations(
             renderer.gpu.capture_adapter_observation(),
             platform.window.scale_factor(),
-            format!("{:?}", renderer.gpu.config.format),
-            [renderer.gpu.config.width, renderer.gpu.config.height],
+            format!("{:?}", renderer.gpu.config().format),
+            [renderer.gpu.config().width, renderer.gpu.config().height],
             bitmap_font,
         )?;
         let script = self

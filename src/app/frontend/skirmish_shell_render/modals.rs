@@ -4,10 +4,10 @@
 
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
-use crate::app::process_assets::ProcessAssets;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::renderer_state::RendererState;
 use crate::app::state::PlatformState;
+use crate::app::strings::Strings;
 use crate::render::batch::SpriteInstance;
 use crate::render::shell_paint;
 use crate::render::skirmish_shell_chrome::{SkirmishShellChromeAtlas, SkirmishShellChromeEntry};
@@ -39,8 +39,8 @@ pub(crate) fn render_saved_game_loading(
     renderer: &mut RendererState,
     frontend: &mut FrontendState,
     match_state: &mut MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     encoder: &mut wgpu::CommandEncoder,
     destination: &wgpu::Texture,
 ) -> anyhow::Result<()> {
@@ -59,7 +59,7 @@ pub(crate) fn render_saved_game_loading(
         .shell_surface_presenter
         .restore_cursor_free_composition(
             &renderer.retail_screenshot_frame_cache,
-            &renderer.gpu.device,
+            renderer.gpu.device(),
             encoder,
             frame,
             renderer.upscale_pass.as_ref(),
@@ -89,7 +89,7 @@ pub(crate) fn render_saved_game_loading(
         false => menu_area(width, height),
     };
     let layout = message_box_parts(1, area);
-    let body = process_assets.csf_label("TXT_LOADING", "Mission is loading. Please wait...");
+    let body = strings.label("TXT_LOADING", "Mission is loading. Please wait...");
     let shell_box = crate::ui::shell::modal::ShellBox::new(
         crate::ui::shell::descriptor::DialogResourceId(0xF0),
         body,
@@ -106,7 +106,7 @@ pub(crate) fn render_saved_game_loading(
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
         false,
     )
     .unwrap_or(crate::render::bit_font::TextRaster::NATIVE);
@@ -121,7 +121,7 @@ pub(crate) fn render_saved_game_loading(
         &renderer.bit_font,
         frontend,
         match_state,
-        process_assets,
+        strings,
         Some(atlas),
         tree,
         &shell_box,
@@ -134,7 +134,7 @@ pub(crate) fn render_saved_game_loading(
         renderer,
         frontend,
         match_state,
-        persistence,
+        settings,
         encoder,
         destination,
         InGameShellFrame {
@@ -219,6 +219,61 @@ pub(super) fn push_choose_map_background_instances(
             OWNERDRAW_BEVEL_DARK_RGB_FROM_PACKED_00807A68,
             SHELL_DROPDOWN_DEPTH - 0.00009,
         );
+    }
+}
+
+/// VERA: the darker grounds of the wide chooser's search box and lists, over
+/// the picture drawn under this batch in place of its background.
+pub(super) fn push_wide_choose_map_list_shades(
+    out: &mut Vec<SpriteInstance>,
+    atlas: &SkirmishShellChromeAtlas,
+    layout: &ChooseMapModalLayout,
+) {
+    let windows = [layout.mode_list, layout.map_search, layout.map_list];
+    push_wide_shades(out, atlas, &windows);
+}
+
+/// VERA: a wide page's darker grounds, `windows`, over its picture.
+pub(super) fn push_wide_shades(
+    out: &mut Vec<SpriteInstance>,
+    atlas: &SkirmishShellChromeAtlas,
+    windows: &[RectPx],
+) {
+    let Some(pixel) = atlas.white_pixel else {
+        return;
+    };
+    for &window in windows {
+        out.push(crate::render::shell_paint::wide_list_shade(
+            pixel,
+            window,
+            SHELL_PARENT_BACKGROUND_DEPTH,
+        ));
+    }
+}
+
+/// VERA: the same ground behind the wide chooser's headings and the author's
+/// name, each as wide as its words.
+pub(super) fn push_wide_choose_map_text_shades(
+    out: &mut Vec<SpriteInstance>,
+    atlas: &SkirmishShellChromeAtlas,
+    bit_font: &crate::render::bit_font::BitFont,
+    controller: &crate::ui::shell::controller::DialogController,
+    layout: &ChooseMapModalLayout,
+) {
+    use crate::ui::skirmish_shell::choose_map_page;
+    let Some(pixel) = atlas.white_pixel else {
+        return;
+    };
+    let factor = layout.scale.factor();
+    for (text, rect, centred) in choose_map_page::shown_texts(controller, layout) {
+        let lines = bit_font.wrap_layout(text, (rect.w as f32 / factor).max(1.0) as u32);
+        let size = [lines.width, lines.height].map(|side| (side as f32 * factor).ceil() as i32);
+        let window = choose_map_page::text_shade(rect, (size[0], size[1]), centred, layout.scale);
+        out.push(crate::render::shell_paint::wide_list_shade(
+            pixel,
+            window,
+            SHELL_PARENT_BACKGROUND_DEPTH,
+        ));
     }
 }
 

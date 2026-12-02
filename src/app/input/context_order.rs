@@ -18,8 +18,6 @@ use crate::app::types::HoverTargetKind;
 #[cfg(test)]
 use crate::app::types::OrderMode;
 #[cfg(test)]
-use crate::map::entities::EntityCategory;
-#[cfg(test)]
 use crate::sim::combat::TargetKind;
 #[cfg(test)]
 use crate::sim::command::Command;
@@ -118,7 +116,7 @@ pub(crate) use action::OrderModifier;
 pub(crate) use action::armed_action;
 use action::armed_action_with;
 pub(crate) use action::attack_action;
-use action::attack_action_with;
+pub(in crate::app::input) use action::attack_action_with;
 pub(super) use action::ctrl_forces_attack_rung;
 pub(super) use action::healer_guards_itself;
 pub(super) use action::healer_object_action;
@@ -139,8 +137,6 @@ pub(super) use building::ares_trench_enter;
 pub(super) use building::building_cell_orders;
 use building::building_click_orders;
 use building::building_selection_click;
-#[cfg(test)]
-use building::selected_rally_producer_ids;
 pub(super) use click_command::ObjectKeyAction;
 use click_command::attack_support_command;
 pub(super) use click_command::cell_guard_area_action;

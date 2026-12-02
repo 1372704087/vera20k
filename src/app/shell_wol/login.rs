@@ -15,8 +15,8 @@ use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
 use crate::app::shell_main_menu::ClientStep;
+use crate::app::ui_sound::UiSounds;
 use crate::app::{App, AppState};
-use crate::audio::sfx::SfxPlayer;
 use crate::render::gpu::GpuContext;
 use crate::ui::shell::controller::DialogController;
 use crate::ui::shell::modal::WolAccountFormLayout;
@@ -24,15 +24,17 @@ use crate::ui::wol_account::{AccountSuccess, POPUP, WolAccountForm};
 use crate::ui::wol_login::*;
 use crate::util::config::GameConfig;
 use winit::keyboard::{KeyCode, ModifiersState};
-use winit::window::Window;
 
 pub(crate) fn login_layout(wol: Option<&WolVisit>, gpu: &GpuContext) -> WolLoginLayout {
-    // The page's own step: the legacy WOL page, or VERA online's entry
-    // chooser or account page.
     let policy = wol
         .and_then(WolVisit::login)
         .map_or(LoginPolicy::Legacy, |login| login.policy);
-    shell_layout::on(gpu, |w, h, scale| WolLoginLayout::new(w, h, scale, policy))
+    shell_layout::on_wide(
+        gpu,
+        super::wide_pages(wol),
+        |w, h, scale| WolLoginLayout::new(w, h, scale, policy),
+        WolLoginLayout::widened,
+    )
 }
 
 /// The open popup's rects on the login page's shell mapping.
@@ -41,11 +43,11 @@ pub(crate) fn account_form_layout(
     gpu: &GpuContext,
 ) -> Option<WolAccountFormLayout> {
     let form = wol?.login()?.account.as_ref()?;
-    let scale = login_layout(wol, gpu).page.scale;
+    let layout = login_layout(wol, gpu);
     Some(crate::ui::shell::modal::wol_account_form_layout_on(
-        POPUP_AREA,
+        layout.popup_area(),
         form.fields.len(),
-        scale,
+        layout.page.scale,
     ))
 }
 
@@ -60,7 +62,7 @@ pub(super) fn open(
     options_profile: &RetailOptionsProfile,
 ) {
     let remembered = super::live_service::remembered_name(frontend.wol.as_ref(), game_config);
-    let last = &options_profile.online_name;
+    let last = options_profile.online_name();
     let Some(visit) = frontend.wol.as_mut() else {
         return;
     };
@@ -73,7 +75,7 @@ pub(super) fn open(
     };
     let online = visit.provider == super::WolProvider::Online;
     let login = if online {
-        WolLoginState::open_online(cx, remembered.as_deref(), Some(last.as_str()))
+        WolLoginState::open_online(cx, remembered.as_deref(), Some(last))
     } else {
         WolLoginState::open(cx)
     };
@@ -288,35 +290,24 @@ pub(super) fn key_press(
 
 pub(super) fn cursor_moved(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
     renderer: &RendererState,
-    sfx_player: &mut Option<SfxPlayer>,
+    sounds: &mut UiSounds,
 ) {
     sync(frontend, renderer);
-    leaf::pointer(
-        frontend,
-        window,
-        match_state,
-        process_assets,
-        sfx_player,
-        Pointer::Move,
-    );
-    // VERA online's chooser: the button under the pointer takes the focus.
-    with_login(frontend, |login, cx| login.pointer_moved(cx.ui));
+    leaf::pointer(frontend, window, match_state, sounds, Pointer::Move);
 }
 
 /// A button on `0x10F` or its popup; the page's close is the returned step.
 #[must_use]
 pub(super) fn mouse(
     frontend: &mut FrontendState,
-    window: &Window,
+    window: &crate::app::state::PlatformWindow,
     game_config: Option<&GameConfig>,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
     renderer: &RendererState,
-    sfx_player: &mut Option<SfxPlayer>,
+    sounds: &mut UiSounds,
     pressed: bool,
 ) -> Option<ClientStep> {
     sync(frontend, renderer);
@@ -324,8 +315,7 @@ pub(super) fn mouse(
         frontend,
         window,
         match_state,
-        process_assets,
-        sfx_player,
+        sounds,
         if pressed { Pointer::Down } else { Pointer::Up },
     );
     let action = with_login(frontend, |login, cx| login.handle(cx, events));

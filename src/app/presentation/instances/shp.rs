@@ -14,7 +14,7 @@ use super::helpers::{
 };
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
-use crate::app::persistence::PersistenceState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::render::draw_plan_lowering::{
     NativeDisplayOrder, ObjectPieceInstance, ObjectTexture, PlannedBuildingPieceInstance,
     PlannedObjects,
@@ -119,7 +119,7 @@ pub(crate) fn shp_inputs<'a>(
     frontend: &'a FrontendState,
     match_state: &'a MatchState,
     process_assets: &'a ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     local_owner: Option<&'a str>,
 ) -> Option<ShpInputs<'a>> {
     let runtime = match_state.sim_runtime.presentation()?;
@@ -130,7 +130,7 @@ pub(crate) fn shp_inputs<'a>(
         renderer,
         &frontend.screen,
         match_state,
-        persistence,
+        settings,
     );
     Some(ShpInputs {
         motion: presentation
@@ -149,7 +149,7 @@ pub(crate) fn shp_inputs<'a>(
         voxel_images: &presentation.voxel_images,
         zshape_skips: &presentation.zshape_skips,
         depth_tested_images: super::units::DepthTestedImages::of(
-            &renderer.vxl_pose_frame_cache,
+            renderer.unit_frame.poses(),
             frontend,
             match_state,
             process_assets,
@@ -170,7 +170,7 @@ pub(crate) fn shp_inputs<'a>(
             .building_zshape
             .as_ref()
             .map(|zshape| zshape.frame_offset),
-        model_frame: Some(&renderer.model_frame),
+        model_frame: Some(renderer.unit_frame.models()),
     })
 }
 
@@ -697,15 +697,12 @@ pub(crate) fn shp_visitor<'a>(
                 art_reg.and_then(|registry| registry.resolve_metadata_entry(type_str, type_str))
             }
         };
-        // `BuildingClass::GetCurrentFrame @ 0x0043EF90` reflects a gate's
-        // BState-0 frame first, then reflects again for Selling. Pass the same
-        // ART GateStages used by the completed-body path into the shared frame owner.
-        let gate_stages = object_type
-            .filter(|object| object.gate)
-            .map(|_| art_entry.map_or(9, |entry| entry.building_gate_stages));
-        // The construction animation's stage is the Buildup frame drawn; the
-        // shared body_frame owner applies the gate and sale reflections.
-        let make_frame = |selling: bool| {
+        // In BState 0 DrawBody draws the Buildup at GetCurrentFrame
+        // (`0x0043EF90`, the capture's `building_art::current_body_frame`):
+        // its LaserFence and FirestormWall tests (Ares: `Firestorm.Wall` and
+        // `IsTrench`, hook `0x43EFB3`), then the construction stage with the
+        // gate and sale reflections.
+        let make_frame = || {
             // A name this short stays inline: the per-frame key allocates nothing.
             let make_key = smol_str::format_smolstr!("{type_str}_MAKE");
             let total_make_frames: u16 = atlas
@@ -716,25 +713,7 @@ pub(crate) fn shp_visitor<'a>(
             if total_make_frames == 0 {
                 return (0, None);
             }
-            let control = entity.building_construction_control();
-            let stage = crate::sim::building_art::body_frame(
-                crate::sim::building_art::BodyFrameInput {
-                    state: 0,
-                    base_frame: entity.construction_stage_value(),
-                    selling,
-                    buildup: [control[0], control[1]],
-                    laser_frame: None,
-                    firestorm_frame: None,
-                    gate_stages,
-                    occupants: None,
-                    tech_level: 0,
-                    ordinary: [[0, 1]; 4],
-                },
-                entity.health,
-                1,
-                0.5,
-                0.25,
-            );
+            let stage = structure_art.map_or(0, |art| art.current_body_frame);
             let frame = stage.clamp(0, i32::from(total_make_frames) - 1) as u16;
             (frame, Some(make_key))
         };
@@ -752,17 +731,16 @@ pub(crate) fn shp_visitor<'a>(
         };
         // DrawBody's gate branch (`0x0043D546..0x0043D68F`) replaces
         // GetCurrentFrame while the gate opens, stands open or closes.
-        let gate_open_frame = match (rules, object_type, current_frame, gate_stages) {
-            (Some(_), Some(_), Some(_), Some(_)) => {
+        let gate_open_frame = match (rules, object_type, current_frame) {
+            (Some(_), Some(object), Some(_)) if object.gate => {
                 structure_art.and_then(|art| art.gate_open_body_frame)
             }
             _ => None,
         };
         let mut body_facing = render_pose.body;
-        let (shp_frame, make_type_id): (u16, Option<smol_str::SmolStr>) = if is_building_up {
-            make_frame(false)
-        } else if is_building_down {
-            make_frame(true)
+        let in_bstate_zero = is_building_up || is_building_down;
+        let (shp_frame, make_type_id): (u16, Option<smol_str::SmolStr>) = if in_bstate_zero {
+            make_frame()
         } else {
             match entity.category() {
                 EntityCategory::Structure => {
@@ -792,6 +770,32 @@ pub(crate) fn shp_visitor<'a>(
                 }
             }
         };
+        // The browser build's picture budget: a build-up draws each of its
+        // frames once, so one read only when drawn would miss every frame.
+        // Its frames still to come are asked for now, and the next hook
+        // reads them with one read of the file
+        // (`render/sprite_atlas_budget.rs`). Those already on a page, or
+        // already asked for, cost a map lookup each.
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if is_building_up && let Some(make) = &make_type_id {
+            let total = atlas
+                .make_frame_counts
+                .get(make.as_str())
+                .copied()
+                .unwrap_or(0);
+            for frame in shp_frame..total {
+                atlas.want(&ShpSpriteKey {
+                    palette_context: crate::render::sprite_atlas::ShpPaletteContext::Legacy,
+                    type_id: make.clone(),
+                    facing: 0,
+                    frame,
+                    house_color: hc,
+                });
+            }
+            // And the finished building's own art, which draws the frame
+            // the build-up ends: kept on its pages, or read, before then.
+            atlas.warm_type(type_str);
+        }
         // Mission Unload's war-factory art ([`factory_unload_art`]).
         let unload_art = (entity.category() == EntityCategory::Structure
             && !is_building_up
@@ -890,16 +894,21 @@ pub(crate) fn shp_visitor<'a>(
             }
         };
         let depth: f32 = base_depth;
-        let extra_light = entity.place.extra_light;
+        let extra_light = crate::app::presentation::lighting::body_extra_light(
+            entity,
+            &runtime.resources.rules,
+            sim,
+            cells.as_ref(),
+        );
         // Infantry5192C9 retains Object5F69C0 -> Foot4DBDF0's navigation
         // Cell for both top-light arms51940A/51943F. A destination alone
         // does not change it: the active locomotor's head/null-current
         // projection (or Tube exit) owns this read. Physical position still
         // owns shroud, depth and the extra's side/ground/height queries.
-        let light_cell = entity
-            .place
-            .infantry_light_cell
-            .unwrap_or((pos.rx(), pos.ry()));
+        let light_cell = match (entity.category(), entity.scene.radar.navigation_cell_words) {
+            (EntityCategory::Infantry, Some((x, y))) => (x as u16, y as u16),
+            _ => (pos.rx(), pos.ry()),
+        };
         let tint = shp_body_tint(input.lighting, light_cell, entity.category(), extra_light);
         // Asked only where it is used: a building's body takes its own
         // light below, so only a voxel turret reads this one.
@@ -911,7 +920,7 @@ pub(crate) fn shp_visitor<'a>(
             )
         };
         let palette_light = if entity.category() == EntityCategory::Structure {
-            let [x, y] = entity.place.center_xy;
+            let crate::sim::components::DriveCoord { x, y, .. } = entity.hud.get_coords;
             let coords_cell = (
                 crate::util::lepton::lepton_to_cell(x) as u16,
                 crate::util::lepton::lepton_to_cell(y) as u16,
@@ -941,7 +950,7 @@ pub(crate) fn shp_visitor<'a>(
             Some(rules) => {
                 crate::app::presentation::lighting::shp_colour_word(entity, sim, rules, || {
                     let cell = if entity.category() == EntityCategory::Structure {
-                        let [x, y] = entity.place.center_xy;
+                        let crate::sim::components::DriveCoord { x, y, .. } = entity.hud.get_coords;
                         ((x / 256) as u16, (y / 256) as u16)
                     } else {
                         (pos.rx(), pos.ry())
@@ -2054,8 +2063,10 @@ mod building_voxel_tests;
 /// The war-factory unload art `BuildingClass::DrawIt @ 0x0043D290` swaps in
 /// while the building's mission (GetMission, vt+0x184) is Unload (0x10). The
 /// roof variants apply when radio contact 0's type is `JumpJet=` (`+0xD94`)
-/// or `BalloonHover=` (`+0xD6A`) (`0x0043D33F..0x0043D381`). A name whose
-/// SHP did not load draws nothing in its place.
+/// or `BalloonHover=` (`+0xD6A`) (`0x0043D33F..0x0043D381`). VERA keeps the
+/// choice an Unload made at its start instead of re-reading contact 0 each
+/// frame (`BuildingArt::factory_unload_roof`). A name whose SHP did not load
+/// draws nothing in its place.
 struct FactoryUnloadArt<'a> {
     /// `DeployingAnim=` or `RoofDeployingAnim=`, with the z adjustment that
     /// replaces `NormalZAdjust=` (-20 at `0x0043D6D3`, -40 at `0x0043D7D6`).
@@ -2080,23 +2091,24 @@ fn factory_unload_art<'a>(
     if !held.unwrap_or(unloading) {
         return None;
     }
-    // `contact0` is radio slot 0's object.
-    let roof = entity
+    // `contact0` is radio slot 0's object. VERA: an Unload keeps the choice it
+    // made at its start, where gamemd switches to the front door once a
+    // Floating Disc releases contact 0 before the door has closed.
+    let live_roof = entity
         .place
         .contact0
         .as_ref()
         .and_then(|product| sim.interner().object_type(product.type_ref, rules))
-        .is_some_and(|object| {
-            // Phobos `BuildingClass_DrawUnderDoorAnim_ExitThroughRoof`
-            // @ 0x43D363 (`Ext/Building/Hooks.cpp:1051-1075`): the produced
-            // unit's `ExitThroughRoof=` overrides the vanilla
-            // `JumpJet || BalloonHover` gate for the roof art pair.
-            if rules.phobos() {
-                object.exits_through_roof()
-            } else {
-                object.jumpjet || object.balloon_hover
-            }
-        });
+        .is_some_and(|object| object.jumpjet || object.balloon_hover);
+    let roof = if unloading {
+        entity
+            .place
+            .structure
+            .and_then(|art| art.factory_unload_roof)
+            .unwrap_or(live_roof)
+    } else {
+        live_roof
+    };
     let door = &art.factory_door;
     let (body, under_door) = if roof {
         (
@@ -2427,7 +2439,12 @@ pub(crate) fn build_building_anim_instances(
         );
         let cell = (building.position.rx(), building.position.ry());
         let tint = grid.building_body_tint_at(cell);
-        let extra_light = building.place.extra_light;
+        let extra_light = crate::app::presentation::lighting::body_extra_light(
+            building,
+            rules,
+            sim,
+            cells.as_ref(),
+        );
         let selected_palette =
             crate::app::presentation::lighting::body_palette_light(grid, cell, extra_light);
         emit_building_anims(
@@ -3145,12 +3162,7 @@ fn resolve_object_shp_frame_with_facing(
                 )
             })
             .filter(|object| object.jumpjet && !object.jumpjet_turn)
-            .filter(|_| {
-                entity.locomotor.as_ref().is_some_and(|loco| {
-                    loco.active_kind() == crate::rules::locomotor_type::LocomotorKind::Jumpjet
-                })
-            })
-            .and(entity.place.facing_toward_target)
+            .and(entity.place.jumpjet_target_facing)
             .unwrap_or(facing);
         // Native EAX remains signed. A negative/wide result cannot alias an
         // unrelated valid frame in the u16 SHP atlas. This is an asset boundary,
@@ -3312,65 +3324,6 @@ mod tests {
     use crate::app::presentation::frame::ObjectRecord;
 
     #[test]
-    fn infantry_draw_selects_the_visual_types_bank_despite_a_building_name_collision() {
-        use crate::map::entities::EntityCategory;
-        use crate::rules::ini_parser::IniFile;
-        use crate::rules::ruleset::RuleSet;
-        use crate::sim::game_entity::GameEntity;
-
-        let rules = RuleSet::from_ini_with_fixed_art_for_test(
-            &IniFile::from_str(
-                "[InfantryTypes]\n0=SHARED\n1=DISGUISE\n[BuildingTypes]\n0=SHARED\n\
-                 [SHARED]\nStrength=100\n[DISGUISE]\nStrength=100\n",
-            ),
-            &IniFile::from_str(
-                "[SHARED]\nSequence=OwnSequence\n[OwnSequence]\nReady=24,1,0\n\
-                 [DISGUISE]\nSequence=DisguiseSequence\n[DisguiseSequence]\nReady=42,1,0\n",
-            ),
-        )
-        .unwrap();
-        let entity = GameEntity::test_default_of_category(
-            1,
-            "SHARED",
-            "Americans",
-            0,
-            0,
-            EntityCategory::Infantry,
-        );
-        assert_eq!(entity.infantry_sprite_pose(), Some((-1, 0)));
-        assert_eq!(
-            rules.object("SHARED").unwrap().category,
-            crate::rules::object_type::ObjectCategory::Building
-        );
-        assert_eq!(
-            super::resolve_object_shp_frame_with_facing(
-                None,
-                Some(&rules),
-                "SHARED",
-                &ObjectRecord::of_test(&entity),
-                0,
-                None,
-            )
-            .map(|(frame, _)| frame),
-            Some(24)
-        );
-        // SelectDrawFrame518DCF..518DFC can substitute the disguise's Type;
-        // the draw caller still owns that visual identity.
-        assert_eq!(
-            super::resolve_object_shp_frame_with_facing(
-                None,
-                Some(&rules),
-                "DISGUISE",
-                &ObjectRecord::of_test(&entity),
-                0,
-                None,
-            )
-            .map(|(frame, _)| frame),
-            Some(42)
-        );
-    }
-
-    #[test]
     fn original_health_ratio_corpus_matches_requested_building_art_transition() {
         for row in crate::sim::health_ratio_fixture::rows() {
             assert_eq!(
@@ -3445,10 +3398,6 @@ pub(crate) use building_anim_translucency_gpu_tests::{PLANT_OWNER, SlotScene};
 #[cfg(all(test, tests_app_presentation_instances))]
 #[path = "building_anim_detail_tests.rs"]
 mod building_anim_detail_tests;
-
-#[cfg(all(test, tests_app_presentation_instances))]
-#[path = "building_anim_detail_order_tests.rs"]
-mod building_anim_detail_order_tests;
 
 #[cfg(all(test, tests_app_presentation_instances))]
 #[path = "anim_detail_delay_tests.rs"]

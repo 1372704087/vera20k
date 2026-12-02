@@ -1,8 +1,9 @@
 # Optional Phobos ore-stage animation hiding
 
-Phobos is in every build; turn it on from a game's data to read Phobos `AnimTypeExt`'s
-`HideIfNoOre.Threshold=` on an `Animations` entry. Default builds keep the
-original test: the anim hides whenever its cell holds no resource value at all.
+This Phobos feature is not ported yet, so no build has it. Once ported, it will
+read Phobos `AnimTypeExt`'s `HideIfNoOre.Threshold=` on an `Animations` entry.
+Default builds keep the original test: the anim hides whenever its cell holds no
+resource value at all.
 
 In `artmd.ini`:
 

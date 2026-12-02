@@ -1,7 +1,7 @@
 # Optional Phobos projectile gravity
 
-Phobos is in every build; turn it on from a game's data to give a projectile its own ballistic gravity
-in place of the global one.
+This Phobos feature is not ported yet, so no build has it. Once ported, it will
+give a projectile its own ballistic gravity in place of the global one.
 
 ```ini
 [SOMEPROJECTILE]              ; a [Projectiles] entry

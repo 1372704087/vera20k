@@ -35,8 +35,7 @@ impl App {
     /// lost Simulation is still resident, retire it, then play the Lose movie.
     pub(super) fn begin_campaign_defeat(state: &mut AppState) {
         let retry =
-            Self::prepare_campaign_restart(&state.match_state, &state.persistence.options_profile)
-                .map(Box::new);
+            Self::prepare_campaign_restart(&state.match_state, &state.settings).map(Box::new);
         let movie = state
             .match_state
             .map_basic
@@ -61,7 +60,8 @@ impl App {
                 &state.renderer,
                 &mut state.frontend,
                 &state.process_assets,
-                &state.persistence.options_profile,
+                &state.strings,
+                &state.settings,
                 defeat,
             ),
         }
@@ -69,14 +69,15 @@ impl App {
 
     /// The Lose movie has returned: ask over the empty shell backdrop.
     pub(super) fn open_campaign_replay_prompt(
-        window: &winit::window::Window,
+        window: &crate::app::state::PlatformWindow,
         renderer: &crate::app::renderer_state::RendererState,
         frontend: &mut crate::app::frontend::state::FrontendState,
         process_assets: &crate::app::process_assets::ProcessAssets,
+        strings: &crate::app::strings::Strings,
         options_profile: &crate::app::persistence::options_profile::RetailOptionsProfile,
         defeat: CampaignDefeat,
     ) {
-        let csf = |key: &str, fallback: &str| process_assets.csf_label(key, fallback);
+        let csf = |key: &str, fallback: &str| strings.label(key, fallback);
         let shell_box = crate::ui::main_menu_dialogs::campaign_replay(&csf);
         Self::destroy_current_shell_dialog(frontend);
         frontend.shell_route = crate::app::shell_route::ShellRoute::MainMenu;

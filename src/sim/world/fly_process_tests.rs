@@ -8,6 +8,7 @@ use crate::map::entities::EntityCategory;
 use crate::map::playfield::PlayfieldBounds;
 use crate::rules::art_data::ArtRegistry;
 use crate::rules::{ini_parser::IniFile, ruleset::RuleSet};
+use crate::sim::aircraft::aircraft_may_leave_map;
 use crate::sim::ammo::TechnoAmmo;
 use crate::sim::combat::{Health, TargetKind};
 use crate::sim::components::{DriveCoord, NavTargetRef};
@@ -20,7 +21,16 @@ use crate::sim::movement::ground_pose;
 use crate::sim::movement::locomotor::LocomotorState;
 use crate::sim::rng::SimRng;
 use crate::sim::world::Simulation;
+use crate::sim::world::command_schedule::take_due_commands;
+use crate::sim::world::fly_orders::fly_stop_order;
+#[cfg(any(test, feature = "test-support"))]
+use crate::sim::world::lifecycle::clear_lifecycle_test_events_for_test;
 use crate::sim::world::lifecycle_tests::{insert_entity, install_common_raw_terrain};
+use crate::sim::world::sim_map_services::set_input_delay_ticks;
+use crate::sim::world::sim_navigation_rebuild::path_grid_snapshot;
+use crate::sim::world::sim_state_access::retain_process_state_for_load;
+#[cfg(any(test, feature = "test-support"))]
+use crate::sim::world::sim_state_access::set_playfield_size_height_for_test;
 use crate::util::fixed_math::SimFixed;
 use crate::util::native_x87::NativeF64Bits;
 
@@ -46,8 +56,8 @@ fn retail_harrier_move_preserves_native_acceleration_across_save() {
         base: 64,
         ..crate::sim::arena_fixture::OPEN_PLAYFIELD
     }));
-    sim.set_playfield_size_height_for_test(Some(64));
-    sim.set_input_delay_ticks(0);
+    set_playfield_size_height_for_test(&mut sim.playfield_size_height, Some(64));
+    set_input_delay_ticks(&mut sim.input_delay_ticks, 0);
     for (kind, house, cell) in [
         ("GAPOWR", "Americans", (40, 48)),
         ("NAPOWR", "Russians", (90, 80)),
@@ -78,7 +88,7 @@ fn retail_harrier_move_preserves_native_acceleration_across_save() {
     for _ in 0..160 {
         let frame = sim.session.binary_frame();
         let before = sim.entities().get(plane).unwrap();
-        let before_xyz = ground_pose::object_location(before, sim.resolved_terrain.as_ref());
+        let before_xyz = ground_pose::object_location(before, sim.map.resolved_terrain.as_ref());
         let before_facing = before.body_facing.current(frame);
         let before_fly = before.locomotor.as_ref().unwrap().fly_runtime().unwrap();
         let before_paid = crate::sim::movement::air_movement::current_fly_speed(
@@ -96,24 +106,24 @@ fn retail_harrier_move_preserves_native_acceleration_across_save() {
                 physical_step + 1
             );
         }
-        let grid = sim.path_grid_snapshot();
+        let grid = path_grid_snapshot(&sim.map.path_grid);
         sim.advance_tick(&commands, Some(&rules), grid.as_deref(), None, 33);
         if let Some(restored) = restored.as_mut() {
             let restored: &mut Simulation = restored;
-            let grid = restored.path_grid_snapshot();
+            let grid = path_grid_snapshot(&restored.map.path_grid);
             restored.advance_tick(&commands, Some(&rules), grid.as_deref(), None, 33);
             let continued = sim.entities().get(plane).unwrap();
             let loaded = restored.entities().get(plane).unwrap();
             assert_eq!(
-                ground_pose::object_location(loaded, restored.resolved_terrain.as_ref()),
-                ground_pose::object_location(continued, sim.resolved_terrain.as_ref())
+                ground_pose::object_location(loaded, restored.map.resolved_terrain.as_ref()),
+                ground_pose::object_location(continued, sim.map.resolved_terrain.as_ref())
             );
             assert_eq!(
                 loaded.locomotor.as_ref().unwrap().fly_runtime(),
                 continued.locomotor.as_ref().unwrap().fly_runtime()
             );
         }
-        commands = sim.take_due_commands();
+        commands = take_due_commands(&sim.session, &mut sim.pending_commands);
         let plane = sim.entities().get(plane).expect("moving Harrier survives");
         if before_paid > 0 {
             // Motion pays the retained pre-tick current before the late ramp.
@@ -124,7 +134,7 @@ fn retail_harrier_move_preserves_native_acceleration_across_save() {
                 before_facing,
                 native_paid[physical_step],
             );
-            let actual = ground_pose::object_location(plane, sim.resolved_terrain.as_ref());
+            let actual = ground_pose::object_location(plane, sim.map.resolved_terrain.as_ref());
             assert_eq!(
                 [actual.x, actual.y],
                 expected,
@@ -152,14 +162,21 @@ fn retail_harrier_move_preserves_native_acceleration_across_save() {
             // Save the live, non-dyadic acceleration state without changing it.
             let bytes = GameSnapshot::save(&sim, 0, 0, "Fly acceleration", 0);
             let mut loaded = GameSnapshot::load(&bytes).unwrap().sim;
-            loaded
-                .retain_process_state_for_load(crate::sim::world::SnapshotProcessState::Live(&sim));
-            *loaded.resolved_terrain = (*sim.resolved_terrain).clone();
+            retain_process_state_for_load(
+                &mut loaded.substrate.raw_cell_occupation,
+                &mut loaded.session,
+                &mut loaded.main_rng,
+                &mut loaded.mapgen_rng,
+                &mut loaded.map.resolved_terrain,
+                &mut loaded.map.shared_cell_dummy,
+                crate::sim::world::SnapshotProcessState::Live(&sim),
+            );
+            *loaded.map.resolved_terrain = (*sim.map.resolved_terrain).clone();
             loaded.restore_after_snapshot_load().unwrap();
             let loaded_plane = loaded.entities().get(plane.stable_id()).unwrap();
             assert_eq!(
-                ground_pose::object_location(loaded_plane, loaded.resolved_terrain.as_ref()),
-                ground_pose::object_location(plane, sim.resolved_terrain.as_ref())
+                ground_pose::object_location(loaded_plane, loaded.map.resolved_terrain.as_ref()),
+                ground_pose::object_location(plane, sim.map.resolved_terrain.as_ref())
             );
             assert_eq!(
                 loaded
@@ -286,7 +303,7 @@ fn fixture(input: &serde_json::Value) -> (Simulation, RuleSet) {
     ));
     *sim.playfield_size_height = Some(64);
     install_common_raw_terrain(&mut sim, 128, 128, 0, None);
-    *sim.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(128, 128));
+    *sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(128, 128));
     *sim.scenario_rng = SimRng::new(31);
     sim.session.set_binary_frame_for_test(frame);
     let [x, y] = ints(&input["cell"], [60, 64]);
@@ -378,7 +395,7 @@ fn fixture(input: &serde_json::Value) -> (Simulation, RuleSet) {
     Simulation::submit_entity_display(
         &sim.interner,
         &mut sim.substrate,
-        &sim.resolved_terrain,
+        &sim.map.resolved_terrain,
         AIRCRAFT,
         &rules,
         None,
@@ -592,7 +609,7 @@ fn frame_mismatch(
 ) -> Option<String> {
     let entity = sim.substrate.entities.get(AIRCRAFT)?;
     let fly = entity.locomotor.as_ref()?.fly_runtime()?;
-    let xyz = ground_pose::object_location(entity, sim.resolved_terrain.as_ref());
+    let xyz = ground_pose::object_location(entity, sim.map.resolved_terrain.as_ref());
     let secondary = entity.barrel_facing.as_ref()?;
     let destination = fly.destination();
     let actual = serde_json::json!({
@@ -648,6 +665,7 @@ fn frame_mismatch(
 /// moving byte, phase flags, cruise mode, mission, lock, playfield latch and
 /// Begin_Landing's refusal, and the Scenario RNG after the last frame.
 #[test]
+#[ignore = "slow; CI runs it"]
 fn fly_process_matches_native_frames() {
     let oracle: serde_json::Value = serde_json::from_str(crate::test_fixture::text(
         "tools/spatial_oracle/fly_process.json",
@@ -825,7 +843,15 @@ fn fly_map_edge_gate_matches_native_rows() {
             sim.substrate.entities.insert(target);
         }
         assert_eq!(
-            sim.aircraft_may_leave_map(AIRCRAFT),
+            aircraft_may_leave_map(
+                sim.playfield_bounds(),
+                &sim.substrate.entities,
+                &sim.terrain_objects,
+                &sim.session,
+                &sim.team_script_vm,
+                sim.map.resolved_terrain.as_ref(),
+                AIRCRAFT
+            ),
             native,
             "{}",
             input["name"]
@@ -841,6 +867,7 @@ fn fly_map_edge_gate_matches_native_rows() {
 /// it. The airfield search's zone calls all ask MovementZone Normal without
 /// bridge resolution, as VERA's does.
 #[test]
+#[ignore = "slow; CI runs it"]
 fn fly_stop_matches_native_rows() {
     use crate::sim::world::fly_orders::FlyStopOrder;
     let oracle: serde_json::Value = serde_json::from_str(crate::test_fixture::text(
@@ -865,7 +892,27 @@ fn fly_stop_matches_native_rows() {
             );
         }
         let (mut sim, rules) = stop_fixture(input);
-        let order = sim.fly_stop_order(AIRCRAFT, &rules);
+        let order = fly_stop_order(
+            sim.playfield_bounds(),
+            sim.playfield_size_height(),
+            &sim.substrate.occupancy,
+            &sim.substrate.raw_cell_occupation,
+            &sim.substrate.entities,
+            &sim.substrate.voxel_anims,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            sim.object_placement_scope.depth(),
+            &mut sim.scenario_rng,
+            &sim.team_script_vm,
+            &sim.houses,
+            sim.map.zone_grid.as_ref(),
+            sim.map.path_grid.as_deref(),
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            AIRCRAFT,
+            &rules,
+        );
         let native = row["calls"].as_array().unwrap();
         let expected = match native.first() {
             None => None,
@@ -926,7 +973,7 @@ fn fly_death_stun_matches_native_rows() {
                 .attack_target
                 .set_for_test(Some(TargetKind::Entity(10 + n)));
         }
-        sim.clear_lifecycle_test_events_for_test();
+        clear_lifecycle_test_events_for_test(&mut sim.lifecycle_test_events);
         sim.stun(AIRCRAFT, crate::sim::world::UninitContext::new(&rules));
         let orders: Vec<_> = sim
             .lifecycle_test_events_for_test()
@@ -998,7 +1045,7 @@ fn a_harrier_powered_off_while_moving_spins_until_power_returns() {
             .current(frame)
     };
     let step = |sim: &mut Simulation| {
-        let grid = sim.path_grid_snapshot();
+        let grid = path_grid_snapshot(&sim.map.path_grid);
         sim.advance_tick(&[], Some(&rules), grid.as_deref(), None, 33);
     };
     let rate = spin(&sim).expect("a moving Fly spins");
@@ -1009,231 +1056,64 @@ fn a_harrier_powered_off_while_moving_spins_until_power_returns() {
         assert_eq!(facing(&sim), before.wrapping_add((turned << 8) as u16));
         assert_eq!(spin(&sim), Some(turned - turned.signum()));
     }
-    sim.techno_reactivate(plane, &rules, &mut FrameEffects::default());
+    sim.techno_reactivate(plane, &rules);
+    sim.apply_call_follow_ups(&rules, &mut FrameEffects::default());
     step(&mut sim);
     assert_eq!(spin(&sim), None);
 }
 
-/// A grounded aircraft returning to its pad, for the two Phobos hooks: type
-/// `RETURN` with `ExtendedAircraftMissions.<key>=<value>`, its dock `+0x6CC`
-/// and NavCom (`Foot+0x5A4`) both the pad. `pad_extra` appends rules keys to
-/// the `[PAD]` section.
-fn phobos_returning_aircraft(
-    key: &str,
-    value: bool,
-    docks: i32,
-    pad_extra: &str,
-) -> (Simulation, RuleSet, u64, DriveCoord) {
-    let rules = RuleSet::from_ini(&IniFile::from_str(&format!(
-        "[General]\nFlightLevel=1500\nPoseDir=0\n\
-         [AircraftTypes]\n0=RETURN\n[BuildingTypes]\n0=PAD\n\
-         [RETURN]\nStrength=150\nSpeed=14\nAmmo=1\nLandable=yes\n\
-         AirportBound=yes\nFighter=yes\nSlowdownDistance=1000\nDock=PAD\n\
-         Locomotor={{4A582746-9839-11d1-B709-00A024DDAFD1}}\n\
-         ExtendedAircraftMissions.{key}={}\n\
-         [PAD]\nStrength=500\nHelipad=yes\nNumberOfDocks={docks}\n{pad_extra}",
-        if value { "yes" } else { "no" },
-    )))
-    .expect("rules");
-    let mut sim = Simulation::new();
-    let owner = sim.interner.intern("Americans");
-    sim.houses
-        .register(crate::sim::house_state::HouseState::new(
-            owner, 0, None, true, 0, 10,
-        ));
-    let pad = sim
-        .spawn_object("PAD", "Americans", 12, 10, 0, &rules)
-        .expect("pad");
+/// Reactivate (`0x0070FBE0`) resets orders to Guard before Power_On, so the
+/// re-target its null destination makes through Fly's Stop_Moving
+/// (`0x004CCFD0`) reaches Move_To while the Fly is still unpowered, and
+/// Move_To refuses it (`0x004CCD35`): a Fly heading elsewhere keeps its
+/// destination.
+#[test]
+fn a_fly_reactivated_while_heading_elsewhere_keeps_its_destination() {
+    use crate::sim::world::FrameEffects;
+    let Some(rules) = crate::rules::retail_ini_fixture::retail_unlayered_rules_with_art() else {
+        return;
+    };
+    let mut sim = crate::sim::arena_fixture::rival_arena_with_size(&rules, 17, 128);
     let plane = sim
-        .spawn_object("RETURN", "Americans", 10, 10, 0, &rules)
-        .expect("aircraft");
-    sim.substrate.set_aircraft_dock(plane, Some(pad));
-    let entity = sim.substrate.entities.get_mut(plane).unwrap();
-    entity.seldom.radio_contacts.insert(pad);
-    entity
-        .navigation
-        .set_nav_com_for_test(Some(NavTargetRef::object(pad)));
-    // The pad's coordinate: its own cell's centre, the destination the Fly
-    // holds while it returns.
-    let dock = DriveCoord {
-        x: 12 * 256 + 128,
-        y: 10 * 256 + 128,
-        z: 0,
-    };
-    let fly = entity
-        .locomotor
-        .as_mut()
-        .unwrap()
-        .fly_runtime_mut()
+        .spawn_object("ORCA", "Americans", 50, 64, 0, &rules)
         .unwrap();
-    *fly = serde_json::from_value::<FlyRuntime>(serde_json::json!({
-        "target_height": 1500,
-        "taking_off": false,
-        "landing": false,
-        "destination": [dock.x, dock.y, dock.z],
-        "cruise_mode": false,
-        "moving": true,
-        "airport_bound": true,
-    }))
-    .unwrap();
-    (sim, rules, plane, dock)
-}
-
-/// Phobos `FlyLocomotionClass_FlightUpdate_SetPrimaryFacing`
-/// (`Ext/Aircraft/Hooks.cpp:596-676`, hook `0x4CF190`): with `RearApproach`
-/// off the heading aims at the dock; on, the destination shifts three cells
-/// sideways (the landing face is south, the bearing east puts it on the west
-/// side) so the heading curves in.
-#[test]
-fn rear_approach_offsets_the_landing_destination() {
-    let heading = |value: bool| {
-        let (mut sim, rules, plane, dock) = phobos_returning_aircraft("RearApproach", value, 1, "");
-        let frame = sim.session.binary_frame();
-        let owner = ground_pose::object_get_coords(
-            sim.substrate.entities.get(plane).unwrap(),
-            sim.resolved_terrain.as_ref(),
-        );
-        sim.fly_horizontal_step(
-            plane,
-            dock,
-            true,
-            &rules,
-            None,
-            &mut crate::sim::world::FrameEffects::empty(),
-        );
-        let facing = sim
-            .substrate
-            .entities
+    sim.assign_aircraft_destination(
+        plane,
+        Some(NavTargetRef::Cell { rx: 100, ry: 64 }),
+        &rules,
+        &mut FrameEffects::default(),
+    );
+    let destination = |sim: &Simulation| {
+        sim.entities()
             .get(plane)
             .unwrap()
-            .body_facing
-            .current(frame);
-        (facing, owner)
-    };
-    let (stock, owner) = heading(false);
-    assert_eq!(
-        stock,
-        crate::util::direction_tables::facing16_between(
-            [owner.x, owner.y],
-            [12 * 256 + 128, 10 * 256 + 128]
-        ),
-        "off keeps the stock heading at the dock"
-    );
-    let (rear, _) = heading(true);
-    assert_eq!(
-        rear,
-        crate::util::direction_tables::facing16_between(
-            [owner.x, owner.y],
-            [12 * 256 + 128 - 3 * 256, 10 * 256 + 128 + 3 * 256]
-        ),
-        "on aims three cells west and three south of the dock"
-    );
-    assert_ne!(rear, stock);
-}
-
-/// Phobos `BuildingTypeExt::AircraftDockingDirs`
-/// (`Ext/BuildingType/Body.cpp:287-305`) and `AircraftExt::GetLandingDir`
-/// (`Ext/Aircraft/Body.cpp:146-161`): the aircraft's link index in the dock's
-/// radio contacts selects the authored landing face, an absent index falls
-/// back to slot 0, and a building without an authored slot keeps the stock
-/// pad facing.
-#[test]
-fn aircraft_docking_dir_names_the_landing_face_per_link_index() {
-    let pick_pad_link = |sim: &mut Simulation, plane: u64, slot: Option<usize>| {
-        let pad = sim
-            .substrate
-            .entities
-            .get(plane)
-            .unwrap()
-            .seldom
-            .radio_contacts
-            .slot(0)
-            .expect("the plane holds its pad link");
-        let pad_entity = sim.substrate.entities.get_mut(pad).unwrap();
-        pad_entity.seldom.radio_contacts.set_capacity(3);
-        let _ = pad_entity.seldom.radio_contacts.remove(plane);
-        if let Some(slot) = slot {
-            pad_entity.seldom.radio_contacts.set_slot(slot, plane);
-        }
-    };
-    let (mut sim, rules, plane, _) = phobos_returning_aircraft(
-        "RearApproach",
-        false,
-        3,
-        "AircraftDockingDir=32\nAircraftDockingDir1=96\nAircraftDockingDir2=160\n",
-    );
-    let frame = sim.session.binary_frame();
-    let facing = |sim: &Simulation| {
-        crate::sim::aircraft::landing_base::get_landing_dir(
-            sim.substrate.entities.get(plane).unwrap(),
-            &sim.substrate.entities,
-            frame,
-            rules.general.pose_dir,
-            Some((&rules, &sim.interner)),
-        )
-    };
-
-    pick_pad_link(&mut sim, plane, Some(1));
-    assert_eq!(facing(&sim), 96 << 8, "slot 1 names the landing face");
-    pick_pad_link(&mut sim, plane, Some(2));
-    assert_eq!(facing(&sim), 160 << 8, "slot 2 names its own face");
-    pick_pad_link(&mut sim, plane, Some(0));
-    assert_eq!(facing(&sim), 32 << 8, "slot 0 takes AircraftDockingDir");
-    pick_pad_link(&mut sim, plane, None);
-    assert_eq!(
-        facing(&sim),
-        32 << 8,
-        "an aircraft without a link index falls back to slot 0's entry"
-    );
-
-    let (sim, rules, plane, _) = phobos_returning_aircraft("RearApproach", false, 1, "");
-    let frame = sim.session.binary_frame();
-    let stock = crate::sim::aircraft::landing_base::landing_direction(
-        sim.substrate.entities.get(plane).unwrap(),
-        &sim.substrate.entities,
-        frame,
-        rules.general.pose_dir,
-    ) as u16;
-    let via_phobos = crate::sim::aircraft::landing_base::get_landing_dir(
-        sim.substrate.entities.get(plane).unwrap(),
-        &sim.substrate.entities,
-        frame,
-        rules.general.pose_dir,
-        Some((&rules, &sim.interner)),
-    );
-    assert_eq!(
-        via_phobos,
-        stock.wrapping_shl(13),
-        "an unauthored slot keeps the stock pad facing"
-    );
-}
-
-/// Phobos `FlyLocomotionClass_FlightUpdate_SetFlightLevel`
-/// (`Ext/Aircraft/Hooks.cpp:669-671`, hook `0x4CF3D0`): under `EarlyDescend`
-/// an aircraft within `SlowdownDistance` of the dock it returns to descends
-/// proportionally instead of holding its flight level at 512 of 1000 leptons.
-#[test]
-fn early_descend_starts_the_slow_descent_within_slowdown_distance() {
-    let level = |value: bool| {
-        let (mut sim, rules, plane, dock) = phobos_returning_aircraft("EarlyDescend", value, 1, "");
-        sim.fly_horizontal_step(
-            plane,
-            dock,
-            true,
-            &rules,
-            None,
-            &mut crate::sim::world::FrameEffects::empty(),
-        );
-        let entity = sim.substrate.entities.get(plane).unwrap();
-        entity
             .locomotor
             .as_ref()
             .unwrap()
             .fly_runtime()
             .unwrap()
-            .target_height()
+            .destination()
     };
-    assert_eq!(level(false), 1500, "stock holds FlightLevel");
-    // (1500 - (0 - 0 + 1)) * (512 / 1000) truncated, plus 1.
-    assert_eq!(level(true), 768, "the returning aircraft descends early");
+    let heading_for = destination(&sim);
+    // Unpowered while it heads there: the base's flag (`0x0055A910`).
+    sim.substrate
+        .entities
+        .get_mut(plane)
+        .unwrap()
+        .locomotor
+        .as_mut()
+        .unwrap()
+        .power_off();
+    sim.techno_reactivate(plane, &rules);
+    sim.apply_call_follow_ups(&rules, &mut FrameEffects::default());
+    assert_eq!(destination(&sim), heading_for);
+    assert!(
+        sim.entities()
+            .get(plane)
+            .unwrap()
+            .locomotor
+            .as_ref()
+            .unwrap()
+            .is_powered()
+    );
 }

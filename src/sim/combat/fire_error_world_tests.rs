@@ -64,7 +64,7 @@ fn bridge_row_terrain() -> crate::map::resolved_terrain::ResolvedTerrainGrid {
 
 fn bridge_scene(firer: &str) -> crate::sim::world::Simulation {
     let mut sim = crate::sim::world::Simulation::new();
-    *sim.resolved_terrain = Some(bridge_row_terrain());
+    *sim.map.resolved_terrain = Some(bridge_row_terrain());
     spawn(
         &mut sim.substrate.entities,
         1,
@@ -125,10 +125,21 @@ fn a_mapless_fire_gate_takes_the_shared_range_answer() {
     }
     // After the spawns: `test_default` interns their names.
     *sim.interner = test_interner();
-    assert!(sim.resolved_terrain.is_none());
+    assert!(sim.map.resolved_terrain.is_none());
     let error = |firer: u64, kind: &str, target: u64| {
         crate::sim::combat::fire_error_world::FireSubject {
-            world: &sim,
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: &sim.substrate.voxel_anims,
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
             rules: &rules,
             fog: None,
             firer: sim.substrate.entities.get(firer).unwrap(),
@@ -179,7 +190,18 @@ fn a_tethered_low_balloon_is_illegal_to_fire_at() {
     *sim.interner = test_interner();
     let error = |sim: &crate::sim::world::Simulation| {
         crate::sim::combat::fire_error_world::FireSubject {
-            world: sim,
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: &sim.substrate.voxel_anims,
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
             rules: &rules,
             fog: None,
             firer: sim.substrate.entities.get(1).unwrap(),
@@ -240,7 +262,18 @@ fn a_cargo_rider_is_not_bound_to_its_carrier_as_transporter() {
     *sim.interner = test_interner();
     let error = |sim: &crate::sim::world::Simulation| {
         crate::sim::combat::fire_error_world::FireSubject {
-            world: sim,
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: &sim.substrate.voxel_anims,
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
             rules: &rules,
             fog: None,
             firer: sim.substrate.entities.get(2).unwrap(),
@@ -277,141 +310,127 @@ fn a_cargo_rider_is_not_bound_to_its_carrier_as_transporter() {
     );
 }
 
-/// Phobos `TechnoClass_CanFire` (`0x6FC339`,
-/// `Ext/Techno/Hooks.Firing.cpp:340-369`) removes the stock T16 AI-only
-/// iron-curtain refusal and reads the weapon override, else the human/AI
-/// globals; the defaults preserve the stock split.
+/// NPatch (NPExt bug-fix changelog item 72, issue #2961): a NavalTargeting=6
+/// firer refuses a force-attack on open water, which native T41
+/// (`0x006FC7EB..0x006FC868`) admitted; a NavalTargeting=0 firer still fires
+/// at the same water cell.
 #[test]
-fn an_iron_curtained_target_reads_the_weapon_and_owner_globals() {
-    use crate::sim::combat::fire_error::FireError;
-    use crate::sim::superweapon::invulnerability::{InvulnKind, InvulnerabilityState};
-    use crate::sim::timer::CdTimer;
-    let error = |weapon_key: &str,
-                 global: Option<bool>,
-                 ai_global: Option<bool>,
-                 human: bool,
-                 slot: i32| {
-        let mut combat = String::from("[CombatDamage]\n");
-        if let Some(value) = global {
-            combat.push_str(&format!(
-                "CanTarget.IronCurtained={}\n",
-                if value { "yes" } else { "no" }
-            ));
-        }
-        if let Some(value) = ai_global {
-            combat.push_str(&format!(
-                "CanTargetAI.IronCurtained={}\n",
-                if value { "yes" } else { "no" }
-            ));
-        }
-        let rules = RuleSet::from_ini(&IniFile::from_str(&format!(
-            "[VehicleTypes]\n0=TANK\n1=DECOY\n[InfantryTypes]\n[BuildingTypes]\n[AircraftTypes]\n\
-             [TANK]\nStrength=300\nArmor=heavy\nPrimary=Gun\n\
-             [DECOY]\nStrength=300\nArmor=heavy\n\
-             [Gun]\nDamage=50\nROF=30\nRange=6\nWarhead=AP\nOmniFire=yes\n{weapon_key}\
-             [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n{combat}"
-        )))
-        .expect("curtain fire fixture rules");
-        let mut sim = crate::sim::world::Simulation::new();
-        spawn(
-            &mut sim.substrate.entities,
-            1,
-            "TANK",
-            EntityCategory::Unit,
-            "Americans",
-            (5, 5),
-        );
-        spawn(
-            &mut sim.substrate.entities,
-            2,
-            "DECOY",
-            EntityCategory::Unit,
-            "Soviet",
-            (7, 5),
-        );
-        *sim.interner = test_interner();
-        let americans = sim.interner_mut_for_test().intern("Americans");
-        sim.register_house(crate::sim::house_state::HouseState::new(
-            americans, 0, None, human, 0, 10,
-        ));
-        sim.substrate.entities.get_mut(2).unwrap().invulnerability = Some(
-            InvulnerabilityState::new(CdTimer::started(0, 100), InvulnKind::IronCurtain),
-        );
+fn npatch_naval_targeting_six_refuses_the_water_surface() {
+    let mut rules = RuleSet::from_ini(&IniFile::from_str(
+        "[VehicleTypes]\n0=TANK\n\
+         [InfantryTypes]\n0=SQUID\n\
+         [SQUID]\nStrength=300\nArmor=light\nPrimary=Tentacle\nNavalTargeting=6\n\
+         [TANK]\nStrength=300\nArmor=heavy\nPrimary=Gun\n\
+         [Tentacle]\nDamage=50\nROF=30\nRange=6\nWarhead=AP\nOmniFire=yes\n\
+         [Gun]\nDamage=50\nROF=30\nRange=6\nWarhead=AP\nOmniFire=yes\n\
+         [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+    ))
+    .unwrap();
+    rules.set_npatch_for_test(true);
+    let cells = (0..16u16)
+        .flat_map(|ry| (0..16u16).map(move |rx| (rx, ry)))
+        .map(|(rx, ry)| {
+            let mut cell = crate::map::resolved_terrain::test_flat_cell(rx, ry);
+            if (10..=12).contains(&rx) && ry == 10 {
+                cell.land_type = 2;
+            }
+            cell
+        })
+        .collect();
+    let terrain = crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells);
+    let mut sim = crate::sim::world::Simulation::new();
+    *sim.map.resolved_terrain = Some(terrain);
+    spawn(
+        &mut sim.substrate.entities,
+        1,
+        "SQUID",
+        EntityCategory::Infantry,
+        "Soviet",
+        (11, 10),
+    );
+    spawn(
+        &mut sim.substrate.entities,
+        2,
+        "TANK",
+        EntityCategory::Unit,
+        "Soviet",
+        (9, 10),
+    );
+    *sim.interner = test_interner();
+    let error = |firer: u64, kind: &str| {
         crate::sim::combat::fire_error_world::FireSubject {
-            world: &sim,
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: &sim.substrate.voxel_anims,
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
             rules: &rules,
             fog: None,
-            firer: sim.substrate.entities.get(1).unwrap(),
-            obj: rules.object("TANK").unwrap(),
-            target: Some(crate::sim::combat::TargetKind::Entity(2)),
-            weapon_index: slot,
+            firer: sim.substrate.entities.get(firer).unwrap(),
+            obj: rules.object(kind).unwrap(),
+            target: Some(crate::sim::combat::TargetKind::Cell(12, 10)),
+            weapon_index: 0,
         }
-        .fire_error(true)
+        .fire_error(false)
     };
-    // The stock split: AI refused, human allowed.
-    assert_eq!(error("", None, None, false, 0), FireError::Illegal);
-    assert_ne!(error("", None, None, true, 0), FireError::Illegal);
-    // The AI global admits the shot.
-    assert_ne!(error("", None, Some(true), false, 0), FireError::Illegal);
-    // The human global refuses it.
-    assert_eq!(error("", Some(false), None, true, 0), FireError::Illegal);
-    // The weapon override beats either global.
-    assert_ne!(
-        error("CanTarget.IronCurtained=yes\n", Some(false), None, true, 0),
-        FireError::Illegal
-    );
-    assert_eq!(
-        error("CanTarget.IronCurtained=no\n", None, Some(true), false, 0),
-        FireError::Illegal
-    );
-    // T21 resolves the selected slot before the curtain arm, so an empty
-    // slot answers Cant rather than Illegal.
-    assert_eq!(error("", None, None, false, 1), FireError::Cant);
+    use crate::sim::combat::fire_error::FireError;
+    assert_eq!(error(1, "SQUID"), FireError::Illegal, "NavalTargeting=6");
+    assert_ne!(error(2, "TANK"), FireError::Illegal, "NavalTargeting=0");
 }
 
-/// Phobos `TechnoClass_CanFire`'s berzerk arm
-/// (`Ext/Techno/Hooks.Firing.cpp:370-371`): `[CombatDamage] BerzerkTargeting=`
-/// (default `all`) limits the houses a berzerk firer may target; a
-/// non-berzerk firer is unaffected.
+/// NPATCH #2963: a crash-latched aircraft is no firer and no target. Native
+/// T19 tests only `+0x8D` (falling), and the native target gates test
+/// `in_limbo`, not the crash latch the wreck keeps until impact.
 #[test]
-fn berzerk_firers_respect_berzerk_targeting() {
-    use crate::sim::combat::fire_error::FireError;
-    let error = |combat: &str, berserk: bool| {
-        let rules = RuleSet::from_ini(&IniFile::from_str(&format!(
-            "[VehicleTypes]\n0=TANK\n[InfantryTypes]\n[BuildingTypes]\n[AircraftTypes]\n\
-             [TANK]\nStrength=300\nArmor=heavy\nPrimary=Gun\n\
-             [Gun]\nDamage=50\nROF=30\nRange=6\nWarhead=AP\nOmniFire=yes\n\
-             [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
-             [CombatDamage]\n{combat}"
-        )))
-        .expect("berzerk fire fixture rules");
-        let mut sim = crate::sim::world::Simulation::new();
-        spawn(
-            &mut sim.substrate.entities,
-            1,
-            "TANK",
-            EntityCategory::Unit,
-            "Soviet",
-            (5, 5),
-        );
-        spawn(
-            &mut sim.substrate.entities,
-            2,
-            "TANK",
-            EntityCategory::Unit,
-            "Soviet",
-            (7, 5),
-        );
-        *sim.interner = test_interner();
-        sim.substrate
-            .entities
-            .get_mut(1)
-            .unwrap()
-            .berserk
-            .set_active_for_test(berserk);
+fn npatch_a_crashing_firer_or_target_is_illegal() {
+    let mut rules = RuleSet::from_ini(&IniFile::from_str(
+        "[VehicleTypes]\n0=TANK\n\
+         [InfantryTypes]\n[BuildingTypes]\n[AircraftTypes]\n\
+         [TANK]\nStrength=300\nArmor=heavy\nPrimary=Gun\n\
+         [Gun]\nDamage=50\nROF=30\nRange=6\nWarhead=AP\nOmniFire=yes\n\
+         [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+    ))
+    .expect("crash fixture rules");
+    let mut sim = crate::sim::world::Simulation::new();
+    spawn(
+        &mut sim.substrate.entities,
+        1,
+        "TANK",
+        EntityCategory::Unit,
+        "Soviet",
+        (5, 5),
+    );
+    spawn(
+        &mut sim.substrate.entities,
+        2,
+        "TANK",
+        EntityCategory::Unit,
+        "Americans",
+        (6, 5),
+    );
+    *sim.interner = test_interner();
+    let error = |rules: &RuleSet, sim: &crate::sim::world::Simulation| {
         crate::sim::combat::fire_error_world::FireSubject {
-            world: &sim,
-            rules: &rules,
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: &sim.substrate.voxel_anims,
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
+            rules,
             fog: None,
             firer: sim.substrate.entities.get(1).unwrap(),
             obj: rules.object("TANK").unwrap(),
@@ -420,20 +439,115 @@ fn berzerk_firers_respect_berzerk_targeting() {
         }
         .fire_error(true)
     };
-    assert_ne!(error("", false), FireError::Illegal, "not berzerk");
+    use crate::sim::combat::fire_error::FireError;
     assert_ne!(
-        error("BerzerkTargeting=enemies\n", false),
+        error(&rules, &sim),
         FireError::Illegal,
-        "not berzerk, restricted global"
+        "stock: both fly normally"
     );
+    rules.set_npatch_fixes_for_test(true);
+    sim.substrate
+        .entities
+        .get_mut_for_test(1)
+        .unwrap()
+        .crash
+        .set_crashing_for_test(true);
+    assert_eq!(error(&rules, &sim), FireError::Illegal, "a crashing firer");
+    sim.substrate
+        .entities
+        .get_mut_for_test(1)
+        .unwrap()
+        .crash
+        .set_crashing_for_test(false);
+    sim.substrate
+        .entities
+        .get_mut_for_test(2)
+        .unwrap()
+        .crash
+        .set_crashing_for_test(true);
+    assert_eq!(error(&rules, &sim), FireError::Illegal, "a crashing target");
+    // Stock ignores the crash latch on both sides.
+    rules.set_npatch_fixes_for_test(false);
+    assert_ne!(error(&rules, &sim), FireError::Illegal, "stock target gate");
+}
+
+/// NPATCH #2985 (NPExt changelog item 77): a submerged LandTargeting=1 unit
+/// refuses a terrain tree on land. Native T41's land refusal is Cell-only; a
+/// tree is an Object target and its torpedo is AG=yes, so it was admitted.
+#[test]
+fn npatch_a_submerged_unit_refuses_a_shore_tree() {
+    let mut rules = RuleSet::from_ini(&IniFile::from_str(
+        "[VehicleTypes]\n0=SUB\n\
+         [InfantryTypes]\n\
+         [TerrainTypes]\n0=TREE01\n\
+         [SUB]\nStrength=300\nArmor=light\nPrimary=Torpedo\nLandTargeting=1\n\
+         [Torpedo]\nDamage=50\nROF=30\nRange=6\nWarhead=AP\nProjectile=TorpedoP\n\
+         [TorpedoP]\nAG=yes\n\
+         [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
+         [TREE01]\nStrength=50\n",
+    ))
+    .unwrap();
+    let cells = (0..16u16)
+        .flat_map(|ry| (0..16u16).map(move |rx| (rx, ry)))
+        .map(|(rx, ry)| crate::map::resolved_terrain::test_flat_cell(rx, ry))
+        .collect();
+    let mut sim = crate::sim::world::Simulation::new();
+    *sim.map.resolved_terrain =
+        Some(crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells));
+    crate::sim::arena_fixture::flat_ground(&mut sim, &rules);
+    spawn(
+        &mut sim.substrate.entities,
+        1,
+        "SUB",
+        EntityCategory::Unit,
+        "Soviet",
+        (10, 10),
+    );
+    crate::sim::terrain_spawn::construct_terrain_objects(
+        &mut sim,
+        &[crate::map::overlay::TerrainObject {
+            rx: 12,
+            ry: 10,
+            name: "TREE01".into(),
+        }],
+        &rules,
+        false,
+    );
+    let tree = sim.terrain_objects.cell_index()[&(12, 10)];
+    *sim.interner = test_interner();
+    let error = |rules: &RuleSet, sim: &crate::sim::world::Simulation| {
+        crate::sim::combat::fire_error_world::FireSubject {
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: &sim.substrate.voxel_anims,
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
+            rules,
+            fog: None,
+            firer: sim.substrate.entities.get(1).unwrap(),
+            obj: rules.object("SUB").unwrap(),
+            target: Some(crate::sim::combat::TargetKind::Entity(tree)),
+            weapon_index: 0,
+        }
+        .fire_error(false)
+    };
+    use crate::sim::combat::fire_error::FireError;
     assert_ne!(
-        error("", true),
+        error(&rules, &sim),
         FireError::Illegal,
-        "the default `all` admits the firer's own house"
+        "stock admits the tree force-attack"
     );
+    rules.set_npatch_fixes_for_test(true);
     assert_eq!(
-        error("BerzerkTargeting=enemies\n", true),
+        error(&rules, &sim),
         FireError::Illegal,
-        "`enemies` refuses the firer's own house"
+        "the shore tree is refused under NPatch"
     );
 }

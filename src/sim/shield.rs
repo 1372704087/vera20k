@@ -1407,10 +1407,13 @@ pub(crate) fn tick(
         return;
     }
 
-    // Capture the online query before any animation write; it is native
-    // `OnlineCheck`'s `IsPowerOnline`/deactivation read.
-    let powered_active = ty.powered().then(|| {
-        !entity.deactivated.is_offline()
+    // Phobos ShieldClass::AI calls TemporalCheck before OnlineCheck. Its
+    // own flag clears even when an erase head still targets this object.
+    state.temporal = false;
+
+    // `OnlineCheck` for a Powered shield type.
+    if ty.powered() {
+        let active = !entity.deactivated.is_offline()
             && crate::sim::power_system::is_building_powered(
                 power_states.as_map(),
                 rules,
@@ -1430,64 +1433,24 @@ pub(crate) fn tick(
             state.online = true;
         }
     }
-    // `OnlineCheck` (`ShieldClass.cpp:529..591`) runs every visit: an active
-    // shield resumes the look, an inactive one re-applies its action, which is
-    // how an offline shield overrides a just-ended temporal freeze.
-    if ty.powered() {
-        if state.online {
-            resume_idle_anim(sim, &mut state);
-        } else {
-            apply_idle_anim_action(sim, rules, &mut state, ty.idle_anim_offline_action());
-        }
-    }
 
-    let mut emissions = ShieldEmissions::default();
-    let context = {
-        let entity = sim
-            .substrate
-            .entities
-            .get(id)
-            .expect("the entity was read above");
-        let location = crate::sim::movement::ground_pose::object_location(
-            entity,
-            sim.resolved_terrain.as_ref(),
-        );
-        let coords = crate::sim::movement::ground_pose::object_get_coords(
-            entity,
-            sim.resolved_terrain.as_ref(),
-        );
-        ShieldObjectContext {
-            owner_house: entity.owner(),
-            owner_object: id,
-            location: crate::sim::anim_class::AnimWorldCoord {
-                x: location.x,
-                y: location.y,
-                z: location.z,
-            },
-            coords: [coords.x, coords.y, coords.z],
-        }
-    };
     if state.online && state.self_healing_enabled {
         // Resume the recovery timer when it is paused; Resume on a never
         // started timer leaves it due immediately, and the bodies below start
         // a fresh one through their `!HasStarted` failsafe.
         if state.hp <= 0 {
             state.timers.respawn.resume_if_paused(frame);
-            respawn(&mut state, ty, frame, &context, &mut emissions);
-            self_healing(&mut state, ty, frame, &context, &mut emissions);
+            respawn(&mut state, ty, frame);
+            self_healing(&mut state, ty, frame);
         } else {
             state.timers.self_healing.resume_if_paused(frame);
-            self_healing(&mut state, ty, frame, &context, &mut emissions);
+            self_healing(&mut state, ty, frame);
         }
     }
 
     if let Some(entity) = entities.get_mut(id) {
         entity.seldom.shield = Some(state);
     }
-    // `AnimExt::CreateRandomAnim`'s owner house is the shield object's own,
-    // `WeaponTypeExt::DetonateAt(weapon, pThis, pThis)` the break/respawn
-    // weapon; a plain AI visit commits through a fresh receiver run.
-    emissions.commit_shots(sim, rules);
 }
 
 /// `ShieldClass::SelfHealing` (`ShieldClass.cpp:766..834`): the warhead

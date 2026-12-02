@@ -1045,7 +1045,6 @@ impl WarheadType {
             show_me_the_money: crate::rules::kratos_switch::kratos_read(|| {
                 section.read_int("ShowMeTheMoney", 0)
             }),
-            #[cfg(feature = "phobos")]
             allow_damage_on_self: section.read_phobos_nullable_bool("AllowDamageOnSelf", None),
             phobos_temporal_apply_multiplier: section
                 .read_phobos_nullable_bool("Temporal.ApplyMultiplier", None),

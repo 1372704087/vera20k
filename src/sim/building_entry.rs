@@ -403,7 +403,6 @@ impl Simulation {
                 );
                 self.apply_call_follow_ups(rules, context.effects());
             }
-        }
         self.dispatch_object_tag_event(id, 48, Some(id), None, context.reborrow());
         let grinding = self
             .substrate

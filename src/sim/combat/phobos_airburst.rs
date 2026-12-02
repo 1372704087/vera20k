@@ -65,7 +65,6 @@ use super::{FiredBullet, admit_fired_bullet};
 use crate::map::resolved_terrain::SharedCellDummy;
 use crate::sim::anim_class::EffectAnims;
 use crate::sim::anim_class::spawn_anim_at_world;
-#[cfg(feature = "phobos")]
 use crate::sim::attach_effect::weapon_attach_effects_allow;
 use crate::sim::dirty_cells::DirtyCells;
 use crate::sim::entity_store::EntityStore;

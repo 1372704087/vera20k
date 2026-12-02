@@ -147,21 +147,13 @@ use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::Simulation;
 
 mod phobos;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::begin_phobos_map_objects;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::finish_phobos_map_objects;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::phobos_tracking_before_limbo;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::phobos_tracking_before_unlimbo;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::phobos_tracking_begin_uninit;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::phobos_tracking_change_owner;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::phobos_tracking_end_uninit;
-#[cfg(feature = "phobos")]
 pub(crate) use phobos::{PhobosLimboControl, PhobosPlacement};
 
 /// House counts and the infantry latches that gate them are written together.

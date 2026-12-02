@@ -500,18 +500,6 @@ pub(crate) fn curtain_object(
                     }
                 }
             }
-            #[cfg(not(feature = "phobos"))]
-            receive_strength_as_c4(
-                &mut *substrate,
-                &mut *interner,
-                rules,
-                id,
-                None,
-                house,
-                true,
-            )
-        }
-        EntityCategory::Unit | EntityCategory::Aircraft => {
             foot_iron_curtain(substrate, interner, binary_frame, rules, id, duration)
         }
         _ => {
@@ -583,19 +571,6 @@ fn foot_iron_curtain(
                 // block below, as the hook's MakeInvulnerable arm does.
                 (crate::rules::invulnerability_rules::IronCurtainEffect::Invulnerable, _) => {}
             }
-        }
-        #[cfg(not(feature = "phobos"))]
-        {
-            receive_strength_as_c4(
-                &mut *substrate,
-                &mut *interner,
-                rules,
-                id,
-                None,
-                None,
-                false,
-            );
-            return;
         }
     }
     if let Some(eater) = substrate

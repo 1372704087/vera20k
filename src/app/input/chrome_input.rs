@@ -1468,24 +1468,6 @@ fn apply_sw(
     true
 }
 
-#[cfg(not(feature = "phobos"))]
-fn apply_sw(
-    _: &mut PlatformState,
-    _: &RendererState,
-    _: &crate::app::diagnostics::state::DiagnosticsState,
-    _: &mut FrontendState,
-    _: &mut MatchState,
-    _: &ProcessAssets,
-    _: &Strings,
-    _: &mut crate::app::audio_runtime::AppAudioRuntime,
-    _: &PersistenceState,
-    _: &mut RetailOptionsProfile,
-    _: &crate::app::startup::Startup,
-    _: NodeId,
-    _: bool,
-) -> bool {
-    false
-}
 
 /// Publish the transient pushed looks of the buttons whose frame shows them
 /// (`shape_button_frame`): the scroll pair, Diplomacy/Options and the
@@ -1663,7 +1645,6 @@ mod tests {
         assert!(edge(&mut gui, 70, 5, GuiButton::Left, true).1.is_empty());
     }
 
-    #[cfg(feature = "phobos")]
     #[test]
     fn the_257th_drawn_superweapon_owns_its_press_over_the_battlefield() {
         let settings = crate::rules::phobos_sw_sidebar::SuperWeaponSidebarUi {

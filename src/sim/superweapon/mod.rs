@@ -125,7 +125,6 @@ use crate::map::resolved_terrain::SharedCellDummy;
 use crate::rules::ruleset::RuleSet;
 use crate::rules::superweapon_type::SuperWeaponType;
 use crate::sim::anim_class::spawn_anim_at_world;
-#[cfg(feature = "phobos")]
 use crate::sim::building_upgrades::count_owned_building_upgrades;
 use crate::sim::dirty_cells::DirtyCells;
 use crate::sim::entity_store::EntityStore;
@@ -2707,9 +2706,6 @@ pub(crate) fn super_weapon_available(
     owner: InternedId,
     name: &str,
 ) -> bool {
-    #[cfg(not(feature = "phobos"))]
-    let _ = entities;
-    #[cfg(feature = "phobos")]
     if !phobos_tech_level_allows(houses, rules, owner, name) {
         return false;
     }
@@ -2753,7 +2749,6 @@ pub(crate) fn super_weapon_available(
             .is_some_and(|sw| aux_building_present(interner, houses, rules, owner, sw))
     };
 
-    #[cfg(feature = "phobos")]
     let allowed = allowed && phobos_technos_allow(entities, interner, houses, rules, owner, name);
 
     allowed
@@ -2779,7 +2774,6 @@ fn phobos_tech_level_allows(
 /// `SW.AuxTechnos`/`SW.NegTechnos`: owned technos that are present or in
 /// limbo (`HouseExt::CountOwnedPresentAndLimboed`), across every techno
 /// category.
-#[cfg(feature = "phobos")]
 fn phobos_technos_allow(
     entities: &EntityStore,
     interner: &StringInterner,
@@ -2799,7 +2793,6 @@ fn phobos_technos_allow(
 /// Read HouseTracking's active plus Phobos limbo counters. Add_Tracking's
 /// owned count also includes unfinished factory products and omits present
 /// Insignificant types, so it cannot supply this predicate.
-#[cfg(feature = "phobos")]
 fn owned_techno_present(
     entities: &EntityStore,
     interner: &StringInterner,

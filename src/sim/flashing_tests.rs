@@ -6,7 +6,6 @@ use crate::rules::ini_parser::IniFile;
 use crate::rules::ruleset::RuleSet;
 use crate::sim::cloak_disguise::DisguiseRuntime;
 use crate::sim::command::{Command, CommandEnvelope};
-#[cfg(feature = "phobos")]
 use crate::sim::flashing::flash_selected_for_current_player;
 use crate::sim::house_state::HouseState;
 use crate::sim::world::{FrameEffects, Simulation};

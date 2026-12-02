@@ -377,7 +377,6 @@ pub(crate) fn spawn_parachuted(
     let Some(rider) = sim.substrate.entities.get(passenger) else {
         return Ok(());
     };
-    let human = sim.owner_is_human(rider.owner());
     let infantry = rider.category() == EntityCategory::Infantry;
     // Phobos' override queues a Unit too; without Phobos the stock/Ares
     // `ObjectClass::Paradrop` arm picks no mission.
@@ -388,12 +387,8 @@ pub(crate) fn spawn_parachuted(
     let mission = MissionId::from_known(if human {
         MissionType::Guard
     } else {
-        MissionId::from_known(if human {
-            MissionType::Guard
-        } else {
-            MissionType::Hunt
-        })
-    };
+        MissionType::Hunt
+    });
     // Phobos `ObjectClass_SpawnParachuted_Track` (`0x5F5965`,
     // `Ext/Techno/Hooks.cpp:1672-1686`): the paradropped Techno joins the
     // falling tracker so auto-targeting can see it before it lands.

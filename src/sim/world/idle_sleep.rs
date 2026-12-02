@@ -642,23 +642,10 @@ fn infantry_disturbed(
     rules: &RuleSet,
 ) -> bool {
     // With the Phobos capability nothing sleeps.
-    #[cfg(feature = "phobos")]
     let radiation = {
         let _ = rules;
         true
     };
-    #[cfg(not(feature = "phobos"))]
-    let radiation = crate::sim::combat::world_receiver::radiation_reaches_foot(
-        entities,
-        voxel_anims,
-        terrain_objects,
-        receiver_fixture,
-        terrain,
-        radiation_state,
-        binary_frame,
-        rules,
-        id,
-    );
     radiation
         || entities
             .get(id)

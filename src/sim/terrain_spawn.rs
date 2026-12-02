@@ -542,7 +542,6 @@ fn tick_terrain_animation(
         );
     }
     result?;
-    #[cfg(feature = "phobos")]
     spawn_spawner_particle(
         &mut *substrate,
         &*interner,

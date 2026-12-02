@@ -7,24 +7,6 @@ use crate::sim::world::effective_shared_cell_dummy;
 
 /// A SHOOTER whose `Range=10` GUN fires TESTPROJ, with `projectile` and
 /// `warhead` keys, at a TARGET.
-#[cfg(not(feature = "phobos"))]
-fn shooter_rules(projectile: &str, warhead: &str) -> RuleSet {
-    RuleSet::from_ini(&IniFile::from_str(&format!(
-        "\
-[Animations]\n0=PIFF\n\
-[InfantryTypes]\n\n\
-[VehicleTypes]\n0=SHOOTER\n1=TARGET\n\n\
-[AircraftTypes]\n\n\
-[BuildingTypes]\n\n\
-[SHOOTER]\nStrength=300\nArmor=heavy\nSpeed=6\nPrimary=GUN\n\n\
-[TARGET]\nStrength=500\nArmor=heavy\nSpeed=6\n\n\
-[GUN]\nDamage=10\nROF=20\nRange=10\nProjectile=TESTPROJ\nWarhead=TESTWH\n\n\
-[TESTPROJ]\n{projectile}\n\
-[TESTWH]\n{warhead}\
-Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
-    )))
-    .expect("shooter test rules should parse")
-}
 
 fn persistent_projectile_rules() -> RuleSet {
     RuleSet::from_ini(&IniFile::from_str(
@@ -179,28 +161,6 @@ fn persistent_projectile_delays_damage_across_save_load_continuation() {
 /// One Inviso bullet's detonation draws in the frame's tail: the anim
 /// scatter (one raw draw), then the cluster successor
 /// (`RandomRanged(0x100, 0x200)` and one raw draw, `0x00469057`).
-#[cfg(not(feature = "phobos"))]
-fn inviso_detonation_draws(
-    rng: &mut SimRng,
-    coord: (u16, u16, SimFixed, SimFixed),
-) -> (u16, u16, SimFixed, SimFixed) {
-    let effect = inviso_scatter::scatter_inviso_effect_coord(
-        crate::map::cell_index::CellGrid::Retail,
-        rng,
-        coord.0,
-        coord.1,
-        coord.2,
-        coord.3,
-    );
-    let _ = crate::sim::projectile::projectile_next_cluster_coord(
-        crate::map::cell_index::CellGrid::Retail,
-        ProjectileCoord::new(0, 0, 0),
-        0x100,
-        0x200,
-        rng,
-    );
-    effect
-}
 
 /// Stock `[FlakProj]` (`Inviso=`, `FlakScatter=`, `Inaccurate=`, `Ranged=`)
 /// fired at an aircraft. `BulletClass::Fire` moves the burst off its target

@@ -660,7 +660,6 @@ fn capture_link_coordinates_inner(
     let Some(origin_entity) = entities.get(origin) else {
         return Vec::new();
     };
-    #[cfg(feature = "phobos")]
     let visible_to = rules.mind_control_link_visible_to_house_for(object);
     // Rendering queries isolate the canonical fallback CellClass.
     effective_shared_cell_dummy(terrain, shared_cell_dummy).detached(|| {
@@ -703,7 +702,6 @@ fn capture_link_coordinates_inner(
                     },
                     to,
                     owner: controller.owner(),
-                    #[cfg(feature = "phobos")]
                     visible_to,
                 })
             })
@@ -929,23 +927,13 @@ impl CaptureControllerFacts {
         controller: &GameEntity,
         rules: &RuleSet,
     ) -> Option<Self> {
-        #[cfg(not(feature = "phobos"))]
-        let _ = interner;
-        #[cfg(not(feature = "phobos"))]
-        let _ = entities;
         let manager = controller.capture_manager()?;
-        #[cfg(feature = "phobos")]
         let (ignore_size, release_victim) = {
             let object = interner.object_type(controller.type_ref(), rules)?;
             (
                 rules.mind_control_ignore_size_for(object),
                 rules.multi_mind_control_release_victim_for(object),
             )
-        };
-        #[cfg(not(feature = "phobos"))]
-        let (ignore_size, release_victim) = {
-            let _ = rules;
-            (true, false)
         };
         // Phobos sums sizes only in CanCapture's finite multi-slot
         // `IgnoreSize=no` branch.
@@ -1079,7 +1067,6 @@ impl Simulation {
 }
 
 /// Phobos `GetControlledTotalSize` for one live victim.
-#[cfg(feature = "phobos")]
 fn mind_control_size_of(
     entities: &EntityStore,
     interner: &StringInterner,
@@ -1109,7 +1096,6 @@ impl Simulation {
 /// Phobos `GetControlledCount` (`0x004722D0`): node count unless the
 /// controller type's `MindControl.IgnoreSize=` is false, then the sum of
 /// the victims' `MindControlSize=`.
-#[cfg(feature = "phobos")]
 pub fn capture_effective_count(
     entities: &EntityStore,
     interner: &StringInterner,
@@ -1129,30 +1115,9 @@ pub fn capture_effective_count(
 
 impl Simulation {
     /// Non-Phobos builds keep the stock node count for shared callers.
-    #[cfg(not(feature = "phobos"))]
-    pub fn capture_effective_count(&self, controller_id: u64, _rules: &RuleSet) -> Option<i32> {
-        capture_effective_count(
-            &self.substrate.entities,
-            &self.interner,
-            controller_id,
-            _rules,
-        )
-    }
 }
 
 /// Non-Phobos builds keep the stock node count for shared callers.
-#[cfg(not(feature = "phobos"))]
-pub fn capture_effective_count(
-    entities: &EntityStore,
-    _interner: &StringInterner,
-    controller_id: u64,
-    _rules: &RuleSet,
-) -> Option<i32> {
-    entities
-        .get(controller_id)?
-        .capture_manager()
-        .map(CaptureManagerState::count)
-}
 
 /// `IsFull`/`CannotControlAnyMore` over the effective count.
 pub(crate) fn capture_manager_is_full(
@@ -1427,20 +1392,6 @@ impl Simulation {
         }
         // 0x00471D8A: a single-victim manager releases its victim first,
         // infinite or not.
-        #[cfg(not(feature = "phobos"))]
-        {
-            let released: Vec<u64> = self
-                .substrate
-                .entities
-                .get(controller_id)
-                .and_then(|controller| controller.capture_manager())
-                .filter(|manager| manager.max_control == 1)
-                .map(|manager| manager.victims().rev().collect())
-                .unwrap_or_default();
-            for victim in released {
-                self.free_unit(controller_id, victim, rules, registry, frame_effects);
-            }
-        }
         let (Some(controller_owner), Some(original_owner)) = (
             self.substrate
                 .entities

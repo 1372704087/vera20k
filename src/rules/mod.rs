@@ -219,7 +219,7 @@ pub mod phobos_shields;
 /// Phobos plays in a game is the per-game switch [`ruleset::RuleSet::phobos`],
 /// decided from the game's data by [`phobos_switch`]; this marks the sites not
 /// yet moved to that switch, and launch and network identity.
-pub const PHOBOS_ENABLED: bool = cfg!(feature = "phobos");
+pub const PHOBOS_ENABLED: bool = true;
 /// False in every build: `verax` is no Cargo feature, so VERA20K's own
 /// extension code still behind `cfg(feature = "verax")` is compiled by no build.
 pub const VERAX_ENABLED: bool = cfg!(feature = "verax");
@@ -228,11 +228,7 @@ pub(crate) mod ares_prerequisites;
 pub(crate) mod ares_armor;
 pub(crate) mod ares_emp;
 pub(crate) mod ares_abilities;
-pub(crate) mod ares_armor;
-pub mod ares_switch;
 pub(crate) mod ares_bounty;
-pub(crate) mod ares_prerequisites;
-pub(crate) mod ares_emp;
 pub(crate) mod ares_country_paradrop;
 pub(crate) mod ares_country_presentation;
 pub(crate) mod ares_side_extension;
@@ -250,7 +246,6 @@ pub mod ares_mouse_cursor;
 pub mod ares_ui_settings;
 pub(crate) mod ares_veterancy;
 pub(crate) mod ares_production;
-pub(crate) mod ares_veterancy;
 pub(crate) mod ares_techno_type;
 pub(crate) mod ares_tiberium;
 pub mod country_loading;
@@ -379,3 +374,37 @@ mod allow_shrouded_subterannean_moves_tests;
 mod read_double_percent_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub mod retail_ini_fixture;
+pub mod phobos_sidebar_indicators;
+pub mod phobos_tooltip_background;
+pub mod phobos_tooltips_ui;
+pub mod phobos_slave;
+pub mod phobos_spawner;
+pub mod phobos_spawns_crate;
+pub mod phobos_spy_effect;
+pub mod phobos_stacking_mode;
+pub mod phobos_strafing;
+pub mod phobos_sw_chaining;
+pub mod phobos_sw_detonate;
+pub mod phobos_sw_messages;
+pub mod phobos_sw_sidebar;
+pub mod phobos_sw_tab_index;
+pub mod phobos_techno_extras;
+pub mod phobos_tiberium_eater;
+pub mod phobos_trajectory;
+pub mod phobos_transact_money;
+pub mod phobos_translucency_track;
+pub mod phobos_turret_anim;
+pub mod phobos_turret_barrel;
+pub mod phobos_units;
+pub mod phobos_warhead_anim;
+pub mod phobos_warhead_extras;
+pub mod phobos_warp_anim;
+pub mod phobos_warp_in_weapon;
+pub mod phobos_weapon_extras;
+pub(crate) mod promotable;
+pub mod select_box_type;
+pub(crate) mod threat_coefficients;
+pub mod type_convert_group;
+pub mod alpha_image_assets;
+pub mod animation_sequence;
+pub(crate) mod ares_prism_forwarding;

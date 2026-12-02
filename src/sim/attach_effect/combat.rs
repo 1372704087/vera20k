@@ -39,7 +39,6 @@ use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::SimSoundEvent;
 use crate::sim::world::gated::LifecycleTestEvents;
 
-#[cfg(feature = "phobos")]
 /// Phobos `TechnoExt::CalculateArmorMultipliers` at the receiver hook
 /// (`0x00701966`, `hitAnim = true`): the cached unrestricted product, then
 /// one `RandomDouble` per active restricted effect with the chance, house
@@ -221,7 +220,6 @@ pub(crate) fn attach_effect_armor_multiplier(
     multiplier
 }
 
-#[cfg(feature = "phobos")]
 /// Phobos' `Unkillable` arm of the ReceiveDamage wrapper:
 /// `MapClass::GetTotalDamage(input, WH, target armor, distance)` reaching
 /// the target's health leaves `Health` and `EstimatedHealth` at 1 and the
@@ -286,7 +284,6 @@ pub(crate) fn apply_unkillable_clamp(
     true
 }
 
-#[cfg(feature = "phobos")]
 /// `AnimExt::CreateRandomAnim`'s creation arm: one anim at the target's
 /// coordinates, owned by the target and attached to it.
 fn spawn_attach_effect_hit_anim(
@@ -355,7 +352,6 @@ fn spawn_attach_effect_hit_anim(
     }
 }
 
-#[cfg(feature = "phobos")]
 /// `WeaponTypeExt::HasRequiredAttachedEffects` (`src/Ext/WeaponType/Body.cpp:11`):
 /// a weapon carrying no AE list always allows the shot. Otherwise the
 /// effects of the target (or, with `AttachEffect.CheckOnFirer`, of the
@@ -496,7 +492,6 @@ pub(crate) fn weapon_attach_effects_allow(
     true
 }
 
-#[cfg(feature = "phobos")]
 /// One `WeaponTypeExt::DetonateAt`-style shot carried by an effect: a
 /// bullet of the weapon, created at the target and detonated there.
 pub(super) fn attach_effect_weapon_detonation(
@@ -536,7 +531,6 @@ pub(super) fn attach_effect_weapon_detonation(
     })
 }
 
-#[cfg(feature = "phobos")]
 /// `WarheadTypeExt::DetonateAt` (`src/Ext/WarheadType/Body.cpp:107`): a
 /// bullet with no weapon type, carrying `warhead` and `damage`.
 fn attach_effect_warhead_detonation(
@@ -578,7 +572,6 @@ fn attach_effect_warhead_detonation(
     ))
 }
 
-#[cfg(feature = "phobos")]
 impl Simulation {
     /// Detonate the given shots through the ordinary bullet receiver chain.
     pub(crate) fn commit_attach_effect_detonations(
@@ -970,7 +963,6 @@ impl Simulation {
     }
 }
 
-#[cfg(feature = "phobos")]
 /// `AttachEffectClass::RemoveAllOfType` (`AttachEffectClass.cpp:1131`): the
 /// list-position bounded removal pass. A cumulative type below
 /// `min_count` is kept entirely; at most `max_count` instances are
@@ -1087,7 +1079,6 @@ fn remove_attach_effect_type(
     shots
 }
 
-#[cfg(feature = "phobos")]
 impl Simulation {
     /// Phobos `WarheadTypeExt::ApplyAttachEffects` (`src/Ext/WarheadType/Detonate.cpp:726`),
     /// reached per target before its damage: attach every `AttachTypes` entry,

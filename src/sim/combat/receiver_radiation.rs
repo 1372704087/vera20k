@@ -6,12 +6,8 @@
 use super::*;
 use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::sim::entity_store::EntityStore;
-#[cfg(not(feature = "phobos"))]
-use crate::sim::radiation::RadiationState;
 use crate::sim::terrain_object::TerrainObjectStore;
 use crate::sim::voxel_anim::VoxelAnimStore;
-#[cfg(not(feature = "phobos"))]
-use crate::sim::world::gated::ReceiverFixture;
 
 /// FootClass::AI `0x004DA554..0x004DA635`: after the whole Techno AI and
 /// before locomotor Process, read this Foot's current cell and synchronously
@@ -82,42 +78,6 @@ pub(crate) fn apply_foot_radiation(
         world.map.resolved_terrain.as_ref(),
         stable_id,
     )?;
-    #[cfg(not(feature = "phobos"))]
-    {
-        let crate::sim::cell_rect::CellRef::Real(cell) = cell else {
-            return None;
-        };
-        // FootClass::AI @ 0x004DA5EB..0x004DA629 reads the retained
-        // Cell487CB0 total once and makes one direct receiver call. Site
-        // membership is irrelevant, including residual F0 after site deletion.
-        let level = cell_radiation_level(&world.radiation, rules, cell);
-        if level <= 0 {
-            return None;
-        }
-        let warhead = rules.radiation_site_warhead()?;
-        // Interned here, not at rules load: interned ids are saved and
-        // hashed, and take the order of their first use.
-        let warhead_id = world.interner.intern(&warhead.id);
-        let receiver = EntityDamageEvent::direct_receiver(
-            stable_id,
-            scale_rad_level(level, rules.radiation.level_factor),
-            0,
-            RAD_NO_ATTACKER,
-            None,
-            warhead_id,
-            ReceiverCallFlags {
-                ignore_defenses: false,
-                arg6: true,
-            },
-        );
-        return Some(world.commit_direct_damage_receiver(
-            rules,
-            overlay_registry,
-            receiver,
-            effects,
-        ));
-    }
-    #[cfg(feature = "phobos")]
     {
         // Group the cell's per-site levels by bound radiation type. A type whose
         // warhead does not resolve contributes nothing, as native's
@@ -140,7 +100,6 @@ pub(crate) fn apply_foot_radiation(
                 if rules.warhead(effective.site_warhead).is_none() {
                     continue;
                 }
-                #[cfg(feature = "phobos")]
                 {
                     if !rules.radiation.use_global_rad_application_delay
                         && (effective.application_delay <= 0
@@ -201,10 +160,7 @@ pub(crate) fn apply_foot_radiation(
                 // (the anim and flash `WarheadTypeExt::DetonateAt` reaches through
                 // `BulletExt::Detonate`); the plain form is the bare area call that
                 // `DamageAreaWithTarget` makes.
-                #[cfg(feature = "phobos")]
                 let detonate = effective.site_warhead_detonate;
-                #[cfg(not(feature = "phobos"))]
-                let detonate = false;
                 if detonate {
                     let Some(coord) = object_get_coords(
                         &world.substrate.entities,
@@ -227,9 +183,6 @@ pub(crate) fn apply_foot_radiation(
                         (attacker, source_house, warhead_id),
                         effects,
                     );
-                    #[cfg(not(feature = "phobos"))]
-                    let _ = receipt;
-                    #[cfg(feature = "phobos")]
                     if effective.site_warhead_detonate_full {
                         // `BulletExt::Detonate` reaches the same
                         // `BulletClass_Logics_DamageAnimSelected` (`0x469C46`)
@@ -392,7 +345,6 @@ pub(crate) fn apply_foot_radiation(
 /// `min(level, remain) * RadLevelFactor` with the native clamp and masked
 /// double-to-int conversions. The Foot loop (`0x004DA5FA`) and the building
 /// loop (`0x0043FB23`) scale a cell's summed level the same way.
-#[cfg(feature = "phobos")]
 fn rad_damage(level: f64, remain: i32, factor: f64) -> (i32, i32) {
     let level = crate::sim::radiation::clamp_level(level, remain);
     (level, scale_rad_level(level, factor))
@@ -419,7 +371,6 @@ fn scale_rad_level(level: i32, factor: f64) -> i32 {
 /// `RadBuildingDamageMaxCount` is read and retained: Phobos' hook tests a
 /// per-site counter it never increments, so the key has no observable effect
 /// there and none here.
-#[cfg(feature = "phobos")]
 pub(crate) fn apply_building_radiation(
     world: &mut Simulation,
     rules: &RuleSet,
@@ -554,22 +505,7 @@ pub(crate) fn apply_building_radiation(
 /// skipped entirely (native's `!UseGlobalRadApplicationDelay` arm).
 fn radiation_delay_admits(binary_frame: u32, rules: &RuleSet) -> bool {
     let shared = binary_frame.is_multiple_of(rules.radiation.application_delay as u32);
-    #[cfg(feature = "phobos")]
     return !rules.radiation.use_global_rad_application_delay || shared;
-    #[cfg(not(feature = "phobos"))]
-    shared
-}
-
-/// The cell [`apply_foot_radiation`] reads (`0x004DA5EB`): GetCoords ->
-/// signed /256 -> packed CellStruct -> Map5657A0, through the canonical cell
-/// identity, including stride aliases and dummy stamping.
-fn foot_radiation_cell<'w>(
-    entities: &'w EntityStore,
-    voxel_anims: &'w VoxelAnimStore,
-    terrain_objects: &'w TerrainObjectStore,
-    terrain: Option<&'w ResolvedTerrainGrid>,
-    stable_id: u64,
-) -> Option<crate::sim::cell_rect::CellRef<'w>> {
     let coord = object_get_coords(entities, voxel_anims, terrain_objects, terrain, stable_id)?;
     Some(crate::sim::cell_rect::get_cellclass_fallback(
         terrain,
@@ -580,37 +516,9 @@ fn foot_radiation_cell<'w>(
 
 /// The retained Cell487CB0 total [`apply_foot_radiation`] reads once
 /// (`0x004DA5EB..0x004DA629`); site membership is irrelevant.
-#[cfg(not(feature = "phobos"))]
-fn cell_radiation_level(
-    radiation: &RadiationState,
-    rules: &RuleSet,
-    cell: &crate::map::resolved_terrain::ResolvedTerrainCell,
-) -> i32 {
-    radiation.damaging_level((cell.rx, cell.ry), rules.radiation.level_max)
-}
 
 /// Whether [`apply_foot_radiation`] would find radiation at `stable_id` on
 /// this frame (without the Phobos capability): its application frame, and a
 /// positive level in its cell. A sleeping Foot is woken by it
 /// (`world::idle_sleep`); the immunity terms it leaves out only wake one
 /// that would have ignored it.
-#[cfg(not(feature = "phobos"))]
-pub(crate) fn radiation_reaches_foot(
-    entities: &EntityStore,
-    voxel_anims: &VoxelAnimStore,
-    terrain_objects: &TerrainObjectStore,
-    receiver_fixture: &ReceiverFixture,
-    terrain: Option<&ResolvedTerrainGrid>,
-    radiation: &crate::sim::radiation::RadiationState,
-    binary_frame: u32,
-    rules: &RuleSet,
-    stable_id: u64,
-) -> bool {
-    radiation_enabled(receiver_fixture)
-        && radiation_delay_admits(binary_frame, rules)
-        && matches!(
-            foot_radiation_cell(entities, voxel_anims, terrain_objects, terrain, stable_id),
-            Some(crate::sim::cell_rect::CellRef::Real(cell))
-                if cell_radiation_level(radiation, rules, cell) > 0
-        )
-}

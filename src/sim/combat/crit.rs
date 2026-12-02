@@ -619,7 +619,6 @@ fn can_detonate_on(
 /// `AffectsAir`/`AffectsGround` split on `IsInAir` (`0x005F6B90`) and a
 /// non-zero `GetWarheadVersusArmor`. Under Ares that is the raw Verses;
 /// without it `GetTotalDamage(100, WH, armor, 0) / 100`.
-#[cfg(feature = "phobos")]
 fn can_affect_target(
     interner: &StringInterner,
     session: &ScenarioSession,
@@ -1153,7 +1152,6 @@ fn crit_effects(
 /// `TechnoExt::GetCurrentFirepowerMultiplier`: `Techno+0x158`-adjacent
 /// `FirepowerMultiplier`, the house bias, the FIREPOWER rank stage and an
 /// occupiable building's `OccupyDamageMultiplier=`.
-#[cfg(feature = "phobos")]
 fn current_firepower_multiplier(
     interner: &StringInterner,
     houses: &Houses,

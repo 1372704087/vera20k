@@ -21,7 +21,6 @@ use crate::map::resolved_terrain::{NativeCellQuery, ResolvedTerrainGrid};
 use crate::rules::object_type::ObjectType;
 use crate::rules::ruleset::RuleSet;
 use crate::rules::weapon_type::WeaponType;
-#[cfg(feature = "phobos")]
 use crate::sim::attach_effect::weapon_attach_effects_allow;
 use crate::sim::bomb::bomb_detachable;
 use crate::sim::capture_manager::can_capture;
@@ -820,11 +819,6 @@ impl FireQuery for WorldQuery<'_, '_> {
             {
                 return false;
             }
-            true
-        }
-        #[cfg(not(feature = "phobos"))]
-        {
-            let _ = (weapon_index, self.subject.alliances);
             true
         }
     }

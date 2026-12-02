@@ -296,18 +296,10 @@ impl Stat {
 
     /// Whether an owner reads this property in this build: crits and
     /// Phobos' Unkillable arm exist only where Phobos is compiled.
-    #[cfg(feature = "phobos")]
     const fn wired(self) -> bool {
         true
     }
 
-    #[cfg(not(feature = "phobos"))]
-    const fn wired(self) -> bool {
-        !matches!(
-            self,
-            Self::CritMultiplier | Self::CritExtraChance | Self::Unkillable
-        )
-    }
 
     const fn unit(self) -> Unit {
         match self {

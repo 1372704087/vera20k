@@ -23,9 +23,7 @@ use crate::sim::entity_store::EntityStore;
 use crate::sim::ext_modules::ExtModules;
 use crate::sim::ext_modules::forget_ext_module_object;
 use crate::sim::game_entity::destroy_ares_attach_effects;
-#[cfg(feature = "phobos")]
 use crate::sim::house_tracking::phobos_tracking_begin_uninit;
-#[cfg(feature = "phobos")]
 use crate::sim::house_tracking::phobos_tracking_end_uninit;
 use crate::sim::houses::Houses;
 use crate::sim::intern::StringInterner;
@@ -254,7 +252,6 @@ impl Simulation {
             &mut self.lifecycle_test_events,
             stable_id,
         );
-        #[cfg(feature = "phobos")]
         phobos_tracking_begin_uninit(
             &self.substrate.entities,
             &mut self.substrate.phobos_limbo_control,
@@ -351,8 +348,6 @@ fn queue_uninit_delete(
     stable_id: u64,
     _kind: ObjectKind,
 ) {
-    #[cfg(not(feature = "phobos"))]
-    let _ = phobos_limbo_control;
     #[cfg(not(any(test, feature = "test-support")))]
     let _ = lifecycle_test_events;
     #[cfg(any(test, feature = "test-support"))]
@@ -369,7 +364,6 @@ fn queue_uninit_delete(
         &mut *lifecycle_test_events,
         LifecycleTestEvent::PendingDeleteQueued { stable_id },
     );
-    #[cfg(feature = "phobos")]
     if _kind == ObjectKind::Entity {
         phobos_tracking_end_uninit(&mut *phobos_limbo_control);
     }

@@ -785,10 +785,6 @@ pub fn airstrike_designation_coordinates(
         return None;
     }
     let target = entities.get(source.seldom.airstrike.manager.as_ref()?.target?)?;
-    #[cfg(not(feature = "phobos"))]
-    if target.category() != EntityCategory::Structure {
-        return None;
-    }
     let obj = interner.object_type(source.type_ref(), rules)?;
     effective_shared_cell_dummy(terrain, shared_cell_dummy).detached(|| {
         let from = fire_coordinate(
@@ -840,7 +836,6 @@ impl Simulation {
 /// (`src/Ext/Techno/Body.Internal.cpp`): the `[ColorAdd]` index of the
 /// strike owner type's `TintColorAirstrike`, which `TechnoTypeExt` resolves
 /// as its own `LaserTargetColor`, then `[AudioVisual] LaserTargetColor`.
-#[cfg(feature = "phobos")]
 pub fn airstrike_laser_target_color(
     entities: &EntityStore,
     interner: &StringInterner,
@@ -868,7 +863,6 @@ impl Simulation {
 /// Phobos `AirstrikeLineColor.Get(RulesExt::AirstrikeLineColor)` for a
 /// strike drawn by `owner` (`TechnoClass_DrawAirstrikeFlare_LineColor`,
 /// `0x007058F6`): its type's own value, then `[AudioVisual]`.
-#[cfg(feature = "phobos")]
 pub fn airstrike_line_color(
     entities: &EntityStore,
     interner: &StringInterner,

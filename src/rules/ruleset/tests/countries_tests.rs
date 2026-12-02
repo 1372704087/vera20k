@@ -158,7 +158,6 @@ fn ordered_country_side_source_identity_and_case_insensitive_lookup() {
     assert_eq!(rules.side_name(SideIdx(0)), Some("North"));
 }
 
-#[cfg(feature = "phobos")]
 #[test]
 fn sidebar_gdi_positions_default_the_first_side_and_read_side_sections() {
     let ini = IniFile::from_str(

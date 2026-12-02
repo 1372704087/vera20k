@@ -340,7 +340,6 @@ impl App {
         presentation.selection_overlay = None;
         presentation.beacon_art = None;
         presentation.shroud_buffer = None;
-        #[cfg(feature = "phobos")]
         {
             presentation.sw_sidebar_art = None;
             presentation.placement_preview_art.borrow_mut().reset();
@@ -372,7 +371,6 @@ impl App {
         presentation.outcome_banner_side_art = built.outcome_banner_side_art;
         presentation.end_game_banner = built.end_game_banner;
         presentation.software_cursor = built.software_cursor;
-        #[cfg(feature = "phobos")]
         {
             presentation.sw_sidebar_art = built.sw_sidebar_art;
         }

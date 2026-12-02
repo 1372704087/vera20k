@@ -583,7 +583,6 @@ pub(crate) use alpha_shape::unlimbo_particle_alpha_shape;
 pub(crate) use alpha_shape::update_alpha_shape;
 pub(crate) use camera_home::home_camera_coordinate;
 pub(crate) use camera_home::opening_view_on_player_technos;
-#[cfg(feature = "phobos")]
 pub(crate) use cell_content::cell_has_bridge_head;
 pub(crate) use cell_content::cell_objects;
 pub(crate) use cell_content::cell_overlay;

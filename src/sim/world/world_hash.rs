@@ -447,7 +447,6 @@ impl Simulation {
         self.session.binary_frame().hash(hasher);
         self.planning.hash_state(hasher);
         hash_ion_blasts(&self.ion_blasts, hasher);
-        #[cfg(feature = "phobos")]
         self.warhead_anim_runtime.hash_state(hasher);
         // ScenarioClass's RNG; Main is a process global.
         self.scenario_rng.hash_state(hasher);
@@ -898,7 +897,6 @@ fn hash_projectiles(
             b"bullet-firer-scheme-v1".hash(hasher);
             house.index().hash(hasher);
         }
-        #[cfg(feature = "phobos")]
         if let Some(house) = projectile.phobos_firer_house() {
             b"phobos-bullet-firer-house-v1".hash(hasher);
             house.index().hash(hasher);
@@ -907,7 +905,6 @@ fn hash_projectiles(
             b"ares-bullet-nuke-sw-v1".hash(hasher);
             interner.resolve(sw_type).hash(hasher);
         }
-        #[cfg(feature = "phobos")]
         if projectile.payload().firepower_multiplier()
             != crate::util::native_x87::NativeF64Bits::ONE
         {

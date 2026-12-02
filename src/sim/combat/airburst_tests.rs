@@ -6,8 +6,6 @@ use super::*;
 use crate::sim::projectile::{ProjectileCoord, ProjectileDetonationReason};
 use crate::sim::rng::SimRng;
 use crate::sim::world::intern_rule_type_ids;
-#[cfg(not(feature = "phobos"))]
-use crate::sim::world::{FrameEffects, UninitContext};
 use serde_json::Value;
 
 fn rules() -> RuleSet {

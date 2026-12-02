@@ -88,10 +88,7 @@ const HELD_IMAGES: u32 = 0xAA20_1352;
 // Earlier saves gain their neutral encoding. The loader discards both
 // fields; see snapshot::retired_driver.
 const DRIVER_POLICY: u32 = 0xD5A9_6CCA;
-// The Phobos branch's merged writer already holds its own fields and the
-// upstream module state, but predates the independent Techno+270 flag.
-const PHOBOS_MERGE: u32 = 0xC3A0_2A31;
-// This upstream writer saves Techno+270 independently of its erase head and locomotor.
+// This writer saves Techno+270 independently of its erase head and locomotor.
 const SHARED_WARP_OUT: u32 = 0xC0BB_86C8;
 // NPatch's branch writer stores the NPatch key reads, the player's launch
 // setting, the modules and the image swap, without main's later fields.
@@ -130,37 +127,6 @@ const STORM_INSTANCES: u32 = 0xD745_1610;
 // nothing at a built opening, exactly the state those worlds saved.
 const NPATCH_SENSOR_DEPOSIT: u32 = 0xC2DC_4080;
 
-fn historical_layouts() -> &'static [u32] {
-    &[
-        V0_3_8_AND_0_3_9,
-        V0_4_0,
-        ALPHA_SHAPE_LISTENER,
-        ALTERNATE_THEATER_ART,
-        BRIDGE_DECK_AND_FLY_SPIN,
-        HOUSE_DEGRADES,
-        TS_ICE,
-        TERRAIN_DENT,
-        TS_LIMPETS,
-        TS_ANIM_SOUNDS,
-        KRATOS_FLH,
-        TS_WEBS,
-        WASM_MODULES,
-        ART_IMAGE_SWAP,
-        MODULES_AND_IMAGE_SWAP,
-        CONTROL_POINTS,
-        NPATCH_INPUTS,
-        MODULES_SWAP_AND_NPATCH,
-        CONTROL_POINTS_SWAP_AND_NPATCH,
-        CLIENT_MESSAGES,
-        HELD_ANIMS,
-        HELD_DOORS,
-        HELD_IMAGES,
-        DRIVER_POLICY,
-        PHOBOS_MERGE,
-        SHARED_WARP_OUT,
-    ]
-}
-
 /// The rules digest a converted save carries: the loader takes the rules the
 /// game has instead of proving the digest the old writer computed, whose
 /// recipe changes with most rules ports. The world keeps its saved processed
@@ -196,52 +162,7 @@ pub fn supports(header: &GameSnapshotHeader) -> bool {
         && snapshot_layout() == NPATCH_SENSOR_DEPOSIT
 }
 
-/// The merged writer combines Phobos's saved transport-reloader queue with
-/// upstream's independent warp-out flag beside the module state. Its traced
-/// layout hash is new, so audit the owning fields directly rather than reusing
-/// either branch's old hash.
-fn current_layout_is_audited() -> bool {
-    static AUDITED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *AUDITED.get_or_init(|| {
-        let Ok(description) = save_codec::layout::describe::<GameSnapshot>() else {
-            return false;
-        };
-        let has_warp_out = description.lines().any(|line| {
-            let Some((name, fields)) = line.split_once(" struct{") else {
-                return false;
-            };
-            name == "GameEntity"
-                && fields.strip_suffix('}').is_some_and(|fields| {
-                    fields
-                        .split(',')
-                        .any(|field| field.starts_with("being_warped_out:"))
-                })
-        });
-        has_warp_out
-            && description.lines().any(|line| {
-                let Some((_, fields)) = line.split_once("struct{") else {
-                    return false;
-                };
-                let Some(fields) = fields.strip_suffix('}') else {
-                    return false;
-                };
-                let mut trailing = fields.rsplit(',');
-                trailing
-                    .next()
-                    .is_some_and(|field| field.starts_with("ext_modules:"))
-                    && trailing
-                        .next()
-                        .is_some_and(|field| field.starts_with("transport_reloaders:"))
-            })
-    })
-}
-
-fn layout_fields(
-    source: u32,
-) -> Option<(
-    &'static [(&'static str, &'static [&'static str])],
-    &'static [(&'static str, &'static [&'static str])],
-)> {
+fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout> {
     const IMAGE_FLAGS: (&str, &[&str]) = ("ObjectImageState", &["alternate_theater_art"]);
     const ALPHA_LISTENER: (&str, &[&str]) = ("AlphaShape", &["anim_listener"]);
     const DECK: (&str, &[&str]) = ("BridgeCellFacts", &["fixed_deck_level"]);
@@ -824,32 +745,6 @@ fn layout_fields(
         STORM_INSTANCES => &[NPATCH_DEPOSIT],
         _ => return None,
     };
-    let phobos_fields: &[AbsentField] = if source == PHOBOS_MERGE {
-        &[]
-    } else {
-        PHOBOS_FIELDS
-    };
-    Some((upstream_fields, phobos_fields))
-}
-
-fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout> {
-    type AbsentField = (&'static str, &'static [&'static str]);
-
-    static FIELDS: std::sync::OnceLock<std::collections::BTreeMap<u32, Box<[AbsentField]>>> =
-        std::sync::OnceLock::new();
-    let fields = FIELDS.get_or_init(|| {
-        historical_layouts()
-            .iter()
-            .map(|&source| {
-                let (upstream, phobos) =
-                    layout_fields(source).expect("every historical layout has a field table");
-                let mut absent = upstream.to_vec();
-                absent.extend_from_slice(phobos);
-                (source, absent.into_boxed_slice())
-            })
-            .collect()
-    });
-    let absent_fields = fields.get(&source)?;
     Some(save_codec::PreviousLayout {
         absent_fields,
         // v0.4.0 appended Mech without changing the earlier discriminants.
@@ -1042,40 +937,37 @@ mod tests {
             matches!(error, MigrationError::UnsupportedSource(layout) if layout == wrong_layout)
         );
 
-            // The empty world as the v0.3.8 writer wrote it, without the fields
-            // that writer lacked.
-            let current = GameSnapshot::save_validated(&Simulation::new(), 0, 0, "migration", 0);
-            let snapshot: GameSnapshot = save_codec::deserialize(&current).unwrap();
-            let mut bytes = save_codec::serialize_previous(
-                &snapshot,
-                &previous_layout(V0_3_8_AND_0_3_9).unwrap(),
-            )
-            .unwrap();
-            let old_preamble = save_codec::serialize(&GameSnapshotPreamble {
-                product_magic: SNAPSHOT_PRODUCT_MAGIC,
-                envelope_version: SNAPSHOT_ENVELOPE_VERSION,
-                layout: V0_3_8_AND_0_3_9,
-            })
-            .unwrap();
-            bytes[..old_preamble.len()].copy_from_slice(&old_preamble);
-            let before = bytes.clone();
-            assert!(supports(&GameSnapshot::read_metadata(&before).unwrap()));
-            assert!(matches!(
-                migrate(&mut bytes),
-                Err(MigrationError::HeaderOrState(
-                    SnapshotError::MissingScenarioResources
-                ))
-            ));
-            assert_eq!(bytes, before);
+        // The empty world as the v0.3.8 writer wrote it, without the fields
+        // that writer lacked.
+        let current = GameSnapshot::save_validated(&Simulation::new(), 0, 0, "migration", 0);
+        let snapshot: GameSnapshot = save_codec::deserialize(&current).unwrap();
+        let mut bytes =
+            save_codec::serialize_previous(&snapshot, &previous_layout(V0_3_8_AND_0_3_9).unwrap())
+                .unwrap();
+        let old_preamble = save_codec::serialize(&GameSnapshotPreamble {
+            product_magic: SNAPSHOT_PRODUCT_MAGIC,
+            envelope_version: SNAPSHOT_ENVELOPE_VERSION,
+            layout: V0_3_8_AND_0_3_9,
+        })
+        .unwrap();
+        bytes[..old_preamble.len()].copy_from_slice(&old_preamble);
+        let before = bytes.clone();
+        assert!(supports(&GameSnapshot::read_metadata(&before).unwrap()));
+        assert!(matches!(
+            migrate(&mut bytes),
+            Err(MigrationError::HeaderOrState(
+                SnapshotError::MissingScenarioResources
+            ))
+        ));
+        assert_eq!(bytes, before);
 
-            bytes.push(0);
-            let before = bytes.clone();
-            assert!(matches!(
-                migrate(&mut bytes),
-                Err(MigrationError::TrailingBytes)
-            ));
-            assert_eq!(bytes, before);
-        });
+        bytes.push(0);
+        let before = bytes.clone();
+        assert!(matches!(
+            migrate(&mut bytes),
+            Err(MigrationError::TrailingBytes)
+        ));
+        assert_eq!(bytes, before);
     }
 
     #[test]
@@ -1090,21 +982,19 @@ mod tests {
         objects.insert(target);
         objects.insert(GameEntity::test_default(head, "CLEG", "Russians", 5, 7));
 
-        // The frame-60000 ALL06 save and the Phobos merge writer both predate
-        // the independent +270 flag. Their targets hold +278 and no +270.
-        for source in [DRIVER_POLICY, PHOBOS_MERGE] {
-            let previous = previous_layout(source).expect("pre-overlap save layout");
-            let bytes = save_codec::serialize_previous(&objects, &previous).unwrap();
-            let (restored, rest) = save_codec::deserialize_previous::<
-                crate::sim::entity_store::EntityStore,
-            >(&bytes, previous, &mut Vec::new())
-            .unwrap();
-            assert!(rest.is_empty());
-            let target = restored.get(1).unwrap();
-            assert_eq!(target.temporal.chain_head(), Some(head));
-            assert!(target.is_warped_out());
-            assert!(!restored.get(head).unwrap().is_warped_out());
-        }
+        // The frame-60000 ALL06 save uses this layout. Its target holds +278
+        // and no independent +270. Decode the original entity-store wire.
+        let previous = previous_layout(DRIVER_POLICY).expect("pre-overlap save layout");
+        let bytes = save_codec::serialize_previous(&objects, &previous).unwrap();
+        let (restored, rest) = save_codec::deserialize_previous::<
+            crate::sim::entity_store::EntityStore,
+        >(&bytes, previous, &mut Vec::new())
+        .unwrap();
+        assert!(rest.is_empty());
+        let target = restored.get(1).unwrap();
+        assert_eq!(target.temporal.chain_head(), Some(head));
+        assert!(target.is_warped_out());
+        assert!(!restored.get(head).unwrap().is_warped_out());
     }
 
     #[test]
@@ -1113,23 +1003,27 @@ mod tests {
 
         let computer = HouseState::new(Default::default(), 0, None, false, 500, 10);
         let neutral = save_codec::serialize(&computer).unwrap();
-        // Isolate the retired controller replacement from the independent
-        // Phobos fields that every released layout also lacks.
-        let previous = || save_codec::PreviousLayout {
-            absent_fields: &[("HouseState", &["driver_policy"])],
-            absent_variant: None,
-        };
-        let mut old = save_codec::serialize_previous(&computer, &previous()).unwrap();
+        let mut old =
+            save_codec::serialize_previous(&computer, &previous_layout(HELD_IMAGES).unwrap())
+                .unwrap();
         let mut added = Vec::new();
-        save_codec::deserialize_previous::<HouseState>(&old, previous(), &mut added).unwrap();
+        save_codec::deserialize_previous::<HouseState>(
+            &old,
+            previous_layout(HELD_IMAGES).unwrap(),
+            &mut added,
+        )
+        .unwrap();
         let &[(policy_offset, 4)] = added.as_slice() else {
             panic!("the old house lacks only its four neutral policy bytes");
         };
         // The preceding byte was the external controller's ownership flag.
         old[policy_offset - 1] = 1;
-        let (before_policy, rest) =
-            save_codec::deserialize_previous::<HouseState>(&old, previous(), &mut Vec::new())
-                .unwrap();
+        let (before_policy, rest) = save_codec::deserialize_previous::<HouseState>(
+            &old,
+            previous_layout(HELD_IMAGES).unwrap(),
+            &mut Vec::new(),
+        )
+        .unwrap();
         assert!(rest.is_empty());
 
         // The #4576 writer added the Hard grant, drip, binary32 scale and floor.

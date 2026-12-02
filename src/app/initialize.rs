@@ -1332,26 +1332,18 @@ impl App {
                                 has_radar: false,
                                 loaded_radar_housing: None,
                                 selection_overlay: None,
-                                #[cfg(feature = "phobos")]
                                 digital_display_enabled: phobos_client.digital_display_enabled,
-                                #[cfg(feature = "phobos")]
                                 show_placement_preview: phobos_client.show_placement_preview,
-                                #[cfg(feature = "phobos")]
                                 show_flash_on_selecting: phobos_client.show_flash_on_selecting,
-                                #[cfg(feature = "phobos")]
                                 center_pause_menu_background: false,
-                                #[cfg(feature = "phobos")]
                                 show_power_plant_enhancer_range: phobos_client
                                     .show_power_plant_enhancer_range,
-                                #[cfg(feature = "phobos")]
                                 placement_preview_art: Default::default(),
-                                #[cfg(feature = "phobos")]
                                 sw_sidebar: crate::app::presentation::sw_sidebar::SwSidebarState {
                                     required_significance: phobos_client
                                         .superweapon_sidebar_required_significance,
                                     ..Default::default()
                                 },
-                                #[cfg(feature = "phobos")]
                                 sw_sidebar_art: None,
                                 beacon_art: None,
                                 shroud_buffer: None,

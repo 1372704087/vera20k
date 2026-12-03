@@ -59,7 +59,23 @@ fn fired_birth_with(
     crate::sim::arena_fixture::discover(&mut sim, target);
     sim.lifecycle_outputs.clear_for_test();
     electric_bolt::fired(
-        &mut sim,
+        &mut sim.substrate,
+        &sim.interner,
+        &mut sim.terrain_objects,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        &sim.house_alliances,
+        &mut sim.lifecycle_outputs,
+        &mut sim.lifecycle_test_events,
+        &mut sim.projectiles,
+        &mut sim.waves,
+        &sim.effect_anims,
+        sim.map.resolved_terrain.as_ref(),
+        &sim.map.shared_cell_dummy,
+        sim.map.overlay_grid.as_ref(),
+        sim.map.smudge_grid.as_ref(),
+        &mut sim.alpha_shapes,
+        sim.session.binary_frame(),
         &rules,
         firer,
         TargetKind::Entity(target),
@@ -135,7 +151,29 @@ fn phobos_links_every_unit_bolt_and_a_limbo_unit_still_links() {
     sim.lifecycle_outputs.clear_for_test();
     let weapon = rules.weapon("Coil").expect("Coil weapon");
     for _ in 0..2 {
-        electric_bolt::fired(&mut sim, &rules, firer, TargetKind::Entity(target), weapon);
+        electric_bolt::fired(
+            &mut sim.substrate,
+            &sim.interner,
+            &mut sim.terrain_objects,
+            &mut sim.scenario_rng,
+            &mut sim.native_unique_ids,
+            &sim.house_alliances,
+            &mut sim.lifecycle_outputs,
+            &mut sim.lifecycle_test_events,
+            &mut sim.projectiles,
+            &mut sim.waves,
+            &sim.effect_anims,
+            sim.map.resolved_terrain.as_ref(),
+            &sim.map.shared_cell_dummy,
+            sim.map.overlay_grid.as_ref(),
+            sim.map.smudge_grid.as_ref(),
+            &mut sim.alpha_shapes,
+            sim.session.binary_frame(),
+            &rules,
+            firer,
+            TargetKind::Entity(target),
+            weapon,
+        );
     }
     let owners: Vec<_> = sim
         .lifecycle_outputs
@@ -168,7 +206,29 @@ fn phobos_links_every_unit_bolt_and_a_limbo_unit_still_links() {
         .lifecycle
         .set_in_limbo_for_test(true);
     sim.lifecycle_outputs.clear_for_test();
-    electric_bolt::fired(&mut sim, &rules, firer, TargetKind::Entity(target), weapon);
+    electric_bolt::fired(
+        &mut sim.substrate,
+        &sim.interner,
+        &mut sim.terrain_objects,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        &sim.house_alliances,
+        &mut sim.lifecycle_outputs,
+        &mut sim.lifecycle_test_events,
+        &mut sim.projectiles,
+        &mut sim.waves,
+        &sim.effect_anims,
+        sim.map.resolved_terrain.as_ref(),
+        &sim.map.shared_cell_dummy,
+        sim.map.overlay_grid.as_ref(),
+        sim.map.smudge_grid.as_ref(),
+        &mut sim.alpha_shapes,
+        sim.session.binary_frame(),
+        &rules,
+        firer,
+        TargetKind::Entity(target),
+        weapon,
+    );
     let birth = sim
         .lifecycle_outputs
         .iter()

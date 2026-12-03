@@ -44,7 +44,15 @@ fn world(rules: RuleSet) -> (RuleSet, Simulation, InternedId) {
             .register(crate::sim::house_state::HouseState::new(
                 id, 0, None, human, 0, 10,
             ));
-        construct_house_supers(&mut sim, &rules, id, false);
+        construct_house_supers(
+            &mut sim.interner,
+            &mut sim.native_unique_ids,
+            &mut sim.super_weapons,
+            sim.session.binary_frame(),
+            &rules,
+            id,
+            false,
+        );
         owner.get_or_insert(id);
     }
     sim.session

@@ -455,7 +455,16 @@ mod tests {
         sim.install_resolved_terrain_for_new_map(
             crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells),
         );
-        facing_update(&entity, &sim, &rules, &sim.interner, 100).turret_destination
+        facing_update(
+            &entity,
+            &sim.substrate.entities,
+            &sim.terrain_objects,
+            sim.resolved_terrain(),
+            &rules,
+            &sim.interner,
+            100,
+        )
+        .turret_destination
     }
 
     /// `0x00736B60` (`Ext/Unit/Hooks.DisallowMoving.cpp:74`): an isset key

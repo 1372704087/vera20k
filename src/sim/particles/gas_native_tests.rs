@@ -298,7 +298,11 @@ fn the_gas_drift_clamp_uses_the_particle_types_max_speed() {
             IVec3::new(10 * 256, 10 * 256, 0),
             IVec3::ZERO,
             &rules,
-            &mut sim,
+            &mut sim.substrate,
+            &mut sim.scenario_rng,
+            &mut sim.native_unique_ids,
+            sim.map.resolved_terrain.as_ref(),
+            &mut sim.alpha_shapes,
         );
         p.drift_x = 7;
         p.drift_y = -4;

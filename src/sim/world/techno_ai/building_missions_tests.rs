@@ -1106,7 +1106,14 @@ fn turret_anim_frame_uses_body_shape_low_power_and_requires_a_turret() {
         .set_stuff_enabled_for_test(false);
     sim.substrate.set_anim_frame_and_z_adjust(other, 7, 0);
 
-    update_turret_anim_frame(&mut sim, building, &rules);
+    update_turret_anim_frame(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.session,
+        &sim.power_states,
+        &rules,
+        building,
+    );
     // bucket 8 -> BodyShape 20; low-power idle block starts at 32 * IdleFrames.
     assert_eq!(
         anim_stage_and_frames(&sim.substrate.anims, &sim.interner, anim, &rules)
@@ -1115,7 +1122,14 @@ fn turret_anim_frame_uses_body_shape_low_power_and_requires_a_turret() {
         32 + 20,
         "BodyShape permutation plus the LowPowerIdle block"
     );
-    update_turret_anim_frame(&mut sim, no_turret, &rules);
+    update_turret_anim_frame(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.session,
+        &sim.power_states,
+        &rules,
+        no_turret,
+    );
     assert_eq!(
         anim_stage_and_frames(&sim.substrate.anims, &sim.interner, other, &rules)
             .unwrap()
@@ -1173,7 +1187,13 @@ Foundation=1x1
     let entity = sim.entities_mut_for_test().get_mut(building).unwrap();
     entity.building_art.anim_slots_mut_for_test()[9] = Some(anim);
     entity.body_facing.snap(0x4000, FRAME);
-    update_native_turret_anim_frame(&mut sim, building, &rules);
+    update_native_turret_anim_frame(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.session,
+        &rules,
+        building,
+    );
     assert_eq!(
         anim_stage_and_frames(&sim.substrate.anims, &sim.interner, anim, &rules)
             .unwrap()
@@ -1216,7 +1236,6 @@ fn an_anim_delayed_burst_only_holds_the_first_shot() {
             0,
             FireError::Ok,
             &mut ObjectAiCtx::default(),
-            &mut false,
         );
         let pending = sim
             .substrate

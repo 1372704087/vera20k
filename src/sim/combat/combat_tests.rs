@@ -10189,7 +10189,7 @@ fn retail_area_damage_delivers_miner_warning_before_neighboring_base_warning() {
         building: u64,
     }
     impl SoundBoundary for Warnings {
-        fn consume(&mut self, sim: crate::sim::world::frame_effects::ClientWorld<'_>, _: &RuleSet, events: &[SimSoundEvent]) {
+        fn consume(&mut self, sim: crate::sim::world::ClientWorld<'_>, _: &RuleSet, events: &[SimSoundEvent]) {
             for event in &events[self.delivered.get()..] {
                 if let SimSoundEvent::UnderAttack { miner, .. } = event {
                     let hp = sim.entities().get(self.building).unwrap().health.current();

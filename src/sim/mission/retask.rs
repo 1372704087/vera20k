@@ -535,7 +535,7 @@ impl crate::sim::world::Simulation {
         target: Option<crate::sim::combat::TargetKind>,
         destination: Option<crate::sim::combat::TargetKind>,
         rules: &crate::rules::ruleset::RuleSet,
-        _frame_effects: &mut FrameEffects<'_>,
+        _frame_effects: &mut crate::sim::world::FrameEffects<'_>,
     ) {
         queue_megamission(
             &mut self.substrate,

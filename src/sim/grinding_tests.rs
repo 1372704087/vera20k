@@ -111,9 +111,32 @@ fn grinding_type_gates_drive_the_seek_and_the_radio_answer() {
     let civ = spawn(&mut sim, &rules, "CIV", "Russians", 10, 10);
     assert!(!rules.object("GRINDER").unwrap().phobos_grinding.allow_owner);
     assert!(!sim.can_grind_techno(grinder, civ, &rules));
-    assert!(!sim.foot_enter_grinder(civ, &rules, &mut FrameEffects::default()));
+    assert!(!crate::sim::building_entry::foot_enter_grinder(
+        &sim.substrate.entities,
+        &mut sim.substrate.call_follow_ups,
+        &sim.substrate.voxel_anims,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        &sim.house_alliances,
+        &sim.houses,
+        sim.map.resolved_terrain.as_ref(),
+        sim.map.overlay_grid.as_ref(),
+        civ,
+        &rules
+    ));
     assert_eq!(
-        can_load_query(&sim, grinder, civ, &rules),
+        can_load_query(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.house_alliances,
+            &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
+            grinder,
+            civ,
+            &rules
+        ),
         RadioResponse::Negatory
     );
 
@@ -126,11 +149,31 @@ fn grinding_type_gates_drive_the_seek_and_the_radio_answer() {
     assert!(sim.can_grind_techno(grinder, tank, &rules));
     assert!(!sim.can_grind_techno(grinder, civ, &rules));
     assert_eq!(
-        can_load_query(&sim, grinder, civ, &rules),
+        can_load_query(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.house_alliances,
+            &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
+            grinder,
+            civ,
+            &rules
+        ),
         RadioResponse::Negatory
     );
     assert_eq!(
-        can_load_query(&sim, grinder, tank, &rules),
+        can_load_query(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.house_alliances,
+            &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
+            grinder,
+            tank,
+            &rules
+        ),
         RadioResponse::Roger
     );
 
@@ -156,7 +199,17 @@ fn grinding_type_gates_drive_the_seek_and_the_radio_answer() {
         .insert("RUSSIANS".into());
     assert!(!sim.can_grind_techno(grinder, civ, &rules));
     assert_eq!(
-        can_load_query(&sim, grinder, civ, &rules),
+        can_load_query(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.house_alliances,
+            &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
+            grinder,
+            civ,
+            &rules
+        ),
         RadioResponse::Negatory
     );
     let (mut sim, rules) = fixture("Grinding.AllowAllies=yes\n");
@@ -173,7 +226,17 @@ fn grinding_type_gates_drive_the_seek_and_the_radio_answer() {
         .insert("RUSSIANS".into());
     assert!(sim.can_grind_techno(grinder, civ, &rules));
     assert_eq!(
-        can_load_query(&sim, grinder, civ, &rules),
+        can_load_query(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.house_alliances,
+            &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
+            grinder,
+            civ,
+            &rules
+        ),
         RadioResponse::Roger
     );
 }
@@ -275,7 +338,6 @@ fn grinding_click_rows_answer_no_enter_for_a_refused_grinder() {
             tank,
             grinder,
             EntryBaseAction::Select,
-            false,
             &rules
         ),
         Some(EntryClickAction::NoEnter)
@@ -303,7 +365,6 @@ fn grinding_click_rows_answer_no_enter_for_a_refused_grinder() {
             civ,
             grinder,
             EntryBaseAction::Select,
-            false,
             &rules
         ),
         Some(EntryClickAction::Grind)
@@ -322,7 +383,6 @@ fn grinding_click_rows_answer_no_enter_for_a_refused_grinder() {
             tank,
             grinder,
             EntryBaseAction::Select,
-            false,
             &rules
         ),
         Some(EntryClickAction::Grind)
@@ -340,7 +400,6 @@ fn grinding_click_rows_answer_no_enter_for_a_refused_grinder() {
             tank,
             grinder,
             EntryBaseAction::Select,
-            true,
             &rules
         ),
         None,

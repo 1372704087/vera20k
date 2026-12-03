@@ -534,7 +534,8 @@ fn anim_damage_applies_the_invokers_firepower_multiplier() {
             Some(sim.interner.get("Americans").unwrap()),
         );
         let multiplier = crate::sim::combat::crit::current_firepower_multiplier(
-            &sim,
+            &sim.interner,
+            &sim.houses,
             &rules,
             sim.entities().get(invoker).unwrap(),
         );

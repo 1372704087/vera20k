@@ -33,7 +33,11 @@ fn expected_anchor(sim: &Simulation, rules: &RuleSet) -> AnimWorldCoord {
     let obj = sim.interner.object_type(entity.type_ref(), rules).unwrap();
     let coords = crate::sim::movement::ground_pose::object_get_coords(entity, None);
     let fire = crate::sim::combat::fire_coord::fire_coordinate(
-        sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.substrate.terrain_objects,
+        sim.resolved_terrain(),
+        0,
         rules,
         &source,
         obj,

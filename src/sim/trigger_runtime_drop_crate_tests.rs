@@ -29,7 +29,7 @@ fn fixture(gift_keys: &str, actions: &str) -> (Simulation, crate::rules::ruleset
     let mut sim = crate::sim::arena_fixture::rival_arena(&rules, 11);
     sim.intern_rule_type_ids(&rules);
     sim.resolve_type_handles(&rules);
-    sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(32, 32));
+    sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(32, 32)).into();
     super::tests::install_event_ingress_map(
         &mut sim,
         &rules,

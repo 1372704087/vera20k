@@ -2111,8 +2111,8 @@ mod pr_regression_tests {
                 *world.interner = interner;
                 *world.substrate.entities = entities;
                 *world.substrate.occupancy = occupancy;
-                world.map.resolved_terrain = Some(terrain);
-                world.map.overlay_grid = Some(overlays);
+                world.map.resolved_terrain = Some(terrain).into();
+                world.map.overlay_grid = Some(overlays).into();
                 *world.terrain_objects = objects;
                 let result = super::super::world_receiver::collect_area(
                     &mut world,
@@ -3348,8 +3348,8 @@ mod pr_regression_tests {
         let mut world = crate::sim::world::Simulation::with_seed(5);
         *world.interner = test_interner();
         *world.substrate.entities = entities;
-        world.map.resolved_terrain = Some(terrain);
-        world.map.overlay_grid = Some(overlays);
+        world.map.resolved_terrain = Some(terrain).into();
+        world.map.overlay_grid = Some(overlays).into();
         let wh = world.interner.intern("WH");
         let result = super::super::world_receiver::collect_area(
             &mut world,
@@ -3463,7 +3463,7 @@ mod pr_regression_tests {
                 Some(crate::sim::tiberium::test_support::flat_terrain(16, 16));
             let mut overlays = OverlayGrid::new(16, 16);
             overlays.place_overlay(8, 8, 2, 0);
-            world.map.overlay_grid = Some(overlays);
+            world.map.overlay_grid = Some(overlays).into();
             *world.receiver_fixture = Some(FixturePolicy {
                 current_tick: 0,
                 require_playfield_membership: false,
@@ -4996,7 +4996,7 @@ mod pr_regression_tests {
             *world.substrate.occupancy = occupancy;
             *world.substrate.raw_cell_occupation = raw;
             *world.interner = interner;
-            world.map.resolved_terrain = Some(terrain);
+            world.map.resolved_terrain = Some(terrain).into();
             world.set_playfield_bounds_for_test(Some(
                 crate::sim::cell_rect::PlayfieldBounds::from_normalized_local_size(
                     16, -16, -16, 64, 64,

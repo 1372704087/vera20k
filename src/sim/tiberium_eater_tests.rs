@@ -21,7 +21,7 @@ fn scene(eater: &str) -> (Simulation, RuleSet, u64, InternedId) {
     )))
     .expect("rules");
     let mut sim = Simulation::new();
-    sim.map.resolved_terrain = Some(flat_terrain(16, 16));
+    sim.map.resolved_terrain = Some(flat_terrain(16, 16)).into();
     place_tiberium_on_map(&mut sim, (5, 5), ResourceType::Ore, 6);
     let owner = sim.interner.intern("Americans");
     sim.houses

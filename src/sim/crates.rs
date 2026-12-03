@@ -693,7 +693,6 @@ impl crate::sim::world::Simulation {
     }
 }
 
-
 /// Active Map rectangle used by random placement ([`Simulation::map_rect`]);
 /// LocalSize and the canonical Rust cell-array extent do not own these draws.
 fn crate_random_frame(
@@ -1188,7 +1187,6 @@ pub(crate) mod tests {
         ini_text.push_str("[STEEPCRATE]\nCrate=yes\n");
         OverlayTypeRegistry::from_ini(&IniFile::from_str(&ini_text), None)
     }
-
 
     use super::*;
 
@@ -2201,7 +2199,7 @@ pub(crate) mod tests {
                 .expect("wrong-movement decoy")
                 .speed_costs
                 .track = Some(crate::util::native_x87::NativeF32Bits::ONE);
-            sim.map.resolved_terrain = Some(terrain);
+            sim.map.resolved_terrain = Some(terrain).into();
             sim
         };
 

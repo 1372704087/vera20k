@@ -1,0 +1,151 @@
+file,line,gate,area
+src/rules/animation_sequence.rs,547,"rules.phobos(),",rules
+src/sim/capture_manager.rs,1298,if !rules.phobos() {,sim
+src/sim/capture_manager.rs,2845,let phobos = rules.phobos();,sim
+src/sim/capture_manager.rs,3062,let magnitude = if rules.phobos() {,sim
+src/sim/house_strategy.rs,354,if rules.phobos() {,sim
+src/sim/power_system.rs,185,if !rules.phobos() || !general.enable_power_surplus {,sim
+src/sim/power_system.rs,1042,(rules.phobos() && general.enable_power_surplus && scale > 0).then_some(scale),sim
+src/sim/radiation.rs,663,let phobos = rules.phobos();,sim
+src/sim/temporal.rs,917,if rules.phobos(),sim
+src/sim/temporal.rs,1048,let phobos_warp_away = if rules.phobos() {,sim
+src/sim/unit_simple_deploy.rs,54,|| (rules.phobos(),sim
+src/sim/unit_simple_deploy.rs,74,if rules.phobos() {,sim
+src/sim/unit_simple_deploy.rs,602,if !rules.phobos() {,sim
+src/sim/aircraft/drop_payload.rs,372,if rules.phobos(),sim/aircraft
+src/sim/aircraft/drop_payload.rs,383,if !infantry && !rules.phobos() {,sim/aircraft
+src/sim/aircraft/drop_payload.rs,395,if rules.phobos() && rules.phobos_globals.falling_down_targeting_fix {,sim/aircraft
+src/sim/aircraft/landing_base.rs,133,if !rules.phobos() {,sim/aircraft
+src/sim/aircraft/paradrop_mission.rs,57,if !rules.phobos() {,sim/aircraft
+src/sim/aircraft/paradrop_mission.rs,231,if !rules.phobos() {,sim/aircraft
+src/sim/aircraft/retreat_mission.rs,189,if !rules.phobos() {,sim/aircraft
+src/sim/anim_class/ai.rs,116,if rules.phobos() && *self.firing_anim_update_count > 0 {,sim/anim_class
+src/sim/anim_class/ai.rs,233,let hidden = if rules.phobos() {,sim/anim_class
+src/sim/anim_class/ai.rs,1659,let destroy_tiberium = !rules.phobos(),sim/anim_class
+src/sim/anim_class/spawn.rs,114,if !rules.phobos() {,sim/anim_class
+src/sim/anim_class/spawn.rs,947,|| (rules.phobos(),sim/anim_class
+src/sim/anim_class/tests.rs,52,"assert!(rules.phobos(), ""the rules data enables Phobos"");",sim/anim_class
+src/sim/combat/death_plan.rs,271,if rules.phobos() {,sim/combat
+src/sim/combat/detonation_anim.rs,177,let damage = if (rules.ares() || rules.phobos()) && damage < 0 {,sim/combat
+src/sim/combat/greatest_threat.rs,2632,if !ctx.rules.phobos() {,sim/combat
+src/sim/combat/parasite.rs,1714,let removed = !(rules.ares() || rules.phobos()) || removed;,sim/combat
+src/sim/combat/projectile_delivery.rs,493,if rules.phobos() {,sim/combat
+src/sim/combat/receiver_call.rs,537,let psychedelic_allied_rejection = if rules.phobos() {,sim/combat
+src/sim/combat/receiver_call.rs,589,} else if rules.phobos() {,sim/combat
+src/sim/combat/receiver_health.rs,433,"rules.phobos(),",sim/combat
+src/sim/combat/record_kill.rs,664,if rules.phobos() {,sim/combat
+src/sim/combat/techno_death.rs,427,"phobos: rules.phobos(),",sim/combat
+src/sim/combat/world_fire.rs,81,if !rules.phobos() {,sim/combat
+src/sim/combat/world_fire.rs,2727,rof_random_delay: rules.phobos().then(|| {,sim/combat
+src/sim/combat/world_fire.rs,2735,force_full_rearm: rules.phobos(),sim/combat
+src/sim/combat/world_fire.rs,2737,"phobos: rules.phobos(),",sim/combat
+src/sim/combat/world_fire.rs,2789,if !rules.phobos() {,sim/combat
+src/sim/combat/world_fire.rs,3377,if rules.phobos() {,sim/combat
+src/sim/combat/world_fire.rs,4162,if rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,633,let crit_active = rules.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,653,let underground_hit = rules.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,1120,if rules.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,1627,if rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,3127,let jumpjet_override = if rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,4089,if rules.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,4109,if rules.phobos() && trigger_skip {,sim/combat
+src/sim/combat/world_receiver.rs,4149,if rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,4306,let crit_active = rules.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,4560,.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,4599,let result = if rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,4727,let z = if self.rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,4871,"let (x, y) = if inviso && !rules.phobos() {",sim/combat
+src/sim/combat/world_receiver.rs,4931,if !rules.phobos(),sim/combat
+src/sim/combat/world_receiver.rs,4946,if rules.phobos() {,sim/combat
+src/sim/combat/world_receiver.rs,5170,"let shake_suppressed = rules.phobos() && all_map_claims(world, &clustered, warhead);",sim/combat
+src/sim/combat/world_receiver.rs,5175,"rules.phobos() && warhead_trigger_skips(world, rules, &clustered, warhead);",sim/combat
+src/sim/combat/world_receiver.rs,5436,if rules.phobos() {,sim/combat
+src/sim/docking/airfield_reload.rs,231,if rules.phobos() {,sim/docking
+src/sim/docking/building_dock.rs,1838,if rules.phobos() && object.bunker && bunker_installing == Some(true) {,sim/docking
+src/sim/docking/building_dock.rs,1993,let unit_repair_rate = if rules.phobos() {,sim/docking
+src/sim/docking/hospital.rs,36,let rate = if rules.phobos() {,sim/docking
+src/sim/miner/refinery_dock.rs,153,"if rules.phobos() && sim.phobos_harvester_skips_tiberium_dump(id, rules) {",sim/miner
+src/sim/miner/refinery_dock.rs,1055,.phobos(),sim/miner
+src/sim/mission/eaten.rs,51,let refused_destination = rules.phobos(),sim/mission
+src/sim/mission/mega_mission.rs,419,if rules.phobos() {,sim/mission
+src/sim/mission/mega_mission.rs,426,"if rules.phobos() && self.phobos_attack_move_follow(id, rules, ctx.reborrow()) {",sim/mission
+src/sim/mission/mega_mission.rs,726,if !rules.phobos() {,sim/mission
+src/sim/mission/mega_mission.rs,855,if !rules.phobos() {,sim/mission
+src/sim/movement/foot_approach.rs,502,.is_some_and(|object| rules.phobos() && rules.infantry_auto_deploy_for(object)),sim/movement
+src/sim/movement/foot_approach.rs,1051,let phobos_stop_when_in_range = rules.phobos(),sim/movement
+src/sim/movement/foot_approach.rs,1057,&& rules.phobos(),sim/movement
+src/sim/movement/foot_speed.rs,43,let enabled = rules.phobos(),sim/movement
+src/sim/movement/movement_tick.rs,457,prone_type.and_then(|obj| rules.phobos().then(|| rules.prone_speed_for(obj)));,sim/movement
+src/sim/movement/parachute_descent.rs,228,let damage = if !rules.phobos() {,sim/movement
+src/sim/movement/per_cell.rs,830,if rules.phobos() {,sim/movement
+src/sim/movement/per_cell.rs,840,if rules.phobos() {,sim/movement
+src/sim/movement/per_cell.rs,850,".tilt_after_unit_crush(tilt, rules.phobos());",sim/movement
+src/sim/movement/per_cell.rs,1012,if if rules.phobos() {,sim/movement
+src/sim/movement/per_cell.rs,1017,let extra = if rules.phobos() {,sim/movement
+src/sim/movement/teleport_chrono.rs,136,if !rules.phobos() {,sim/movement
+src/sim/movement/teleport_chrono.rs,154,if !rules.phobos() {,sim/movement
+src/sim/movement/teleport_movement.rs,239,if !rules.phobos() {,sim/movement
+src/sim/movement/teleport_movement.rs,301,if !rules.phobos() {,sim/movement
+src/sim/movement/track_host.rs,1178,let tilt = if rules.phobos() {,sim/movement
+src/sim/movement/track_speed.rs,87,if !rules.phobos() {,sim/movement
+src/sim/movement/track_speed.rs,232,crush_slowdown_cap: if rules.phobos() {,sim/movement
+src/sim/movement/track_speed.rs,239,"skip_crush_slowdown: rules.phobos() && rules.skip_crush_slowdown_for(object),",sim/movement
+src/sim/production/production_placement.rs,532,if rules.phobos(),sim/production
+src/sim/production/production_placement.rs,1242,if rules.phobos() {,sim/production
+src/sim/production/production_placement.rs,1366,if rules.phobos() {,sim/production
+src/sim/superweapon/chaining.rs,91,if !rules.phobos() {,sim/superweapon
+src/sim/superweapon/fire.rs,1440,if rules.phobos() {,sim/superweapon
+src/sim/world/rocket_flight.rs,138,if !self.rules.phobos() {,sim/world
+src/sim/world/sinking.rs,262,let sink_speed = if rules.phobos() && entity.category() == EntityCategory::Unit {,sim/world
+src/sim/world/sinking.rs,333,let wake_name = if rules.phobos() {,sim/world
+src/sim/world/techno_ai.rs,487,"if rules.phobos() && self.bullet_interceptor_pretick(id, rules, &mut ctx.reborrow()) {",sim/world
+src/sim/world/techno_ai.rs,492,if rules.phobos() {,sim/world
+src/sim/world/techno_ai.rs,687,if rules.phobos(),sim/world
+src/sim/world/techno_ai.rs,1115,if rules.phobos(),sim/world
+src/sim/world/techno_ai.rs,1463,if rules.phobos() {,sim/world
+src/sim/world/techno_ai.rs,1717,if rules.phobos() {,sim/world
+src/sim/world/techno_ai.rs,2074,if rules.phobos() {,sim/world
+src/sim/world/world_orders.rs,2577,"if rules.phobos() && !self.can_grind_techno(target_id, actor_id, rules) {",sim/world
+src/sim/world/world_spawn.rs,770,if rules.phobos() {,sim/world
+src/sim/world/world_spawn.rs,1649,"rules.phobos(),",sim/world
+src/sim/world/world_spawn.rs,2614,"Self::store_spawned_limbo(&mut self.substrate, &mut self.houses, ge, rules.phobos());",sim/world
+src/sim/world/world_spawn.rs,2733,if rules.phobos(),sim/world
+src/sim/world/world_spawn.rs,3980,let gather = !rules.phobos() || rules.general.gather_when_mcv_deploy;,sim/world
+src/sim/world/lifecycle/detach.rs,315,let fast_scramble = rules.phobos(),sim/world/lifecycle
+src/sim/world/lifecycle/pointer_expiry.rs,1388,let slot_detach = (context.rules.phobos() || context.rules.ares()),sim/world/lifecycle
+src/sim/world/lifecycle/reveal.rs,1219,if !rules.phobos() || entity.created_from_map_file() {,sim/world/lifecycle
+src/sim/world/techno_ai/building_missions.rs,598,if rules.phobos() {,sim/world/techno_ai
+src/sim/world/techno_ai/common_body.rs,120,let promote_anim = (rules.phobos() && previous != LEVEL_UNSAMPLED && level != previous),sim/world/techno_ai
+src/sim/world/techno_ai/common_body.rs,195,if rules.phobos() {,sim/world/techno_ai
+src/sim/world/techno_ai/common_body.rs,410,if !rules.phobos() {,sim/world/techno_ai
+src/sim/world/techno_ai/common_body.rs,931,if rules.phobos() {,sim/world/techno_ai
+src/app/presentation/flying_credits.rs,66,if rules.phobos(),app/presentation
+src/app/presentation/lighting.rs,312,if rules.phobos() {,app/presentation
+src/app/presentation/lighting.rs,962,let shielded = force_shield || (rules.phobos() && curtained);,app/presentation
+src/app/presentation/lighting.rs,970,} else if rules.phobos() && curtained {,app/presentation
+src/app/presentation/lighting.rs,979,if rules.phobos() {,app/presentation
+src/app/presentation/radial_indicators.rs,170,if rules.phobos(),app/presentation
+src/app/presentation/sidebar_build.rs,559,.is_some_and(|rules| rules.phobos() || rules.general.building_production_queue),app/presentation
+src/app/presentation/sidebar_render.rs,926,if rules.phobos() && obj.category == ObjectCategory::Building && obj.undeploys_into.is_some() {,app/presentation
+src/app/presentation/ui_overlays.rs,560,.filter(|rules| rules.phobos()),app/presentation
+src/app/presentation/ui_overlays.rs,796,.filter(|rules| rules.phobos()),app/presentation
+src/app/presentation/ui_overlays.rs,2394,"let (frame, offset_x, offset_y, period) = if rules.phobos() {",app/presentation
+src/app/presentation/ui_overlays.rs,2723,&& rules.is_some_and(|rules| rules.phobos()),app/presentation
+src/app/presentation/ui_overlays.rs,3229,if rules.phobos() {,app/presentation
+src/app/presentation/ui_overlays.rs,3442,if !rules.phobos() {,app/presentation
+src/app/ui_modules/field.rs,264,let rules = rules.filter(|rules| rules.phobos())?;,app/ui_modules
+src/app/presentation/instances/overlays.rs,688,"input.rules.phobos() && sim.anim_owner_is_cloaked(stable_id),",app/presentation/instances
+src/app/presentation/instances/overlays.rs,716,"let (center_x, center_y) = if input.rules.phobos() {",app/presentation/instances
+src/app/presentation/instances/units.rs,480,"Some(rules) if rules.phobos() => rules.fly_no_wobbles_for(object),",app/presentation/instances
+src/app/presentation/instances/units.rs,517,let phobos = rules.is_some_and(|rules| rules.phobos());,app/presentation/instances
+src/app/presentation/instances/units.rs,2165,if !rules.phobos() {,app/presentation/instances
+src/app/presentation/render/build_instances.rs,1394,"phobos: runtime.resources.rules.phobos(),",app/presentation/render
+src/app/presentation/render/build_instances.rs,1907,".is_some_and(|rules| rules.phobos()),",app/presentation/render
+src/app/presentation/render/build_instances.rs,2023,"if crate::app::state::active_rules(frontend, match_state).is_some_and(|rules| rules.phobos())",app/presentation/render
+src/app/presentation/render/mod.rs,1333,.is_some_and(|rules| rules.phobos()),app/presentation/render
+src/app/presentation/render/mod.rs,1411,.is_some_and(|rules| rules.phobos()),app/presentation/render
+src/app/presentation/render/mod.rs,1431,if !rules.phobos() {,app/presentation/render
+src/app/presentation/render/mod.rs,1523,.is_some_and(|rules| rules.phobos());,app/presentation/render
+src/app/input/context_order/infantry.rs,121,if rules.phobos() {,app/input/context_order
+src/app/input/context_order/self_click.rs,50,&& !(rules.phobos(),app/input/context_order
+src/app/input/dispatch/unit_orders.rs,420,.is_some_and(|rules| rules.phobos());,app/input/dispatch

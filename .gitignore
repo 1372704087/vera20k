@@ -64,6 +64,9 @@ Thumbs.db
 !/docs/skirmish-cheats.md
 !/docs/sidebar-columns.md
 !/docs/phobos.md
+!/docs/phobos-switch-audit.md
+!/docs/phobos-switch-audit-gates.csv
+!/docs/phobos-switch-audit-modules.csv
 !/docs/phobos-shield-warhead.md
 !/docs/phobos-driver-killed.md
 !/docs/phobos-initial-cloning.md

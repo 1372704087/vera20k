@@ -607,14 +607,7 @@ fn only_use_land_sequences_skips_the_water_remap() {
         let rules = supplied_rules_with_land_sequences(&input, general, art);
         let (mut sim, id) = fixture(&json!({"input": input.clone()}), &rules, "WATER");
         assert!(
-            sim.infantry_do_action(
-                id,
-                DO_WALK,
-                false,
-                &rules,
-                &mut crate::sim::world::FrameEffects::default(),
-            )
-            .unwrap(),
+            sim.infantry_do_action(id, DO_WALK, false, &rules,).unwrap(),
             "Walk has a record"
         );
         let doing = sim
@@ -669,14 +662,7 @@ fn secondary_fire_sequence_land_only_keeps_the_land_record() {
         let rules = supplied_rules_with_land_sequences(&input, general, art);
         let (mut sim, id) = fixture(&json!({"input": input.clone()}), &rules, "WATER");
         assert!(
-            sim.infantry_do_action(
-                id,
-                4,
-                false,
-                &rules,
-                &mut crate::sim::world::FrameEffects::default(),
-            )
-            .unwrap(),
+            sim.infantry_do_action(id, 4, false, &rules,).unwrap(),
             "SecondaryFire has a record"
         );
         sim.substrate

@@ -2884,7 +2884,10 @@ mod tests {
             let mut sim = Simulation::new();
             crate::sim::arena_fixture::flat_ground(&mut sim, &rules);
             spawn_entity(
-                &mut sim,
+                &mut sim.substrate.next_stable_object_id,
+                &mut sim.substrate.occupancy,
+                &mut sim.substrate.entities,
+                &mut sim.interner,
                 9,
                 type_name,
                 EntityCategory::Structure,
@@ -2892,7 +2895,18 @@ mod tests {
                 20,
                 1000,
             );
-            spawn_entity(&mut sim, 8, "MTNK", EntityCategory::Unit, 25, 25, 300);
+            spawn_entity(
+                &mut sim.substrate.next_stable_object_id,
+                &mut sim.substrate.occupancy,
+                &mut sim.substrate.entities,
+                &mut sim.interner,
+                8,
+                "MTNK",
+                EntityCategory::Unit,
+                25,
+                25,
+                300,
+            );
             {
                 let building = sim.substrate.entities.get_mut(9).unwrap();
                 building.bunker.set_bunker_occupant_for_test(Some(8));

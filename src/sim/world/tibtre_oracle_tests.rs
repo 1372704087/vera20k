@@ -307,31 +307,11 @@ fn terrain_ai_timelines_match_native_stage_timers_ore_queues_and_rng() {
             let at = coords[row["actor"].as_u64().unwrap() as usize];
             let id = s.sim.terrain_objects.cell_index()[&at];
             crate::sim::terrain_spawn::tick_terrain_object_ai(
-                s.sim.playfield_bounds(),
-                s.sim.playfield_size_height(),
-                s.sim.object_placement_scope_depth(),
-                &mut s.sim.substrate,
-                &mut s.sim.interner,
-                &mut s.sim.terrain_objects,
-                &s.sim.ore_growth_config,
-                &mut s.sim.ore_growth_state,
-                &s.sim.session,
-                &s.sim.debug_tools,
-                &mut s.sim.scenario_rng,
-                &mut s.sim.native_unique_ids,
-                &mut s.sim.load_objects,
-                &mut s.sim.lifecycle_test_events,
-                &mut s.sim.sound_events,
-                &mut s.sim.lighting_sources,
-                &mut s.sim.projectiles,
-                &mut s.sim.waves,
-                &s.sim.houses,
-                &mut s.sim.map,
-                &mut s.sim.dirty_cells,
-                &mut s.sim.alpha_shapes,
-                id,
+                &mut s.sim,
+                tree,
                 &s.rules,
-                Some(registry()),
+                Some(&registry),
+                &mut crate::sim::world::FrameEffects::default(),
             )
             .unwrap();
             compare(

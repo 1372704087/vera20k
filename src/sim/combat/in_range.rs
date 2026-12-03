@@ -507,8 +507,8 @@ pub fn compute_in_range(
     interner: &StringInterner,
     entities: &crate::sim::entity_store::EntityStore,
     terrain_objects: &TerrainObjectStore,
-    /// The whole world, for the Phobos range hooks (KeepRange, ExtraRange)
-    /// that read beyond the stores; `None` from a caller without one.
+    // The whole world, for the Phobos range hooks (KeepRange, ExtraRange)
+    // that read beyond the stores; `None` from a caller without one.
     world: Option<&Simulation>,
     terrain: &ResolvedTerrainGrid,
     los: &LineOfFireInputs<'_>,
@@ -547,7 +547,7 @@ pub(crate) fn compute_in_range_in_query(
     compute_range_target(
         attacker,
         src,
-        RangeTarget::from_target(target, entities, terrain_objects, cells.terrain()),
+        RangeTarget::from_target(target, entities, terrain_objects, None, cells.terrain()),
         weapon,
         rules,
         interner,
@@ -578,6 +578,9 @@ impl<'a> RangeTarget<'a> {
         target: &TargetKind,
         entities: &'a crate::sim::entity_store::EntityStore,
         terrain_objects: &'a TerrainObjectStore,
+        // Resolves a Bullet target; a caller without the store answers
+        // [`Self::Missing`] for one.
+        projectiles: Option<&'a crate::sim::projectile::ProjectileStore>,
         terrain: &ResolvedTerrainGrid,
     ) -> Self {
         match *target {
@@ -589,9 +592,8 @@ impl<'a> RangeTarget<'a> {
             TargetKind::Cell(..) => target
                 .cell_identity(terrain)
                 .map_or(Self::Missing, Self::Cell),
-            TargetKind::Bullet(id) => world
-                .projectiles
-                .get(id)
+            TargetKind::Bullet(id) => projectiles
+                .and_then(|projectiles| projectiles.get(id))
                 .map(Self::Bullet)
                 .unwrap_or(Self::Missing),
         }
@@ -1036,7 +1038,7 @@ pub(crate) fn resolve_target_coords_3d(
     cells: &NativeCellQuery<'_>,
 ) -> Option<(i64, i64, i64)> {
     range_target_coords_3d(
-        RangeTarget::from_target(target, entities, terrain_objects, cells.terrain()),
+        RangeTarget::from_target(target, entities, terrain_objects, None, cells.terrain()),
         rules,
         interner,
         cells,
@@ -1213,7 +1215,7 @@ pub(crate) fn fire_source_coords_in_query(
 ) -> Option<(i64, i64, i64)> {
     fire_source_for_target(
         attacker,
-        RangeTarget::from_target(target, entities, terrain_objects, cells.terrain()),
+        RangeTarget::from_target(target, entities, terrain_objects, None, cells.terrain()),
         weapon,
         cells,
         rules_context,
@@ -1426,6 +1428,7 @@ pub(crate) fn techno_can_fire_at_target(
                 alliances: Some(alliances),
                 buildings: Some(line_of_fire::CellBuildings::of(occupancy, entities)),
             },
+            None,
         )
     })
 }
@@ -1479,7 +1482,13 @@ pub fn can_fire_at_target_in_query(
     else {
         return false;
     };
-    let target = RangeTarget::from_target(target, entities, terrain_objects, cells.terrain());
+    let target = RangeTarget::from_target(
+        target,
+        entities,
+        terrain_objects,
+        world.map(|world| &*world.projectiles),
+        cells.terrain(),
+    );
     let Some(source) = fire_source_for_target(attacker, target, weapon, cells, (rules, interner))
     else {
         return false;
@@ -2250,5 +2259,90 @@ pub(crate) fn in_range_with_weapon_extra(
         Some(target),
         weapon_index,
         extra_leptons,
+    )
+}
+
+/// `TechnoClass::CanFireAt`'s InRange (`0x006F77B0`, vt+0x3A8) at one weapon
+/// slot: the selected index's weapon, its range raised by the caller's
+/// `extra_leptons` (native mutates `WeaponTypeClass::Range` around the call),
+/// then the shared [`compute_range_target`] gates in the caller's cell domain.
+#[allow(clippy::too_many_arguments)]
+fn in_range_at_slot(
+    world: &Simulation,
+    rules: &RuleSet,
+    interner: &StringInterner,
+    attacker_id: u64,
+    target: &TargetKind,
+    cells: &crate::map::resolved_terrain::NativeCellQuery<'_>,
+    alliances: Option<&HouseAlliances>,
+    los: &line_of_fire::LineOfFireInputs<'_>,
+    selection_target: Option<&TargetKind>,
+    weapon_index: i32,
+    extra_leptons: i32,
+) -> bool {
+    let Some(attacker) = world.substrate.entities.get(attacker_id) else {
+        return false;
+    };
+    let Some(attacker_obj) = interner.object_type(attacker.type_ref(), rules) else {
+        return false;
+    };
+    let index = if weapon_index >= 0 {
+        weapon_index
+    } else {
+        let Some((index, _)) = combat_weapon::select_weapon_against_in_query(
+            rules,
+            attacker,
+            attacker_obj,
+            &combat_weapon::attacker_facts(attacker, attacker_obj),
+            selection_target,
+            &world.substrate.entities,
+            &world.terrain_objects,
+            world.map.overlay_grid.as_ref(),
+            world.session.binary_frame(),
+            interner,
+            Some(cells),
+            alliances,
+        ) else {
+            return false;
+        };
+        index
+    };
+    // CanFireAt6F77B0 reads GetWeapon(index), not a Warhead pointer. Keep
+    // selection's index even when the selected slot has no resolved warhead.
+    let Some(weapon) = combat_weapon::get_weapon(
+        attacker,
+        attacker_obj,
+        index,
+        &world.substrate.entities,
+        rules,
+        interner,
+    ) else {
+        return false;
+    };
+    let mut weapon = weapon.clone();
+    weapon.range_leptons = weapon.range_leptons.wrapping_add(extra_leptons);
+    let weapon = &weapon;
+    let target = RangeTarget::from_target(
+        target,
+        &world.substrate.entities,
+        &world.terrain_objects,
+        Some(&world.projectiles),
+        cells.terrain(),
+    );
+    let Some(source) = fire_source_for_target(attacker, target, weapon, cells, (rules, interner))
+    else {
+        return false;
+    };
+    compute_range_target(
+        attacker,
+        source,
+        target,
+        weapon,
+        rules,
+        interner,
+        cells,
+        los,
+        Some(&world.substrate.entities),
+        Some(world),
     )
 }

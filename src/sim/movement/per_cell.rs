@@ -2961,3 +2961,39 @@ mod discovery_tests {
         assert!(arrive(&mut sim));
     }
 }
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    pub(crate) fn unit_per_cell_overlay_crush(
+        &mut self,
+        id: u64,
+        entry_cell: (i16, i16),
+        rules: &RuleSet,
+        registry: &crate::rules::overlay_types::OverlayTypeRegistry,
+        effects: &mut crate::sim::world::FrameEffects<'_>,
+    ) {
+        unit_per_cell_overlay_crush(
+            self.playfield_bounds(),
+            &mut self.substrate.entities,
+            &self.interner,
+            &self.session,
+            &mut self.scenario_rng,
+            &self.fog,
+            &self.house_alliances,
+            &mut self.sound_events,
+            &self.houses,
+            &mut self.map.zone_grid,
+            &mut self.map.path_grid,
+            &mut self.map.resolved_terrain,
+            self.map.bridge_state.as_ref(),
+            &mut self.map.overlay_grid,
+            &mut self.dirty_cells,
+            &self.super_weapons,
+            id,
+            entry_cell,
+            rules,
+            registry,
+            effects,
+        );
+    }
+}

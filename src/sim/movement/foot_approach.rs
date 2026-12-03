@@ -1116,34 +1116,32 @@ impl Simulation {
                         self.session.binary_frame(),
                     );
                 if really_moving {
-                    if let Err(cause) =
-                        crate::sim::movement::navcom::locomotor_stop_moving(
-                            self.playfield_bounds(),
-                            self.playfield_size_height(),
-                            self.object_placement_scope_depth(),
-                            &mut self.substrate,
-                            &mut self.interner,
-                            &self.terrain_objects,
-                            &self.session,
-                            &self.debug_tools,
-                            &mut self.scenario_rng,
-                            &self.fog,
-                            &self.house_alliances,
-                            &mut self.lifecycle_test_events,
-                            &mut self.sound_events,
-                            &self.team_script_vm,
-                            &self.houses,
-                            self.map.zone_grid.as_ref(),
-                            &self.map.path_grid,
-                            &self.map.resolved_terrain,
-                            &self.map.shared_cell_dummy,
-                            self.map.overlay_grid.as_ref(),
-                            &self.ares_firestorm,
-                            &self.trigger_runtime,
-                            id,
-                            rules,
-                        )
-                    {
+                    if let Err(cause) = crate::sim::movement::navcom::locomotor_stop_moving(
+                        self.playfield_bounds(),
+                        self.playfield_size_height(),
+                        self.object_placement_scope_depth(),
+                        &mut self.substrate,
+                        &mut self.interner,
+                        &self.terrain_objects,
+                        &self.session,
+                        &self.debug_tools,
+                        &mut self.scenario_rng,
+                        &self.fog,
+                        &self.house_alliances,
+                        &mut self.lifecycle_test_events,
+                        &mut self.sound_events,
+                        &self.team_script_vm,
+                        &self.houses,
+                        self.map.zone_grid.as_ref(),
+                        &self.map.path_grid,
+                        &self.map.resolved_terrain,
+                        &self.map.shared_cell_dummy,
+                        self.map.overlay_grid.as_ref(),
+                        &self.ares_firestorm,
+                        &self.trigger_runtime,
+                        id,
+                        rules,
+                    ) {
                         log::debug!("Approach StopWhenInRange stop: {cause}");
                     }
                     if let Some(actor) = self.substrate.entities.get_mut(id) {
@@ -2188,4 +2186,37 @@ fn balloon_hover_destination(
         .weapon_projectile(weapon?)
         .is_some_and(|projectile| projectile.vertical)
         .then_some(NavTargetRef::from(target))
+}
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    pub(crate) fn phobos_balloon_approach_admits_for_test(
+        &mut self,
+        id: u64,
+        candidate: (i16, i16),
+        rules: &RuleSet,
+    ) -> Result<bool, String> {
+        approach_admits(
+            self.playfield_bounds(),
+            self.object_placement_scope_depth(),
+            &mut self.substrate,
+            &self.interner,
+            &self.session,
+            &self.fog,
+            &mut self.lifecycle_test_events,
+            &mut self.houses,
+            &mut self.map.zone_grid,
+            &mut self.map.path_grid,
+            &self.map.structure_navigation_cells,
+            &mut self.map.resolved_terrain,
+            &mut self.map.overlay_grid,
+            &mut self.power_states,
+            &self.trigger_runtime,
+            id,
+            candidate,
+            false,
+            rules,
+            None,
+        )
+    }
 }

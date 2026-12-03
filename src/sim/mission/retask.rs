@@ -525,3 +525,36 @@ impl crate::sim::world::ObjectSubstrate {
         }
     }
 }
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    pub(crate) fn queue_megamission(
+        &mut self,
+        id: u64,
+        mission: MissionType,
+        target: Option<crate::sim::combat::TargetKind>,
+        destination: Option<crate::sim::combat::TargetKind>,
+        rules: &crate::rules::ruleset::RuleSet,
+        _frame_effects: &mut FrameEffects<'_>,
+    ) {
+        queue_megamission(
+            &mut self.substrate,
+            &self.interner,
+            &self.terrain_objects,
+            &self.session,
+            &self.object_placement_scope,
+            &self.house_alliances,
+            &mut self.lifecycle_test_events,
+            &mut self.team_script_vm,
+            &self.houses,
+            &self.map,
+            &self.ares_tunnels,
+            &mut self.trigger_runtime,
+            id,
+            mission,
+            target,
+            destination,
+            rules,
+        );
+    }
+}

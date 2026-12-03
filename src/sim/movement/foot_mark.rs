@@ -892,3 +892,29 @@ impl Simulation {
 #[cfg(all(test, tests_sim_movement))]
 #[path = "foot_mark_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    pub(crate) fn foot_pick_up(
+        &mut self,
+        id: u64,
+        rules: &RuleSet,
+        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
+        recalc: bool,
+    ) {
+        foot_pick_up(
+            self.playfield_bounds(),
+            &mut self.substrate,
+            &mut self.lifecycle_test_events,
+            &mut self.map.zone_grid,
+            &mut self.map.path_grid,
+            &self.map.structure_navigation_cells,
+            &mut self.map.resolved_terrain,
+            &mut self.map.overlay_grid,
+            id,
+            rules,
+            registry,
+            recalc,
+        );
+    }
+}

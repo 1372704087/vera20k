@@ -239,7 +239,7 @@ impl Simulation {
             .flatten()
             .map(|owner| owner.owner());
         projectiles.set_firer_house(bullet, house);
-            {
+        {
             // `BulletExt::InitializeState` retains the Owner's House for
             // every bullet, not only a `FirersPalette=` one. A re-Construct
             // with no live owner keeps the saved value (native only writes
@@ -989,5 +989,29 @@ pub(crate) fn admit_death_debris(
                 piece.bind_attached_system(system);
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    pub(crate) fn admit_death_debris(
+        &mut self,
+        spawns: impl IntoIterator<Item = crate::sim::voxel_anim::VoxelDebrisSpawn>,
+        rules: &RuleSet,
+    ) {
+        admit_death_debris(
+            &mut self.substrate,
+            &self.interner,
+            &mut self.terrain_objects,
+            &mut self.native_unique_ids,
+            &mut self.lifecycle_test_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            &self.map.resolved_terrain,
+            self.map.smudge_grid.as_ref(),
+            &mut self.alpha_shapes,
+            spawns,
+            rules,
+        );
     }
 }

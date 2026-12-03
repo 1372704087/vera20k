@@ -1282,7 +1282,7 @@ fn infantry_exit_tail(
     let producer_anim = {
         let producer = sim.substrate.entities.get(producer_id);
         producer
-            .and_then(|producer| sim.entity_object_type(producer, rules))
+            .and_then(|producer| sim.object_type(producer.type_ref(), rules))
             .filter(|object| {
                 object.factory_type() == Some(crate::rules::object_type::FactoryType::InfantryType)
             })
@@ -1295,7 +1295,7 @@ fn infantry_exit_tail(
                         strength,
                         rules.general.condition_yellow,
                     ),
-                    !producer.passenger_role.occupants().is_empty(),
+                    !producer.passenger_role().occupants().is_empty(),
                 ))
             })
     };

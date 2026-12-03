@@ -809,13 +809,13 @@ fn mission_factory_unload(
             // PlayAnim; every other unit keeps the stock play.
             let roof_exit = contact
                 .and_then(|product| sim.substrate.entities.get(product))
-                .and_then(|product| sim.entity_object_type(product, rules))
+                .and_then(|product| sim.object_type(product.type_ref(), rules))
                 .is_some_and(|product_type| product_type.exits_through_roof());
             let garrisoned = sim
                 .substrate
                 .entities
                 .get(id)
-                .is_some_and(|building| !building.passenger_role.occupants().is_empty());
+                .is_some_and(|building| !building.passenger_role().occupants().is_empty());
             if roof_exit {
                 sim.play_roof_production_anim(id, damaged, garrisoned, rules);
             } else {

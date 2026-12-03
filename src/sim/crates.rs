@@ -1169,6 +1169,27 @@ fn snap_to_passable(
 
 #[cfg(test)] // shared by test groups
 pub(crate) mod tests {
+    /// The crate registry shared by the crate tests: every overlay slot with
+    /// its own name, so a crate overlay resolves by index.
+    pub(crate) fn crate_registry() -> OverlayTypeRegistry {
+        crate_registry_with_raw_b2()
+    }
+
+    fn crate_registry_with_raw_b2() -> OverlayTypeRegistry {
+        let mut ini_text = String::from("[OverlayTypes]\n");
+        for index in 0..=0xB2u16 {
+            let name = if index == 0xB2 {
+                "STEEPCRATE".to_owned()
+            } else {
+                format!("OV{index:03}")
+            };
+            writeln!(&mut ini_text, "{index}={name}").expect("string write");
+        }
+        ini_text.push_str("[STEEPCRATE]\nCrate=yes\n");
+        OverlayTypeRegistry::from_ini(&IniFile::from_str(&ini_text), None)
+    }
+
+
     use super::*;
 
     fn place_scenario_start_crates(

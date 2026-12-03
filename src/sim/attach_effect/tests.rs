@@ -142,7 +142,7 @@ fn attach_count(entities: &EntityStore, id: u64) -> usize {
         .len()
 }
 
-const ALL_HIT: &str = "Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+pub(crate) const ALL_HIT: &str = "Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
 
 /// Phobos `TechnoClass_Limbo_Wrapper`: a removed `DiscardOn=Entry` effect
 /// leaves the cached stats and fires its `Discard` expire weapon at the

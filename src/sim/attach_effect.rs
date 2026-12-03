@@ -1335,7 +1335,7 @@ impl Simulation {
 #[cfg(all(test, tests_sim_a_b))]
 mod phobos_regression_tests {
     use super::*;
-    use tests::ALL_HIT;
+    use super::tests::ALL_HIT;
 
     fn lasers(sim: &Simulation) -> Vec<crate::sim::combat::laser::LaserBirth> {
         sim.lifecycle_outputs

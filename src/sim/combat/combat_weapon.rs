@@ -968,7 +968,16 @@ pub(crate) fn what_weapon_should_i_use<'r>(
         return index;
     }
     techno_what_weapon_should_i_use(
-        rules, obj, attacker, target, get_weapon, forced, multi, pick, shield, gattling,
+        rules,
+        obj,
+        attacker,
+        target,
+        get_weapon,
+        None,
+        || None,
+        || None,
+        || None,
+        || None,
     )
 }
 
@@ -1517,6 +1526,7 @@ pub fn select_weapon_against_in_query<'a>(
 /// VoiceAttack7090AD..7090C6 consumes the index and raw WeaponType damage;
 /// unlike firing consumers it must not require a resolved Warhead. Both
 /// consumers enter the single class/Techno selection ladder below.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn select_weapon_index_against_in_query(
     rules: &RuleSet,
     attacker_entity: &GameEntity,
@@ -1525,6 +1535,9 @@ pub(crate) fn select_weapon_index_against_in_query(
     target: Option<&TargetKind>,
     entities: &EntityStore,
     terrain_objects: &TerrainObjectStore,
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    houses: &crate::sim::houses::Houses,
+    projectiles: &crate::sim::projectile::ProjectileStore,
     overlays: Option<&OverlayGrid>,
     binary_frame: u32,
     interner: &StringInterner,
@@ -1596,7 +1609,10 @@ pub(crate) fn select_weapon_index_against_in_query(
         attacker,
         target,
         target_facts.as_ref(),
-        world,
+        entities,
+        terrain_objects,
+        projectiles,
+        terrain,
         interner,
     );
     // Phobos `SelectMultiWeapon` at the same `0x6F3428` hook, after the forced
@@ -1609,7 +1625,13 @@ pub(crate) fn select_weapon_index_against_in_query(
             attacker,
             target,
             target_facts.as_ref(),
-            world,
+            entities,
+            terrain,
+            terrain_objects,
+            occupancy,
+            houses,
+            alliances,
+            overlays,
             interner,
         )
     };
@@ -1627,7 +1649,12 @@ pub(crate) fn select_weapon_index_against_in_query(
             attacker,
             target,
             target_facts.as_ref(),
-            world,
+            entities,
+            terrain,
+            terrain_objects,
+            occupancy,
+            houses,
+            alliances,
             interner,
             0,
             1,
@@ -1645,7 +1672,7 @@ pub(crate) fn select_weapon_index_against_in_query(
             attacker,
             target,
             target_facts.as_ref(),
-            world,
+            entities,
             interner,
         )
     };
@@ -1659,11 +1686,16 @@ pub(crate) fn select_weapon_index_against_in_query(
             attacker,
             target,
             target_facts.as_ref(),
-            world,
+            entities,
+            terrain,
+            terrain_objects,
+            occupancy,
+            houses,
+            alliances,
             interner,
         )
     };
-    Some(what_weapon_should_i_use_with_force(
+    Some(techno_what_weapon_should_i_use(
         rules,
         attacker_obj,
         attacker,
@@ -1701,7 +1733,10 @@ fn phobos_force_weapon_index(
     attacker: &AttackerFacts,
     target: Option<&TargetKind>,
     target_facts: Option<&TargetFacts<'_>>,
-    world: &Simulation,
+    entities: &EntityStore,
+    terrain_objects: &TerrainObjectStore,
+    projectiles: &crate::sim::projectile::ProjectileStore,
+    terrain: Option<&ResolvedTerrainGrid>,
     interner: &StringInterner,
 ) -> Option<i32> {
     let settings = &attacker_obj.phobos_force_weapon;
@@ -1710,7 +1745,7 @@ fn phobos_force_weapon_index(
     }
     let target = target?;
     let target_entity = match *target {
-        TargetKind::Entity(id) => world.substrate.entities.get(id),
+        TargetKind::Entity(id) => entities.get(id),
         TargetKind::Cell(..) => None,
         TargetKind::Bullet(..) => None,
     };
@@ -1769,7 +1804,7 @@ fn phobos_force_weapon_index(
                     attacker_entity,
                     attacker_obj,
                     index,
-                    &world.substrate.entities,
+                    entities,
                     rules,
                     interner,
                 )
@@ -1778,7 +1813,14 @@ fn phobos_force_weapon_index(
                 what_weapon_should_i_use(rules, attacker_obj, attacker, Some(facts), resolve);
             let default_weapon = resolve(default_index);
             if let Some(distance) =
-                super::object_distance_to(attacker_entity.stable_id(), target, world)
+                super::object_distance_to(
+                    attacker_entity.stable_id(),
+                    target,
+                    entities,
+                    terrain_objects,
+                    projectiles,
+                    terrain,
+                )
             {
                 for (slot, &index) in indices.iter().enumerate() {
                     let mut range = if overrides.get(slot).is_some_and(|&cells| cells > 0.0) {
@@ -1802,7 +1844,7 @@ fn phobos_force_weapon_index(
                                 crate::sim::attach_effect::get_range_with_modifiers(
                                     rules,
                                     interner,
-                                    Some(&world.substrate.entities),
+                                    Some(entities),
                                     attacker_entity,
                                     &weapon.id,
                                     base,
@@ -1881,18 +1923,24 @@ fn phobos_pick_weapon_index(
     attacker: &AttackerFacts,
     target: Option<&TargetKind>,
     target_facts: Option<&TargetFacts<'_>>,
-    world: &Simulation,
+    entities: &EntityStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    terrain_objects: &TerrainObjectStore,
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    houses: &crate::sim::houses::Houses,
+    alliances: Option<&HouseAlliances>,
     interner: &StringInterner,
     one: i32,
     two: i32,
     allow_fallback: bool,
     allow_aa_fallback: bool,
 ) -> Option<i32> {
+    let empty_alliances = HouseAlliances::default();
     let Some(primary) = get_weapon(
         attacker_entity,
         attacker_obj,
         one,
-        &world.substrate.entities,
+        entities,
         rules,
         interner,
     ) else {
@@ -1900,7 +1948,7 @@ fn phobos_pick_weapon_index(
             attacker_entity,
             attacker_obj,
             two,
-            &world.substrate.entities,
+            entities,
             rules,
             interner,
         )
@@ -1910,14 +1958,14 @@ fn phobos_pick_weapon_index(
         attacker_entity,
         attacker_obj,
         two,
-        &world.substrate.entities,
+        entities,
         rules,
         interner,
     ) else {
         return Some(one);
     };
     let target_entity = match target {
-        Some(TargetKind::Entity(id)) => world.substrate.entities.get(*id),
+        Some(TargetKind::Entity(id)) => entities.get(*id),
         _ => None,
     };
     let target_obj =
@@ -1937,16 +1985,22 @@ fn phobos_pick_weapon_index(
             Some(TargetFacts::Techno { .. }) => target_entity.map(|entity| {
                 let (rx, ry) = (entity.position.rx(), entity.position.ry());
                 CellGate {
-                    land: world.resolved_terrain.as_ref().and_then(|terrain| {
+                    land: terrain.and_then(|terrain| {
                         terrain
                             .cell(rx, ry)
                             .and_then(|cell| LandType::from_index(cell.land_type))
                     }),
                     techno_content: matches!(
-                        world.native_cell_content((rx, ry)).next(),
+                        crate::sim::world::native_cell_content(
+                            occupancy,
+                            terrain_objects,
+                            terrain,
+                            (rx, ry),
+                        )
+                        .next(),
                         Some(crate::sim::occupancy::CellObjectMember::Entity(_))
                     ),
-                    bridges: world.cell_has_bridge_head((rx, ry)),
+                    bridges: crate::sim::world::cell_has_bridge_head(terrain, (rx, ry)),
                 }
             }),
             Some(TargetFacts::Cell {
@@ -1988,9 +2042,9 @@ fn phobos_pick_weapon_index(
                 weapon.can_target_houses(),
                 attacker_entity.owner(),
                 entity.owner(),
-                &world.houses,
-                world.house_alliances(),
-                &world.interner,
+                houses,
+                alliances.unwrap_or(&empty_alliances),
+                interner,
             )
             && super::health_in_threshold(
                 entity.health.current(),
@@ -1999,7 +2053,15 @@ fn phobos_pick_weapon_index(
                 targeting.max_health,
             )
             && super::affected_veterancy_allows(targeting.veterancy, entity.veterancy.rank_kind())
-            && world.weapon_attach_effects_allow(weapon, Some(entity), Some(attacker_entity), rules)
+            && crate::sim::attach_effect::weapon_attach_effects_allow(
+                interner,
+                alliances.unwrap_or(&empty_alliances),
+                houses,
+                weapon,
+                Some(entity),
+                Some(attacker_entity),
+                rules,
+            )
     };
     // Phobos' secondary gate, before the fallback keys: an ineligible
     // secondary leaves the primary.
@@ -2009,7 +2071,15 @@ fn phobos_pick_weapon_index(
     let second_is_aa = airborne && projectile_aa(rules, secondary);
     let first_skip = super::world_fire::phobos_skip_weapon_picking(primary);
     let first_allowed_ae = first_skip
-        || world.weapon_attach_effects_allow(primary, target_entity, Some(attacker_entity), rules);
+        || crate::sim::attach_effect::weapon_attach_effects_allow(
+            interner,
+            alliances.unwrap_or(&empty_alliances),
+            houses,
+            primary,
+            target_entity,
+            Some(attacker_entity),
+            rules,
+        );
     if !allow_fallback
         && (!allow_aa_fallback || !second_is_aa)
         && first_allowed_ae
@@ -2048,7 +2118,12 @@ fn phobos_gattling_weapon_index(
     attacker: &AttackerFacts,
     target: Option<&TargetKind>,
     target_facts: Option<&TargetFacts<'_>>,
-    world: &Simulation,
+    entities: &EntityStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    terrain_objects: &TerrainObjectStore,
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    houses: &crate::sim::houses::Houses,
+    alliances: Option<&HouseAlliances>,
     interner: &StringInterner,
 ) -> Option<i32> {
     if !attacker_obj.is_gattling {
@@ -2064,7 +2139,12 @@ fn phobos_gattling_weapon_index(
         attacker,
         target,
         target_facts,
-        world,
+        entities,
+        terrain,
+        terrain_objects,
+        occupancy,
+        houses,
+        alliances,
         interner,
         odd,
         even,
@@ -2084,7 +2164,7 @@ fn phobos_gattling_weapon_index(
         return Some(odd);
     };
     let target_entity = match target {
-        Some(TargetKind::Entity(id)) => world.substrate.entities.get(*id),
+        Some(TargetKind::Entity(id)) => entities.get(*id),
         _ => None,
     };
     // Check the even weapon first; a null slot cannot pass `isWeaponValid`.
@@ -2092,7 +2172,7 @@ fn phobos_gattling_weapon_index(
         attacker_entity,
         attacker_obj,
         even,
-        &world.substrate.entities,
+        entities,
         rules,
         interner,
     )
@@ -2121,7 +2201,7 @@ fn phobos_gattling_weapon_index(
         attacker_entity,
         attacker_obj,
         odd,
-        &world.substrate.entities,
+        entities,
         rules,
         interner,
     )
@@ -2180,7 +2260,7 @@ fn phobos_shield_weapon_index(
     attacker: &AttackerFacts,
     target: Option<&TargetKind>,
     target_facts: Option<&TargetFacts<'_>>,
-    world: &Simulation,
+    entities: &EntityStore,
     interner: &StringInterner,
 ) -> Option<i32> {
     // `if (!pTargetTechno) return Primary;` — the stock ladder already answers
@@ -2197,7 +2277,7 @@ fn phobos_shield_weapon_index(
     else {
         return None;
     };
-    let target_entity = world.substrate.entities.get(target_id)?;
+    let target_entity = entities.get(target_id)?;
     let Some(state) = target_entity.shield() else {
         return None;
     };
@@ -2212,7 +2292,7 @@ fn phobos_shield_weapon_index(
         attacker_entity,
         attacker_obj,
         1,
-        &world.substrate.entities,
+        entities,
         rules,
         interner,
     );
@@ -2237,7 +2317,7 @@ fn phobos_shield_weapon_index(
         attacker_entity,
         attacker_obj,
         0,
-        &world.substrate.entities,
+        entities,
         rules,
         interner,
     );
@@ -2264,7 +2344,13 @@ fn phobos_multi_weapon_index(
     attacker: &AttackerFacts,
     target: Option<&TargetKind>,
     target_facts: Option<&TargetFacts<'_>>,
-    world: &Simulation,
+    entities: &EntityStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    terrain_objects: &TerrainObjectStore,
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    houses: &crate::sim::houses::Houses,
+    alliances: Option<&HouseAlliances>,
+    overlays: Option<&OverlayGrid>,
     interner: &StringInterner,
 ) -> Option<i32> {
     let settings = &attacker_obj.phobos_multi_weapon;
@@ -2363,8 +2449,14 @@ fn phobos_multi_weapon_index(
             if secondary_priority {
                 if multi_weapon_can_fire(
                     rules,
-                    world,
+                    entities,
                     interner,
+                    terrain,
+                    terrain_objects,
+                    occupancy,
+                    houses,
+                    alliances,
+                    overlays,
                     attacker_entity,
                     target,
                     target_facts,
@@ -2389,8 +2481,14 @@ fn phobos_multi_weapon_index(
         }
         if multi_weapon_can_fire(
             rules,
-            world,
+            entities,
             interner,
+            terrain,
+            terrain_objects,
+            occupancy,
+            houses,
+            alliances,
+            overlays,
             attacker_entity,
             target,
             target_facts,
@@ -2415,13 +2513,20 @@ fn phobos_multi_weapon_index(
 #[allow(clippy::too_many_arguments)]
 fn multi_weapon_can_fire(
     rules: &RuleSet,
-    world: &Simulation,
+    entities: &EntityStore,
     interner: &StringInterner,
+    terrain: Option<&ResolvedTerrainGrid>,
+    terrain_objects: &TerrainObjectStore,
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    houses: &crate::sim::houses::Houses,
+    alliances: Option<&HouseAlliances>,
+    overlays: Option<&OverlayGrid>,
     attacker_entity: &GameEntity,
     target: &TargetKind,
     target_facts: Option<&TargetFacts<'_>>,
     weapon: Option<&WeaponType>,
 ) -> bool {
+    let empty_alliances = HouseAlliances::default();
     let Some(weapon) = weapon else {
         return false;
     };
@@ -2473,19 +2578,17 @@ fn multi_weapon_can_fire(
         // reads `explicitEmptyCells` and `considerBridgesLand` true.
         if let (TargetKind::Cell(rx, ry), Some(TargetFacts::Cell { .. })) = (target, target_facts) {
             let techno_content = matches!(
-                world.native_cell_content((*rx, *ry)).next(),
+                crate::sim::world::native_cell_content(occupancy, terrain_objects, terrain, (*rx, *ry)).next(),
                 Some(crate::sim::occupancy::CellObjectMember::Entity(_))
             );
-            let land = world
-                .resolved_terrain
-                .as_ref()
+            let land = terrain
                 .and_then(|terrain| terrain.cell(*rx, *ry))
                 .and_then(|cell| LandType::from_index(cell.land_type));
             if !super::crit::cell_eligible(
                 land,
                 weapon.weapon_targeting().can_target,
                 Some(techno_content),
-                world.cell_has_bridge_head((*rx, *ry)),
+                crate::sim::world::cell_has_bridge_head(terrain, (*rx, *ry)),
             ) {
                 return false;
             }
@@ -2493,15 +2596,10 @@ fn multi_weapon_can_fire(
             // the fired-at cell admits only a `Wall=` warhead, or `Wood=` when
             // that overlay's armour is wood. The per-identity table the
             // resolved terrain already binds carries both bits.
-            let wall = world
-                .overlay_grid
-                .as_ref()
+            let wall = overlays
                 .and_then(|grid| grid.cell(*rx, *ry).overlay_id)
                 .and_then(|overlay| {
-                    world
-                        .resolved_terrain
-                        .as_ref()
-                        .and_then(|terrain| terrain.overlay_passability(i32::from(overlay)))
+                    terrain.and_then(|terrain| terrain.overlay_passability(i32::from(overlay)))
                 });
             return !wall.is_some_and(|wall| {
                 wall.wall
@@ -2511,7 +2609,7 @@ fn multi_weapon_can_fire(
         }
         return false;
     };
-    let Some(target_entity) = world.substrate.entities.get(*target_id) else {
+    let Some(target_entity) = entities.get(*target_id) else {
         return false;
     };
     let Some(target_obj) = interner.object_type(target_entity.type_ref(), rules) else {
@@ -2521,7 +2619,13 @@ fn multi_weapon_can_fire(
         return false;
     };
     if !super::phobos_airburst::weapon_picking_allows_with(
-        world,
+        entities,
+        interner,
+        terrain,
+        terrain_objects,
+        occupancy,
+        houses,
+        alliances.unwrap_or(&empty_alliances),
         rules,
         attacker_entity.stable_id(),
         attacker_entity.owner(),

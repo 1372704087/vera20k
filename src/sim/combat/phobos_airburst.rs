@@ -1009,7 +1009,13 @@ pub(super) fn weapon_picking_allows(
     target: u64,
 ) -> bool {
     weapon_picking_allows_with(
-        world,
+        &world.substrate.entities,
+        &world.interner,
+        world.map.resolved_terrain.as_ref(),
+        &world.terrain_objects,
+        &world.substrate.occupancy,
+        &world.houses,
+        world.house_alliances(),
         rules,
         source_id,
         owner_house,
@@ -1027,7 +1033,13 @@ pub(super) fn weapon_picking_allows(
 /// does not.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn weapon_picking_allows_with(
-    world: &Simulation,
+    entities: &crate::sim::entity_store::EntityStore,
+    interner: &crate::sim::intern::StringInterner,
+    terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    terrain_objects: &crate::sim::terrain_object::TerrainObjectStore,
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    houses: &crate::sim::houses::Houses,
+    alliances: &crate::sim::house_diplomacy::HouseAlliances,
     rules: &RuleSet,
     source_id: u64,
     owner_house: InternedId,
@@ -1036,16 +1048,16 @@ pub(super) fn weapon_picking_allows_with(
     target: u64,
     include_stock_gates: bool,
 ) -> bool {
-    let Some(entity) = world.substrate.entities.get(target) else {
+    let Some(entity) = entities.get(target) else {
         return false;
     };
-    let Some(object) = world.interner.object_type(entity.type_ref(), rules) else {
+    let Some(object) = interner.object_type(entity.type_ref(), rules) else {
         return false;
     };
     if include_stock_gates && !object.legal_target {
         return false;
     }
-    let armor = crate::sim::shield::warhead_armor_for_target(world, rules, entity, warhead);
+    let armor = crate::sim::shield::warhead_armor_for_target(interner, rules, entity, warhead);
     if f64::from_bits(warhead.interaction(armor).multiplier().bits()) == 0.0 {
         return false;
     }
@@ -1053,16 +1065,16 @@ pub(super) fn weapon_picking_allows_with(
         weapon.can_target_houses(),
         owner_house,
         entity.owner(),
-        &world.houses,
-        world.house_alliances(),
-        &world.interner,
+        houses,
+        alliances,
+        interner,
     ) {
         return false;
     }
     // Phobos' remaining weapon-picking gates, in native order:
     // `CanTarget` cell/techno bits, then the health range, then veterancy.
     let targeting = weapon.weapon_targeting();
-    let land = world.resolved_terrain.as_ref().and_then(|terrain| {
+    let land = terrain.and_then(|terrain| {
         terrain
             .cell(entity.position.rx(), entity.position.ry())
             .and_then(|cell| crate::rules::terrain_rules::LandType::from_index(cell.land_type))
@@ -1071,14 +1083,15 @@ pub(super) fn weapon_picking_allows_with(
     // `considerBridgesLand` true.
     let cell = (entity.position.rx(), entity.position.ry());
     let techno_content = matches!(
-        world.native_cell_content(cell).next(),
+        crate::sim::world::native_cell_content(occupancy, terrain_objects, terrain, cell)
+            .next(),
         Some(crate::sim::occupancy::CellObjectMember::Entity(_))
     );
     if !super::crit::cell_eligible(
         land,
         targeting.can_target,
         Some(techno_content),
-        world.cell_has_bridge_head(cell),
+        crate::sim::world::cell_has_bridge_head(terrain, cell),
     ) || !super::crit::techno_eligible(
         entity.category(),
         targeting.can_target,
@@ -1093,10 +1106,13 @@ pub(super) fn weapon_picking_allows_with(
     {
         return false;
     }
-    world.weapon_attach_effects_allow(
+    crate::sim::attach_effect::weapon_attach_effects_allow(
+        interner,
+        alliances,
+        houses,
         weapon,
         Some(entity),
-        world.substrate.entities.get(source_id),
+        entities.get(source_id),
         rules,
     )
 }

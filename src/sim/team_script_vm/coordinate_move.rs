@@ -2,7 +2,7 @@
 //! leader's quarry threat the script actions ask for.
 
 use super::*;
-use crate::sim::team_script_vm::team_ai::team_member_join_up;
+use crate::sim::team_script_vm::team_ai::{member_awaits_join_up, team_member_join_up};
 
 impl Simulation {
     /// `Coordinate_Move @ 0x006EBAD0`: moves the team to its move target

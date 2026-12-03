@@ -1279,7 +1279,7 @@ fn firing_report(
     let Some(report) = super::world_fire::per_shot_report(weapon, false, sequence) else {
         return;
     };
-    if !super::world_receiver::sound_enabled(world) {
+    if !super::world_receiver::sound_enabled_in(&world.receiver_fixture) {
         return;
     }
     world

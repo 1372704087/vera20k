@@ -4438,6 +4438,46 @@ fn emit_detonation_receivers<'r>(
 /// the constructor's zero coordinate (`0x005F3993` copies `0x00AC1380`, which
 /// Phobos `WarheadTypeExt::Detonate`'s `bulletWasIntercepted`: the detonating
 /// bullet's Intercepted status bit.
+/// Phobos `TerrainClass_TakeDamage_RefreshDamageFrame` (`0x71B98B`,
+/// `Ext/TerrainType/Hooks.cpp:268-283`): a non-animated `HasDamagedFrames=`
+/// type whose ratio crosses `ConditionYellow.Terrain` downward on a non-lethal
+/// hit latches `IsCrumbling` (native's own comment calls the flag a dirty hack
+/// that forces the next draw through the crumbling arm) and joins Logic. This
+/// arm restarts no Stage and plays no `CrumblingSound`: only `0x71BB2C` starts
+/// a real crumble.
+fn refresh_terrain_damage_frame(
+    world: &mut Simulation,
+    rules: &RuleSet,
+    stable_id: u64,
+    prior_health: i32,
+    remaining: i32,
+) {
+    use crate::sim::combat::Health;
+    use crate::util::native_x87::MaskedX87Ordering::Greater;
+
+    let Some(type_ref) = world
+        .terrain_objects
+        .get(stable_id)
+        .map(|terrain| terrain.type_ref())
+    else {
+        return;
+    };
+    let name = world.interner.resolve(type_ref).to_string();
+    let Some(terrain_type) = rules.terrain_object_type_case_insensitive(&name) else {
+        return;
+    };
+    if terrain_type.is_animated || !terrain_type.has_damaged_frames {
+        return;
+    }
+    let condition_yellow = rules.terrain_condition_yellow();
+    let strength = terrain_type.strength;
+    let was_above = Health::new(prior_health).compare_ratio(strength, condition_yellow) == Greater;
+    let at_or_below = Health::new(remaining).compare_ratio(strength, condition_yellow) != Greater;
+    if was_above && at_or_below && !world.terrain_objects.is_crumbling(stable_id) {
+        world.terrain_latch_damaged_frame(stable_id);
+    }
+}
+
 fn bullet_was_intercepted(world: &Simulation, detonation: &ProjectileDetonation) -> bool {
     world
         .projectiles
@@ -4513,10 +4553,10 @@ fn emit_warhead_debris(
         .len()
         .min(warhead.debris_maximums.len());
     // Phobos `pOwner = pThis->Owner ? pThis->Owner->Owner : FirerHouse`.
-    let owner_house = phobos
+    let owner_house = rules
+        .phobos()
         .then(|| {
-            world
-                .substrate
+            substrate
                 .entities
                 .get(detonation.source_id)
                 .map(|entity| entity.owner())
@@ -4553,7 +4593,7 @@ fn emit_warhead_debris(
         anims: &mut out.effects.explosion_effects,
         voxels: &mut out.effects.voxel_debris,
     };
-    let result = if phobos {
+    let result = if rules.phobos() {
         let (minimums, limit) = (
             &warhead.phobos_debris_minimums[..],
             warhead.phobos_debris_types_limit,
@@ -4679,6 +4719,13 @@ impl crate::sim::voxel_anim::ShpDebrisHost for WarheadDebrisHost<'_, '_> {
         //469E50 reads live GetCoords per piece, independently of the
         // impact argument and Inviso-scattered explosion placement.
         let location = bullet_location(&*self.projectiles, &self.detonation).0;
+        // The vanilla arm lifts the anim 20 leptons; the Phobos hook passes its
+        // own `coord` unchanged (`Ext/Bullet/Hooks.DetonateLogics.cpp:224`).
+        let z = if self.rules.phobos() {
+            location.z
+        } else {
+            location.z.wrapping_add(20)
+        };
         let coord = crate::sim::anim_class::AnimWorldCoord {
             x: location.x,
             y: location.y,
@@ -4788,6 +4835,7 @@ fn emit_detonation_anim(
     ore_growth_state: &mut OreGrowthState,
     session: &ScenarioSession,
     rng: &mut crate::sim::rng::SimRng,
+    main_rng: &mut crate::sim::rng::SimRng,
     native_unique_ids_slot: &mut Option<NativeUniqueIdCursor>,
     lifecycle_test_events: &mut LifecycleTestEvents,
     sounds: &mut FrameChannel<crate::sim::world::SimSoundEvent>,
@@ -4875,11 +4923,7 @@ fn emit_detonation_anim(
             | (u32::from(warhead.cl_disable_green) << 2)
             | (u32::from(warhead.cl_disable_blue) << 3);
         if !rules.phobos()
-            || crate::sim::combat::combat_light_chance_admits(
-                world,
-                rules,
-                detonation.payload.warhead,
-            )
+            || crate::sim::combat::combat_light_chance_allows(rules, warhead, &mut *main_rng)
         {
             out.effects
                 .combat_light_requests
@@ -4985,7 +5029,7 @@ fn emit_detonation_anim(
                 detonation_anim::placed_effect(type_id, placement)
             })
         } else {
-            stock_selected
+            selection
         };
         if let Some(effect) = effect {
             crate::sim::world::damage_consequences::admit_explosion_effect(
@@ -5200,6 +5244,65 @@ fn commit_projectile_detonations_inline_with_options(
                 world.apply_call_follow_ups(rules, &mut crate::sim::world::FrameEffects::default());
                 break;
             }
+            let (inline_death, area_result) = commit_area_with_dispatch(
+                world,
+                run,
+                &emit.damage_events[damage_start..],
+                rules,
+                overlay_registry,
+                under_attack_events,
+            );
+            emit.effects.append(inline_death);
+            if let Some(context) = area_continuation {
+                let tail = continue_area_damage(
+                    world,
+                    run,
+                    rules,
+                    overlay_registry,
+                    context,
+                    area_result,
+                    under_attack_events,
+                );
+                emit.effects.append(tail);
+            }
+            emit.effects
+                .explosion_effects
+                .extend(outer_explosion_effects);
+            //469A88..469A94: ordinary AreaDamage may synchronously remove
+            // its Bullet. Return before Inviso/selection/debris; the outer
+            //469038 alive gate also skips all remaining cluster draws.
+            if area_continuation.is_some()
+                && represented_bullet
+                && (world.projectiles.get(detonation.projectile_id).is_none()
+                    || world
+                        .substrate
+                        .pending_delete
+                        .contains_object(&detonation.projectile_id))
+            {
+                commit_smudges(
+                    &mut world.substrate.next_stable_object_id,
+                    &world.substrate.occupancy,
+                    &world.substrate.raw_cell_occupation,
+                    &world.substrate.entities,
+                    &mut world.substrate.call_follow_ups,
+                    &world.terrain_objects,
+                    &world.ore_growth_config,
+                    &mut world.ore_growth_state,
+                    &world.object_placement_scope,
+                    &mut world.scenario_rng,
+                    &mut world.native_unique_ids,
+                    &world.receiver_fixture,
+                    &mut world.map,
+                    &mut world.dirty_cells,
+                    world.session.binary_frame(),
+                    rules,
+                    overlay_registry,
+                    outer_anim_requests,
+                    &mut emit.effects.smudge_spawn_requests,
+                );
+                world.apply_call_follow_ups(rules, &mut crate::sim::world::FrameEffects::default());
+                break;
+            }
             let anim_start = emit.effects.smudge_spawn_requests.len();
             let live_tail = world.projectiles.current_detonation(clustered);
             let inviso = live_tail
@@ -5218,6 +5321,7 @@ fn commit_projectile_detonations_inline_with_options(
                 &mut world.ore_growth_state,
                 &world.session,
                 &mut world.scenario_rng,
+                &mut world.main_rng,
                 &mut world.native_unique_ids,
                 &mut world.lifecycle_test_events,
                 &mut world.sound_events,
@@ -5294,7 +5398,40 @@ fn commit_projectile_detonations_inline_with_options(
                     warhead,
                     emit,
                 );
-                super::phobos_airburst::emit(world, rules, &live_tail);
+                // Phobos `BulletClass_Logics_Extras` (`0x469AA4`,
+                // `Ext/Bullet/Hooks.DetonateLogics.cpp:367-470`): after this
+                // cluster's detonation, the weapon's `ExtraWarheads=` fire at
+                // the same impact, before the airburst tail (`0x469EBA`).
+                super::phobos_extra_warheads::emit(
+                    world,
+                    run,
+                    rules,
+                    overlay_registry,
+                    &live_tail,
+                    emit,
+                    under_attack_events,
+                );
+                // Phobos `BulletClass_Logics_Extras`'s "Return to sender" arm
+                // (`Ext/Bullet/Hooks.DetonateLogics.cpp:480-500`).
+                super::phobos_return_weapon::emit(world, rules, &live_tail);
+                // Phobos `BulletClass_Logics_Extras`'s `UnlimboDetonate` arm
+                // (`Ext/Bullet/Hooks.DetonateLogics.cpp:502-592`).
+                super::phobos_unlimbo_detonate::emit(
+                    world,
+                    run,
+                    rules,
+                    overlay_registry,
+                    &live_tail,
+                    warhead,
+                    emit,
+                    under_attack_events,
+                );
+                // Phobos owns both `Airburst=` and `Splits=` (`0x469EBA`).
+                if rules.phobos() {
+                    super::phobos_airburst::emit(world, rules, &live_tail);
+                } else {
+                    super::airburst::emit(world, rules, &live_tail);
+                }
             }
             if cluster_draws {
                 // Phobos `BulletClass_Explode_Cluster` (`0x46902C`,
@@ -5548,7 +5685,7 @@ pub(super) fn radiation_enabled(receiver_fixture: &ReceiverFixture) -> bool {
 /// detonated (`WarheadType/Hooks.cpp:17`). A simulated detonation never has a
 /// projectile, so `BulletExt::Detonate`'s `pFiringHouse` travels on its
 /// payload instead.
-fn detonation_source_house(
+pub(super) fn detonation_source_house(
     entities: &EntityStore,
     projectiles: &ProjectileStore,
     detonation: &ProjectileDetonation,

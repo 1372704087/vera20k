@@ -618,7 +618,12 @@ impl Simulation {
             });
             if !selling {
                 crate::sim::production::begin_selling(
-                    self,
+                    &mut self.substrate,
+                    &self.interner,
+                    &mut self.sound_events,
+                    &self.houses,
+                    self.resolved_terrain.as_ref(),
+                    self.session.binary_frame(),
                     rules,
                     id,
                     crate::sim::building_construction::BuildingDown::commenced(0, false),

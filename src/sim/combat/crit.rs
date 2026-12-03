@@ -256,14 +256,7 @@ pub(crate) fn detonate(
     }
     let invoker = (source_id != 0).then_some(source_id);
     let mut active = false;
-    for target_id in detonation_targets(
-        &world.substrate.entities,
-        world.map.resolved_terrain.as_ref(),
-        warhead,
-        impact,
-        intended_target,
-        receivers,
-    ) {
+    for target_id in detonation_targets(world, rules, warhead, impact, intended_target) {
         if !can_detonate_on(
             &world.substrate.entities,
             &world.interner,
@@ -540,7 +533,7 @@ fn apply_transact_money(
     let Some(house) = house else {
         return;
     };
-    transact_money(&mut world.houses, house, settings.amount);
+    crate::sim::credit_income::transact_money(&mut world.houses, house, settings.amount);
     if !settings.display {
         return;
     }
@@ -1152,7 +1145,7 @@ fn crit_effects(
 /// `TechnoExt::GetCurrentFirepowerMultiplier`: `Techno+0x158`-adjacent
 /// `FirepowerMultiplier`, the house bias, the FIREPOWER rank stage and an
 /// occupiable building's `OccupyDamageMultiplier=`.
-fn current_firepower_multiplier(
+pub(crate) fn current_firepower_multiplier(
     interner: &StringInterner,
     houses: &Houses,
     rules: &RuleSet,
@@ -1360,8 +1353,8 @@ fn spawn_anim_at_coord(
 /// intended target within 64 leptons of the impact (Ares' quarter-cell
 /// tolerance).
 fn detonation_targets(
-    entities: &EntityStore,
-    terrain: Option<&ResolvedTerrainGrid>,
+    world: &Simulation,
+    rules: &RuleSet,
     warhead: &WarheadType,
     impact: ProjectileCoord,
     intended_target: Option<u64>,
@@ -1379,8 +1372,11 @@ fn detonation_targets(
     }
     intended_target
         .filter(|&id| {
-            entities.get(id).is_some_and(|target| {
-                let coords = crate::sim::movement::ground_pose::object_get_coords(target, terrain);
+            world.substrate.entities.get(id).is_some_and(|target| {
+                let coords = crate::sim::movement::ground_pose::object_get_coords(
+                    target,
+                    world.map.resolved_terrain.as_ref(),
+                );
                 let dx = i64::from(impact.x) - i64::from(coords.x);
                 let dy = i64::from(impact.y) - i64::from(coords.y);
                 let dz = i64::from(impact.z) - i64::from(coords.z);

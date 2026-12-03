@@ -286,7 +286,7 @@ pub trait FrameClient {
         &mut self,
         _sim: ClientWorld<'_>,
         _rules: &RuleSet,
-        _text: crate::sim::bounty::BountyText,
+        _text: crate::sim::flying_text::BountyText,
     ) {
     }
     /// See [`FrameEffects::with_production_request_cleared`].
@@ -309,7 +309,7 @@ pub struct FrameEffects<'a> {
     before_logic: Option<&'a mut dyn FnMut(&Simulation)>,
     command_applied: Option<&'a mut dyn FnMut(&Simulation, &CommandRecord, bool)>,
     bounty_text:
-        Option<&'a mut dyn FnMut(ClientWorld<'_>, &RuleSet, crate::sim::bounty::BountyText)>,
+        Option<&'a mut dyn FnMut(ClientWorld<'_>, &RuleSet, crate::sim::flying_text::BountyText)>,
     production_factories: &'a [crate::sim::production::ProductionFactoryVisit],
     production_request_cleared: Option<&'a mut dyn FnMut(crate::sim::intern::InternedId)>,
     client: Option<&'a mut dyn FrameClient>,
@@ -447,7 +447,7 @@ impl<'a> FrameEffects<'a> {
     /// consumed its pending sum/deadline before this optional observer runs.
     pub fn with_bounty_text(
         self,
-        boundary: &'a mut dyn FnMut(ClientWorld<'_>, &RuleSet, crate::sim::bounty::BountyText),
+        boundary: &'a mut dyn FnMut(ClientWorld<'_>, &RuleSet, crate::sim::flying_text::BountyText),
     ) -> Self {
         Self {
             bounty_text: Some(boundary),

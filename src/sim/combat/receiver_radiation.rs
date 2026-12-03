@@ -505,7 +505,19 @@ pub(crate) fn apply_building_radiation(
 /// skipped entirely (native's `!UseGlobalRadApplicationDelay` arm).
 fn radiation_delay_admits(binary_frame: u32, rules: &RuleSet) -> bool {
     let shared = binary_frame.is_multiple_of(rules.radiation.application_delay as u32);
-    return !rules.radiation.use_global_rad_application_delay || shared;
+    !rules.radiation.use_global_rad_application_delay || shared
+}
+
+/// The cell [`apply_foot_radiation`] reads (`0x004DA5EB`): GetCoords ->
+/// signed /256 -> packed CellStruct -> Map5657A0, through the canonical cell
+/// identity, including stride aliases and dummy stamping.
+fn foot_radiation_cell<'w>(
+    entities: &'w EntityStore,
+    voxel_anims: &'w VoxelAnimStore,
+    terrain_objects: &'w TerrainObjectStore,
+    terrain: Option<&'w ResolvedTerrainGrid>,
+    stable_id: u64,
+) -> Option<crate::sim::cell_rect::CellRef<'w>> {
     let coord = object_get_coords(entities, voxel_anims, terrain_objects, terrain, stable_id)?;
     Some(crate::sim::cell_rect::get_cellclass_fallback(
         terrain,
@@ -513,12 +525,3 @@ fn radiation_delay_admits(binary_frame: u32, rules: &RuleSet) -> bool {
         coord.y / 256,
     ))
 }
-
-/// The retained Cell487CB0 total [`apply_foot_radiation`] reads once
-/// (`0x004DA5EB..0x004DA629`); site membership is irrelevant.
-
-/// Whether [`apply_foot_radiation`] would find radiation at `stable_id` on
-/// this frame (without the Phobos capability): its application frame, and a
-/// positive level in its cell. A sleeping Foot is woken by it
-/// (`world::idle_sleep`); the immunity terms it leaves out only wake one
-/// that would have ignored it.

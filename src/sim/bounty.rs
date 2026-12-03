@@ -19,6 +19,7 @@ use crate::{
     },
     util::native_x87::{MaskedX87Chop53 as X87, NativeF64Bits},
 };
+use crate::sim::flying_text::BountyText;
 
 /// TechnoExt+A8/AC, cleared by constructor10042DFE/10042E04. This queued
 /// presentation survives saves and in-place conversion, but is not gameplay CRC.
@@ -107,7 +108,7 @@ pub(crate) fn flush_bounty_display(
         ),
         rules,
         BountyText {
-            entity_id: id,
+            entity_id: Some(id),
             amount,
             coord: ProjectileCoord {
                 x: coord.x,
@@ -115,6 +116,9 @@ pub(crate) fn flush_bounty_display(
                 z: coord.z,
             },
             z_offset: lift,
+            display_to: None,
+            display_owner: None,
+            pixel_offset: [0, 0],
         },
     );
 }
@@ -326,7 +330,7 @@ mod tests {
         let mut observe = |sim: ClientWorld<'_>, _: &RuleSet, text: BountyText| {
             events
                 .borrow_mut()
-                .push((text, sim.entities().get(text.entity_id).unwrap().owner()));
+                .push((text, sim.entities().get(text.entity_id.unwrap()).unwrap().owner()));
         };
         let mut effects = FrameEffects::empty().with_bounty_text(&mut observe);
         flush_bounty_display(

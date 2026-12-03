@@ -314,8 +314,17 @@ pub(crate) fn combat_light_chance_admits(
     let Some(warhead) = rules.warhead(sim.interner.resolve(warhead_ref)) else {
         return true;
     };
+    combat_light_chance_allows(warhead, &mut sim.main_rng)
+}
+
+/// The chance arm alone, for a detonation whose split borrows cannot reach
+/// `sim`: it already holds the resolved warhead and the process Main RNG.
+pub(crate) fn combat_light_chance_allows(
+    warhead: &crate::rules::warhead_type::WarheadType,
+    main_rng: &mut crate::sim::rng::SimRng,
+) -> bool {
     let chance = warhead.phobos_combat_light_chance;
-    chance >= 1.0 || chance >= sim.main_rng.random_double()
+    chance >= 1.0 || chance >= main_rng.random_double()
 }
 
 #[cfg(all(test, tests_sim_combat_d_z))]

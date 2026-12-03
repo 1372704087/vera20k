@@ -975,7 +975,9 @@ pub(crate) fn gattling_limbo(
     if let Some(entity) = entities.get_mut(id) {
         entity.gattling = state;
     }
+}
 
+impl crate::sim::world::Simulation {
     /// Phobos `TechnoExt::UpdateGattlingRateDownReset`
     /// (`Ext/Techno/Body.Update.cpp:568`) from `TechnoClass_SetTarget_After`
     /// (`0x6FCF3E`, `Hooks.cpp:1164-1171`): a `RateDown.Reset=yes` gattling

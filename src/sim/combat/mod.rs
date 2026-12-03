@@ -188,7 +188,7 @@ pub(crate) use combat_targeting::build_attacker_snapshot;
 pub(crate) use detonation_anim::projectile_impact_cell;
 pub(crate) use effects::DeathEffects;
 pub use effects::NO_COLOR_SPOTLIGHT_FLAGS;
-pub(crate) use effects::combat_light_chance_admits;
+pub(crate) use effects::{combat_light_chance_admits, combat_light_chance_allows};
 pub use effects::{
     AresUnitLost, CombatLightRequest, ExplosionEffect, ScreenShakeUpdate, SmudgeSpawnRequest,
     TiberiumReductionRequest, UnderAttackEvent, UnderAttackLine, UnitLostEvent,

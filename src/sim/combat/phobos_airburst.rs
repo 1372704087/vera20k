@@ -1253,10 +1253,10 @@ fn admit_firing_effects(
             &mut *dirty_cells,
             &mut *alpha_shapes,
             rules,
-            context.weapon,
+            weapon,
             origin,
             velocity,
-            context.owner_house,
+            owner_house,
         );
         firing_report(
             &substrate.entities,
@@ -1264,8 +1264,8 @@ fn admit_firing_effects(
             receiver_fixture,
             &mut *sounds,
             rules,
-            context.weapon,
-            context.source_id,
+            weapon,
+            source_id,
             origin,
         );
     }
@@ -1277,17 +1277,17 @@ fn admit_firing_effects(
     } else {
         target_coords
     };
-    if context.weapon.is_laser {
+    if weapon.is_laser {
         super::laser::create_effect(
             session,
             &mut *lifecycle_outputs,
-            Some(context.owner_house),
+            Some(owner_house),
             origin,
             effect_to,
-            context.weapon,
+            weapon,
         );
     }
-    if context.weapon.is_electric_bolt {
+    if weapon.is_electric_bolt {
         super::electric_bolt::create_effect(
             substrate,
             &*interner,
@@ -1307,7 +1307,7 @@ fn admit_firing_effects(
             rules,
             origin,
             effect_to,
-            context.weapon,
+            weapon,
             None,
         );
     }
@@ -1323,7 +1323,7 @@ fn admit_firing_effects(
         let house = context
             .weapon
             .phobos_beam_is_house_color
-            .then_some(context.owner_house);
+            .then_some(owner_house);
         super::radiation_beam::create_endpoints(
             &mut *lifecycle_outputs,
             session.binary_frame(),

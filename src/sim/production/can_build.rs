@@ -1019,10 +1019,10 @@ fn stock_check_build_limit(
         ObjectCategory::Building => super::ProductionCategory::Building,
         _ => super::production_tech::production_category_for_object(obj),
     };
-    let tracking = sim.houses.get(&owner).map(HouseState::tracking);
+    let tracking = houses.get(&owner).map(HouseState::tracking);
     let in_factory = |type_id: Option<InternedId>| {
         type_id.map_or(0, |type_id| {
-            sim.production
+            production
                 .factories()
                 .count_total(owner, strip, type_id)
         })

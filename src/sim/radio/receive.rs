@@ -3440,7 +3440,7 @@ fn techno_repair_tick(
     // so the stock REPAIR_TICK effects are skipped outside that loop.
     let depot_units = sender
         .and_then(|sender| {
-            sim.substrate
+            substrate
                 .entities
                 .get(sender)
                 .filter(|building| building.category() == EntityCategory::Structure)

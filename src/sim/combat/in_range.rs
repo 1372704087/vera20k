@@ -71,6 +71,7 @@ use crate::util::native_ballistics::{
     BallisticGravity, ballistic_can_reach, ballistic_launch_speed,
 };
 use crate::util::native_x87::{
+use crate::sim::world::Simulation;
     NativeF64Bits, X87Chop53, X87Ordering, sqrt_approx_f32, sqrt_approx_length,
 };
 

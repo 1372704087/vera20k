@@ -3162,7 +3162,7 @@ fn finish_ares_launch(
     }
     // Phobos `SWTypeExt::Activate`'s tail also runs for Ares-handler kinds,
     // whose launch arms returned before the common conversion tail.
-    if let Some(sw) = rules.super_weapon(sim.interner.resolve(data)) {
+    if let Some(sw) = rules.super_weapon(interner.resolve(data)) {
         chaining::apply_phobos_launch_tail(
             sim,
             rules,

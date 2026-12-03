@@ -403,11 +403,11 @@ fn spawn_ares_child(
     // read the Ares way.
     let payload = if rules.ares_form() {
         let range = weapon.ares_projectile_range;
-        let range = match world.substrate.entities.get(firer) {
+        let range = match substrate.entities.get(firer) {
             Some(firer_entity) => crate::sim::attach_effect::initial_projectile_range(
                 rules,
-                &world.interner,
-                Some(&world.substrate.entities),
+                &interner,
+                Some(&substrate.entities),
                 firer_entity,
                 weapon,
                 range,

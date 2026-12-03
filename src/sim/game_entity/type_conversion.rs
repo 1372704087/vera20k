@@ -22,6 +22,7 @@ use crate::sim::temporal::temporal_clear_linked_list;
 use crate::sim::world::entity_object_type;
 use crate::sim::world::house_added_to_game;
 use crate::sim::world::{FrameEffects, Simulation, UninitContext};
+use crate::rules::mission_data::MissionType;
 
 /// Only the live type store can request a fresh projection for a registered actor.
 pub(in crate::sim) struct LiveTypeStore(());

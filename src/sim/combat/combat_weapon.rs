@@ -46,6 +46,7 @@ use crate::sim::intern::{InternedId, StringInterner};
 use crate::sim::mission::MissionType;
 use crate::sim::overlay_grid::OverlayGrid;
 use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::world::Simulation;
 
 /// Which weapon slot the unit is using for this engagement.
 ///

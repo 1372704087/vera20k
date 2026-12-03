@@ -628,7 +628,7 @@ fn can_affect_target(
     target: &crate::sim::game_entity::GameEntity,
     invoker: Option<u64>,
 ) -> bool {
-    let object = world.interner.object_type(target.type_ref(), rules);
+    let object = interner.object_type(target.type_ref(), rules);
     if !super::warhead_triggers_allow(
         warhead,
         target,

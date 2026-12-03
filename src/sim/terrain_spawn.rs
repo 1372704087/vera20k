@@ -429,10 +429,10 @@ fn tick_terrain_animation(
     // every animated type resets (only a spawner spreads ore).
     let (cycle, reset_without_spawner) = terrain_type.map_or((-1, false), |ty| {
         let frames = rules
-            .terrain_display_frame_count(sim.interner.resolve(type_ref))
+            .terrain_display_frame_count(interner.resolve(type_ref))
             .map(i32::from)
             .or_else(|| {
-                sim.terrain_objects
+                terrain_objects
                     .animations()
                     .get(&stable_id)
                     .map(|animation| i32::from(animation.frame_count()))

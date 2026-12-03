@@ -1645,19 +1645,31 @@ mod pr_regression_tests {
         let (rules, world) = cell_inset_fixture();
 
         assert!(techno_triggers_cell_inset(
-            &world,
+            &world.substrate.entities,
+            world.voxel_anims(),
+            &world.interner,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
             1,
             TargetKind::Entity(2),
             &rules,
         ));
         assert!(!techno_triggers_cell_inset(
-            &world,
+            &world.substrate.entities,
+            world.voxel_anims(),
+            &world.interner,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
             1,
             TargetKind::Entity(3),
             &rules,
         ));
         assert!(techno_triggers_cell_inset(
-            &world,
+            &world.substrate.entities,
+            world.voxel_anims(),
+            &world.interner,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
             4,
             TargetKind::Entity(2),
             &rules,
@@ -1673,7 +1685,11 @@ mod pr_regression_tests {
         let nan_rules = RuleSet::from_rules_layers(&layers).expect("NaN threshold rules");
         let (nan_rules, nan_world) = cell_inset_world(nan_rules);
         assert!(techno_triggers_cell_inset(
-            &nan_world,
+            &nan_world.substrate.entities,
+            nan_world.voxel_anims(),
+            &nan_world.interner,
+            &nan_world.terrain_objects,
+            nan_world.map.resolved_terrain.as_ref(),
             1,
             TargetKind::Entity(2),
             &nan_rules,
@@ -1685,13 +1701,21 @@ mod pr_regression_tests {
         let (rules, world) = cell_inset_fixture();
 
         assert!(!techno_triggers_cell_inset(
-            &world,
+            &world.substrate.entities,
+            world.voxel_anims(),
+            &world.interner,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
             5,
             TargetKind::Entity(2),
             &rules,
         ));
         assert!(!techno_triggers_cell_inset(
-            &world,
+            &world.substrate.entities,
+            world.voxel_anims(),
+            &world.interner,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
             6,
             TargetKind::Entity(2),
             &rules,
@@ -2123,7 +2147,13 @@ mod pr_regression_tests {
                     None
                 );
                 assert_eq!(
-                    world.map.overlay_grid.as_ref().unwrap().cell(20, 20).overlay_id,
+                    world
+                        .map
+                        .overlay_grid
+                        .as_ref()
+                        .unwrap()
+                        .cell(20, 20)
+                        .overlay_id,
                     Some(0)
                 );
             }
@@ -3496,7 +3526,13 @@ mod pr_regression_tests {
             );
 
             assert_eq!(
-                world.map.overlay_grid.as_ref().unwrap().cell(8, 8).overlay_id,
+                world
+                    .map
+                    .overlay_grid
+                    .as_ref()
+                    .unwrap()
+                    .cell(8, 8)
+                    .overlay_id,
                 None,
                 "{label}"
             );
@@ -5503,9 +5539,10 @@ mod pr_regression_tests {
             .spawn_object("VICTIM", "VictimHouse", 5, 5, 0, &rules)
             .expect("nested C4 victim spawns");
 
-        sim.map.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
-            test_terrain_cell(rx, ry)
-        }));
+        sim.map.resolved_terrain =
+            Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
+                test_terrain_cell(rx, ry)
+            }));
 
         let terrain_id = 900;
         let terrain_ref = sim.interner.intern("TIBTREE");
@@ -5537,7 +5574,8 @@ mod pr_regression_tests {
             sim.map.resolved_terrain.as_mut(),
         );
         let initial_path = crate::sim::pathfinding::PathGrid::from_resolved_terrain(
-            sim.map.resolved_terrain
+            sim.map
+                .resolved_terrain
                 .as_ref()
                 .expect("pre-damage resolved terrain"),
         );
@@ -5613,7 +5651,8 @@ mod pr_regression_tests {
         );
         assert_eq!(sim.substrate.raw_cell_occupation.deck_bits(5, 5), 0xA5);
         let resolved = sim
-            .map.resolved_terrain
+            .map
+            .resolved_terrain
             .as_ref()
             .expect("same-frame terrain refresh");
         let cell = resolved.cell(5, 5).expect("Terrain source cell");
@@ -5650,9 +5689,10 @@ mod pr_regression_tests {
         let victim_id = sim
             .spawn_object("VICTIM", "VictimHouse", 5, 5, 0, &rules)
             .expect("inert receiver victim spawns");
-        sim.map.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
-            test_terrain_cell(rx, ry)
-        }));
+        sim.map.resolved_terrain =
+            Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
+                test_terrain_cell(rx, ry)
+            }));
 
         let terrain_id = 901;
         let terrain_ref = sim.interner.intern("TIBTREE");

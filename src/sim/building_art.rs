@@ -1282,6 +1282,104 @@ pub(crate) fn refresh_garrison_anims(
 }
 
 impl Simulation {
+    /// Phobos `PlayRoofProductionAnim` (`Ext/Building/Hooks.cpp:1091-1165`):
+    /// play slot 8 with the roof-exit ART overrides. The native temporary
+    /// mutation of the type record becomes a per-call config override; the
+    /// slot's persistent power flags stay stock. Returns whether the roof path
+    /// handled the play (the caller then skips the stock ProductionAnim).
+    pub(crate) fn play_roof_production_anim(
+        &mut self,
+        id: u64,
+        damaged: bool,
+        garrisoned: bool,
+        rules: &RuleSet,
+    ) -> bool {
+        use crate::rules::art_data::BuildingAnimPowerFlags;
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return false;
+        };
+        let type_name = self.interner.resolve(entity.type_ref());
+        let Some(entry) = self
+            .interner
+            .object_type(entity.type_ref(), rules)
+            .and_then(|object| rules.art().resolve_metadata_entry(type_name, &object.image))
+        else {
+            return false;
+        };
+        let roof = entry.roof_production_anim.clone();
+        if roof.is_empty() {
+            return false;
+        }
+        let Some(stock) = entry
+            .building_anims
+            .iter()
+            .find(|config| config.native_slot == 8)
+            .cloned()
+        else {
+            return false;
+        };
+        // A picked name that the AnimType registry did not resolve is null in
+        // the native vector, so Pick falls back to the plain ProductionAnim.
+        let name = roof
+            .pick(damaged, garrisoned)
+            .filter(|name| rules.has_anim_type(name))
+            .map(str::to_owned)
+            .unwrap_or_else(|| stock.anim_type.clone());
+        if name.is_empty() {
+            return false;
+        }
+        let stock_flags =
+            building_anim_power_flags(&self.substrate.entities, &self.interner, id, 8, rules);
+        let flags = BuildingAnimPowerFlags {
+            powered: roof.powered.unwrap_or(stock_flags.powered),
+            powered_light: roof.powered_light.unwrap_or(stock_flags.powered_light),
+            powered_effect: roof.powered_effect.unwrap_or(stock_flags.powered_effect),
+            powered_special: roof.powered_special.unwrap_or(stock_flags.powered_special),
+        };
+        if self.powered_anim_blocked(id, flags, rules) {
+            return true;
+        }
+        let mut config = stock;
+        config.anim_type = name.clone();
+        config.x = roof.x.unwrap_or(config.x);
+        config.y = roof.y.unwrap_or(config.y);
+        config.z_adjust = roof.z_adjust.unwrap_or(config.z_adjust);
+        config.y_sort = roof.y_sort.unwrap_or(config.y_sort);
+        allocate_building_anim_slot(
+            self.object_placement_scope_depth(),
+            &mut self.substrate,
+            &mut self.interner,
+            &self.building_upgrade_art_names,
+            &mut self.terrain_objects,
+            &self.ore_growth_config,
+            &mut self.ore_growth_state,
+            &self.session,
+            &mut self.scenario_rng,
+            &mut self.native_unique_ids,
+            &mut self.fog,
+            &mut self.lifecycle_test_events,
+            &mut self.sound_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            &mut self.expiry_listeners,
+            &mut self.map.resolved_terrain,
+            &self.map.shared_cell_dummy,
+            &mut self.map.overlay_grid,
+            &mut self.map.smudge_grid,
+            &mut self.dirty_cells,
+            &self.power_states,
+            &mut self.alpha_shapes,
+            id,
+            8,
+            &name,
+            damaged,
+            0,
+            Some(&config),
+            rules,
+        );
+        true
+    }
+
     /// Original451750. Empty selected names leave before451890 and therefore
     /// do not synchronize Building+6E6. Damaged takes precedence over garrison.
     pub fn set_building_anim_slot(

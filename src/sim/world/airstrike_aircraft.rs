@@ -309,7 +309,7 @@ mod tests {
         let seed = replay.aircraft_edge_cell(edge).expect("edge cell");
         let at = ground_pose::object_get_coords(
             replay.substrate.entities.get(target_replay).unwrap(),
-            replay.resolved_terrain.as_ref(),
+            replay.map.resolved_terrain.as_ref(),
         );
         let distance = 5 * crate::util::lepton::LEPTONS_PER_CELL_I32;
         let expected = super::super::edge_cell::spawn_distance_cell(seed, (at.x, at.y), distance);

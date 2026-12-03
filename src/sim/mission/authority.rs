@@ -356,6 +356,7 @@ fn evaluate_ready(
                     locomotor,
                     attack_target_present,
                     position,
+                    moving_check,
                     world: &LiveUnitWorld {
                         world,
                         rules,

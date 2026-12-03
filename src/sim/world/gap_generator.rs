@@ -220,6 +220,13 @@ fn building_operational_state_for_mission(
         // operational unless two retained Tesla chargers bypass it.
         online: entity.building_online(),
         tesla_chargers: entity.building.tesla_charge.chargers().len() as i32,
+        tesla_charge_levels: crate::sim::tesla_charging::power_charger_level_sum(
+            interner,
+            entities,
+            rules,
+            entity.building.tesla_charge.chargers(),
+        ),
+        overpower_keep_online: object.overpower_keep_online,
         charger_bypass: {
             let keep = rules.ares()
                 && power_states

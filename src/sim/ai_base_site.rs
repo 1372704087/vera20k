@@ -569,6 +569,8 @@ impl SiteWorld for SimSiteWorld<'_> {
             reservations: Some(self.base_reservations),
             occupancy: Some(self.occupancy),
             terrain_object_cells: Some(self.terrain_objects.cell_index()),
+            terrain_objects: Some(self.terrain_objects),
+            ai_build_location: true,
             resolved_terrain: self.terrain,
             overlay_grid: self.overlays,
             playfield_bounds: self.playfield_bounds,

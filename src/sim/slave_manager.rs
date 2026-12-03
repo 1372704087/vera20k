@@ -2539,10 +2539,10 @@ impl Simulation {
                 crate::rules::phobos_slave::SlaveChangeOwnerType::Suicide => {
                     crate::sim::slave_manager::slave_dies_unfreed(
                         &self.substrate.entities,
+                        &mut self.substrate.call_follow_ups,
+                        &mut self.interner,
                         slave,
                         rules,
-                        registry,
-                        frame_effects,
                     );
                     continue;
                 }

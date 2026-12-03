@@ -2077,7 +2077,7 @@ fn reset_captured_orders(
 /// `tools/spatial_oracle/capture_ring_height.py`), attached to the victim.
 /// MindControlArea builds its `PermaControlledAnimationType=` ring the
 /// same way (`0x0053B2A9..0x0053B31C`), never for a building.
-fn attach_control_ring(
+pub(crate) fn attach_control_ring(
     object_placement_scope_depth: u32,
     substrate: &mut ObjectSubstrate,
     interner: &mut StringInterner,

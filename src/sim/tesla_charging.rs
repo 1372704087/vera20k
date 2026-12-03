@@ -231,6 +231,40 @@ impl Simulation {
     }
 }
 
+/// The power gate's laxer sum (`Ext/Building/Hooks.cpp:970-981`): every
+/// slot-1 weapon with a warhead adds its `ElectricAssaultLevel`.
+pub(crate) fn power_charger_level_sum(
+    interner: &StringInterner,
+    entities: &EntityStore,
+    rules: &RuleSet,
+    chargers: &[u64],
+) -> i32 {
+    let mut sum = 0_i32;
+    for &charger in chargers {
+        let Some(entity) = entities.get(charger) else {
+            continue;
+        };
+        let Some(object) = interner.object_type(entity.type_ref(), rules) else {
+            continue;
+        };
+        let Some(weapon) = crate::sim::combat::combat_weapon::get_weapon(
+            entity,
+            object,
+            1,
+            entities,
+            rules,
+            interner,
+        ) else {
+            continue;
+        };
+        let Some(warhead) = rules.weapon_warhead(weapon) else {
+            continue;
+        };
+        sum = sum.wrapping_add(warhead.electric_assault_level);
+    }
+    sum
+}
+
 /// Foot Guard/AreaGuard adjacency. Both callers retain their own idle
 /// placement and cadence. A successful search takes the coil as its
 /// Target, sets the charge latch and queues Attack without commencing it,

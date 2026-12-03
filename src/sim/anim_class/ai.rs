@@ -1649,12 +1649,17 @@ fn anim_middle(
         .map_or((30, 30), |entry| {
             (i32::from(entry.frame_width), i32::from(entry.frame_height))
         });
+    let destroy_tiberium = !rules.phobos()
+        || config
+            .crater_destroy_tiberium
+            .unwrap_or(rules.phobos_globals.anim_crater_destroy_tiberium);
     let marks = crate::sim::combat::smudge_dispatch::AnimMiddleMarks {
         scorch: config.scorch,
         crater: config.crater,
         force_big_craters: config.force_big_craters,
         width,
         height,
+        destroy_tiberium,
     };
     let coord = crate::sim::smudge_grid::SimCoord {
         x: coord.x,

@@ -421,6 +421,12 @@ fn emit(
     // Init4C2AA3 draws from process Main, before constructing SparkSys. The
     // shared RNG owns every rejection retry. EBolt itself allocates no ID.
     let phase = main_rng.next_range_i32_inclusive(0, 256);
+    // `EBoltExt::CreateEBolt` (`Ext/EBolt/Body.cpp:30`): the constructor's
+    // Lifetime is the weapon's `Bolt.Duration` exponent, default 17.
+    let decay = 1_i32 << (weapon.phobos_bolt_duration.clamp(1, 31) - 1);
+    // `EBoltExt::CreateEBolt` copies the weapon's `Bolt.Arcs`
+    // (`Ext/EBolt/Body.cpp:29`); the constructor's 8 is the default.
+    let arcs = weapon.phobos_bolt_arcs;
     lifecycle_outputs.emit(crate::sim::world::LifecycleOutput::ElectricBoltCreated(
         ElectricBoltBirth {
             frame: binary_frame as i32,
@@ -430,7 +436,9 @@ fn emit(
             phase,
             alternate_color,
             colors,
+            arcs,
             owner,
+            decay,
         },
     ));
     // Init4C2B30 supplies the copied TARGET, no owner/attachment and static

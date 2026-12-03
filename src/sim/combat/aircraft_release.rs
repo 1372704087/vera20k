@@ -145,8 +145,8 @@ pub(super) fn visit(
         state,
         target: crate::sim::combat::target_present(
             entity.attack_target.target(),
-            world.substrate.entities,
-            world.terrain_objects,
+            &world.substrate.entities,
+            &world.terrain_objects,
         ),
         ammo: entity.ammo().map_or(-1, |ammo| ammo.current()),
         strafe: combat_weapon::aircraft_strafes(rules, obj, entity.veterancy.rank()),

@@ -321,7 +321,7 @@ pub(super) fn emit(
         if reselect {
             // `pTechno->Select()` (`:572-578`); the detonation runs in the
             // logic pass, whose voice latch is set.
-            crate::sim::world::world_commands::selection::techno_select(
+            crate::sim::world::techno_select(
                 &mut world.substrate.entities,
                 &mut world.substrate.call_follow_ups,
                 &world.interner,

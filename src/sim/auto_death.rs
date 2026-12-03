@@ -678,11 +678,11 @@ impl Simulation {
         // native ejects it. Reproducing it needs the survivor owner taught the
         // pre-damage context, which is its own chain.
         crate::sim::world::sim_combat_commit::receive_own_health_c4(
+            &self.substrate.entities,
+            &mut self.substrate.call_follow_ups,
+            &mut self.interner,
             id,
             rules,
-            registry,
-            effects,
-            false,
         );
         true
     }

@@ -113,17 +113,7 @@ pub(crate) fn apply(
             target.set_archive_target(Some(TargetKind::Cell(x, y)));
         }
     }
-    crate::sim::world::world_spawn::undeploy_building(
-        &world.substrate.entities,
-        &mut world.substrate.call_follow_ups,
-        &world.interner,
-        &world.session,
-        target_id,
-        false,
-        rules,
-        registry,
-        effects,
-    );
+    world.undeploy_building(target_id, false, rules, registry, effects);
 }
 
 /// `pBuilding->SetArchiveTarget(nullptr)` (`:275`), so the pack-up does not

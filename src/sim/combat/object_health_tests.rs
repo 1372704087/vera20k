@@ -134,9 +134,11 @@ fn actual_signed_object_commit_matches_original_packet_results_and_callbacks() {
                 strength.get(),
                 admitted,
                 input["kind"] == "building" && input["can_c4"] == false,
+                false,
                 0.25,
                 false,
                 ares_way,
+                false,
             );
             drop(host);
             assert_eq!(
@@ -311,8 +313,10 @@ fn npatch_exact_yellow_hit_crosses_once() {
             strength.get(),
             true,
             false,
+            false,
             0.25,
             true,
+            false,
             false,
         ));
     }

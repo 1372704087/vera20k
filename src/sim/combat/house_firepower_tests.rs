@@ -111,6 +111,7 @@ fn fire_at_uses_house_firepower_before_the_existing_native_fold() {
         let actual = super::fireat_damage(
             &sim.substrate.entities,
             &sim.houses,
+            &sim.interner,
             &rules,
             &snap,
             rules.object("MTNK").unwrap(),

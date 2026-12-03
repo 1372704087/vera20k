@@ -1272,7 +1272,13 @@ fn powers_up_buildings_prerequisite_accepts_any_declared_host() {
                 .set_building_upgrades_for_test(1, [None, None, Some(upgrade)]);
         }
         assert_eq!(
-            specific_prerequisite_on_map(&sim, &rules, sim.houses.get(&owner).unwrap(), index),
+            specific_prerequisite_on_map(
+                &sim.substrate.entities,
+                &sim.interner,
+                &rules,
+                sim.houses.get(&owner).unwrap(),
+                index
+            ),
             expected,
             "host {host:?}"
         );
@@ -1308,7 +1314,13 @@ fn powers_up_buildings_build_limit_counts_every_host() {
     }
     let upgrade_type = rules.object("UPGRADE").unwrap();
     assert_eq!(
-        ares_owned_build_limit_count(&sim, &rules, sim.houses.get(&owner).unwrap(), upgrade_type),
+        ares_owned_build_limit_count(
+            &sim.substrate.entities,
+            &sim.interner,
+            &rules,
+            sim.houses.get(&owner).unwrap(),
+            upgrade_type
+        ),
         2,
         "one installed slot on each declared host"
     );
@@ -1446,7 +1458,16 @@ fn build_limit_group_upgrade_check_prunes_the_queue() {
         build_limit_group_rules("BuildLimitGroup.Types=GT\nBuildLimitGroup.Nums=2\n", true);
     let upgrade = reached.object("UPG").unwrap().clone();
     let (sim, owner) = sim_for(&row, &reached);
-    let gate = build_limit_group_upgrade_gate(&sim, &reached, owner, &upgrade, true);
+    let gate = build_limit_group_upgrade_gate(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.production,
+        &sim.houses,
+        &reached,
+        owner,
+        &upgrade,
+        true,
+    );
     assert!(gate.reached, "owned GT=3 reaches Nums=2");
     assert_eq!(gate.removals, vec![-1], "the outside arm passes -1");
 

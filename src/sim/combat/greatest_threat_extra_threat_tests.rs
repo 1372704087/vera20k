@@ -161,7 +161,9 @@ fn extra_threat_facing_bonus_grows_with_the_angular_delta() {
     let aligned = crate::sim::movement::turret::facing_toward_target(
         sim.substrate.entities.get(scanner).unwrap(),
         &TargetKind::Entity(candidate),
-        &sim,
+        &sim.substrate.entities,
+        &sim.terrain_objects,
+        sim.resolved_terrain(),
     )
     .unwrap();
     let set_facing = |sim: &mut Simulation, value: u16| {

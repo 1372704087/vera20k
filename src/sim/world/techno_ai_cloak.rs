@@ -819,9 +819,18 @@ pub(super) fn cloak_field_ai_step(
     }) else {
         return;
     };
-    let in_field = || owner_cloak_field_bit(sim, owner, cell.0, cell.1);
+    let in_field = || owner_cloak_field_bit(&sim.fog, &sim.houses, owner, cell.0, cell.1);
     if (state == 0 && in_field()) || (state == 2 && !in_field()) {
-        sensor_reevaluate_stock_cloak(sim, id, rules, registry);
+        sensor_reevaluate_stock_cloak(
+            &mut sim.substrate.entities,
+            &mut sim.substrate.call_follow_ups,
+            &sim.session,
+            &sim.fog,
+            &mut sim.lifecycle_outputs,
+            &sim.houses,
+            id,
+            registry,
+        );
     }
 }
 

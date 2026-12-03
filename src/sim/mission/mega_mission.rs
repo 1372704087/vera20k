@@ -702,6 +702,21 @@ mod phobos_attack_move_tests;
 mod phobos_attack_move_follow_tests;
 
 impl crate::sim::world::Simulation {
+    /// `pThis->CaptureManager && pThis->CaptureManager->CannotControlAnyMore()`
+    /// (`Ext/Techno/Hooks.cpp:1297`): a capture manager with no free control
+    /// slot. `IsFull @ 0x004722A0` supplies the capacity verdict, with Phobos'
+    /// `GetControlledCount` size sum as the count.
+    fn phobos_capture_cannot_control_any_more(&self, id: u64, rules: &RuleSet) -> bool {
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return false;
+        };
+        let Some(manager) = entity.capture_manager.as_ref() else {
+            return false;
+        };
+        let effective = self.capture_effective_count(id, rules).unwrap_or(0);
+        manager.is_full(effective)
+    }
+
     fn phobos_attack_move_select_new_target(
         &mut self,
         id: u64,

@@ -405,7 +405,18 @@ fn search_landing_cell(
                 false,
             )
         });
-    world.nearby_passable_cell(
+    crate::sim::find_nearby_cell::nearby_passable_cell(
+        world.playfield_bounds(),
+        world.playfield_size_height(),
+        &world.substrate.occupancy,
+        &world.substrate.raw_cell_occupation,
+        &world.substrate.entities,
+        &world.terrain_objects,
+        world.zone_grid(),
+        world.path_grid(),
+        world.resolved_terrain(),
+        world.overlay_grid(),
+        world.session.binary_frame(),
         (i32::from(seed.0), i32::from(seed.1)),
         NearbyArgs {
             require_burrowable: false,

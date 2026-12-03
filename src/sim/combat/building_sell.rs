@@ -248,7 +248,18 @@ pub(super) fn relocation_cell(
                 false,
             )
         });
-    let snapped = world.nearby_passable_cell(
+    let snapped = crate::sim::find_nearby_cell::nearby_passable_cell(
+        world.playfield_bounds(),
+        world.playfield_size_height(),
+        &world.substrate.occupancy,
+        &world.substrate.raw_cell_occupation,
+        &world.substrate.entities,
+        &world.terrain_objects,
+        world.zone_grid(),
+        world.path_grid(),
+        world.resolved_terrain(),
+        world.overlay_grid(),
+        world.session.binary_frame(),
         seed,
         NearbyArgs {
             require_burrowable: false,

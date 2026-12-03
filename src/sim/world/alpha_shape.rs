@@ -598,6 +598,7 @@ pub(crate) fn update_alpha_shape(
         source.image,
         kind == ObjectKind::Anim,
         true,
+        rules.ares(),
     );
 }
 

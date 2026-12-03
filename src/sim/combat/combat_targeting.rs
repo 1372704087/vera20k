@@ -256,7 +256,7 @@ pub(crate) fn retaliation_weapon_index(
     source_type: &ObjectType,
 ) -> i32 {
     let allied = is_ally_by_object(Some(alliances), interner, victim.owner(), source.owner());
-    let source_as_target = techno_target_facts_at(
+    let source_as_target = super::combat_weapon::techno_target_facts_at(
         source,
         source_type,
         terrain,

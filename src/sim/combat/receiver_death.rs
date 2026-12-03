@@ -348,9 +348,16 @@ pub(crate) fn handle_death(
                 && let Some(attacker_id) =
                     killing_attacker(&world.substrate.entities, damage_events, dead_id)
             {
+                let suppression = damage_events
+                    .iter()
+                    .rfind(|event| event.target_id == dead_id)
+                    .and_then(|event| rules.warhead(world.interner.resolve(event.warhead_ref)))
+                    .map(|warhead| warhead.phobos_revenge_weapon.clone())
+                    .unwrap_or_default();
                 world.apply_attach_effect_revenge_weapons(
                     dead_id,
                     attacker_id,
+                    &suppression,
                     rules,
                     overlay_registry,
                     run.effects(),
@@ -794,11 +801,15 @@ fn finish_concrete_death(
         } else {
             None
         };
+        let not_human_death_sequence = killing_warhead
+            .as_ref()
+            .map_or(-1, |(warhead, _)| warhead.phobos_not_human_death_sequence);
         let postlude = world.begin_infantry_receiver_death(
             dead_id,
             inf_death,
             anim_house,
             inf_death_anim,
+            not_human_death_sequence,
             rules,
             frame_effects,
         );

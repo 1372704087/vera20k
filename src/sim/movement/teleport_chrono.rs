@@ -715,7 +715,7 @@ impl Simulation {
                     if let Some(entity) = self.substrate.entities.get_mut(id) {
                         entity.set_archive_target(None);
                     }
-                    self.assign_null_destination(id, rules, registry, &mut ctx.effects);
+                    self.assign_null_destination(id, rules);
                 }
                 // Phobos `FootExt::UpdateWarpInDelay`
                 // (`Ext/Foot/Body.cpp:149-164`): End_Piggyback's wait

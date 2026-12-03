@@ -518,7 +518,7 @@ impl Simulation {
                         rules,
                     )
                 {
-                    self.grapple_cull(owner, victim, rules, effects);
+                    self.grapple_cull(owner, victim, rules, registry, effects);
                     return;
                 }
                 let event = crate::sim::combat::EntityDamageEvent::direct_receiver(

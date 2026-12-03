@@ -189,7 +189,16 @@ impl Simulation {
         // Buildings skip the idle-to-attack transition: QueueMission(Attack,
         // false) then NextMission().
         if is_building {
-            super::building_missions::queue_and_commence(self, id, MissionType::Attack, rules);
+            super::building_missions::queue_and_commence(
+                &mut self.substrate,
+                &self.interner,
+                &self.houses,
+                self.resolved_terrain(),
+                self.session.binary_frame(),
+                id,
+                MissionType::Attack,
+                rules,
+            );
         }
     }
 }

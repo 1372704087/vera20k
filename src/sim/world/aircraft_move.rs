@@ -511,7 +511,9 @@ impl move_mission::MoveHost for WorldMove<'_> {
             let coord = nav_target_coordinate(
                 nav,
                 Some(self.id),
-                self.sim,
+                &self.sim.substrate.entities,
+                &self.sim.substrate.voxel_anims,
+                &self.sim.terrain_objects,
                 self.sim.resolved_terrain(),
                 Some((self.rules, &self.sim.interner)),
             )
@@ -533,7 +535,17 @@ impl move_mission::MoveHost for WorldMove<'_> {
             // QueuedMission != Area_Guard)) Enter_Idle_Mode(false, true)` (`:526`).
             // `||` short-circuits, so the token node is asked only with the
             // master on.
-            let next_node = flags.master && self.sim.planning_start_actor(self.id, self.rules);
+            let next_node = flags.master && crate::sim::world::planning::planning_start_actor(
+                &self.sim.substrate.occupancy,
+                &mut self.sim.substrate.entities,
+                &self.sim.interner,
+                &self.sim.session,
+                &self.sim.houses,
+                self.sim.resolved_terrain(),
+                &mut self.sim.planning,
+                self.id,
+                self.rules,
+            );
             let queued_area_guard =
                 self.sim
                     .substrate

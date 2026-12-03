@@ -331,10 +331,14 @@ fn evaluate_ready(
         // Without the Phobos capability VERA keeps the native always-query.
         let moving_check = rules.phobos_globals.ready_to_next_mission_moving_check
             || mission.queued().known() == Some(super::MissionType::Unload)
-            || !self
+            // Residual: this free-fn gate has no `RulePolicy`, so the
+            // policy-dependent `player_control` arm of
+            // `HouseState::is_controlled_by_human` is not read; stock campaign
+            // and multiplayer both answer from the native `Human` flag.
+            || !world
                 .houses
                 .get(&entity.owner())
-                .is_some_and(|house| house.is_controlled_by_human(self.session.rule_policy()));
+                .is_some_and(|house| house.is_human());
 
         match entity.category() {
             EntityCategory::Unit => {

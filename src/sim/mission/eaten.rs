@@ -61,7 +61,7 @@ pub(crate) fn mission_eaten(
                 })
         );
     if refused_destination {
-        sim.assign_null_destination(id, rules, registry, effects);
+        sim.assign_null_destination(id, rules);
     }
     let restore_destination = !refused_destination;
     //4D4CE7..4D4D33: only C4-capable or Engineer Infantry restore a

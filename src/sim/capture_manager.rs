@@ -3101,7 +3101,7 @@ mod tests;
 /// (`Ext/Techno/Hooks.Misc.cpp:621-629`).
 pub(crate) fn can_attack_mind_controlled(
     entities: &EntityStore,
-    interner: &crate::interner::StringInterner,
+    interner: &crate::sim::intern::StringInterner,
     alliances: &crate::sim::house_diplomacy::HouseAlliances,
     binary_frame: u32,
     controlled_id: u64,

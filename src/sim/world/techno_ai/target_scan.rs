@@ -1411,7 +1411,7 @@ impl<'r> ScanHost for WorldScan<'_, 'r> {
         // Structure receiver still answers its real or Dummy cell.
         let location =
             crate::sim::movement::ground_pose::position_world_coord(&self.entity().position);
-        let (rx, ry) = crate::sim::deploy::packed_map_cell(self.resolved_terrain(), location.x, location.y)?;
+        let (rx, ry) = crate::sim::deploy::packed_map_cell(self.sim.map.resolved_terrain.as_ref(), location.x, location.y)?;
         Some(TargetKind::Cell(rx, ry))
     }
 

@@ -282,7 +282,7 @@ fn conyard_exit_fixture_with(rules_text: &str) -> (Simulation, RuleSet, Interned
     for (x, y) in [(16, 16), (17, 16), (16, 17), (17, 17)] {
         sim.substrate
             .base_reservations
-            .reserve(sim.resolved_terrain.as_ref(), x, y, 0);
+            .reserve(sim.map.resolved_terrain.as_ref(), x, y, 0);
     }
     let product = sim
         .construct_object_limbo_at_height(
@@ -468,7 +468,7 @@ fn wall_clean_scene(
         }]);
     sim.substrate
         .base_reservations
-        .reserve(sim.resolved_terrain.as_ref(), 16, 16, 0);
+        .reserve(sim.map.resolved_terrain.as_ref(), 16, 16, 0);
     let product = sim
         .construct_object_limbo_at_height(
             "WALL",

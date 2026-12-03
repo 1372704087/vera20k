@@ -287,7 +287,7 @@ fn owner_change_flag_transported(kind: &str) -> bool {
         .spawn_object(kind, "Americans", 10, 10, 0, &rules)
         .expect("the auto-death type spawns");
     sim.house_added_to_game(tank, &rules);
-    sim.substrate.entities.get_mut(tank).unwrap().passenger_role =
+    *sim.substrate.entities.get_mut(tank).unwrap().passenger_role_mut_for_test() =
         crate::sim::passenger::PassengerRole::boarded_for_test(99, false);
     sim.change_owner_with_rules(
         tank,
@@ -533,7 +533,7 @@ fn an_ares_surface_conversion_stops_the_countdown() {
     // Cross to water at 104 and stay well past the countdown: the untimed
     // WATER type never runs a check, so only the conversion reset can clear
     // the clock.
-    sim.resolved_terrain
+    sim.map.resolved_terrain
         .as_mut()
         .unwrap()
         .cell_mut_for_test(10, 10)
@@ -552,7 +552,7 @@ fn an_ares_surface_conversion_stops_the_countdown() {
     // Back to land at 110. Without the reset the timer is long expired and the
     // first timed visit kills the unit immediately; a reset one restarts here
     // and leaves four frames.
-    sim.resolved_terrain
+    sim.map.resolved_terrain
         .as_mut()
         .unwrap()
         .cell_mut_for_test(10, 10)

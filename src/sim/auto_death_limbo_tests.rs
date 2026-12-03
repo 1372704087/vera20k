@@ -76,7 +76,7 @@ fn cargo(sim: &Simulation, transport: u64) -> Vec<u64> {
     sim.substrate
         .entities
         .get(transport)
-        .and_then(|entity| entity.passenger_role.cargo())
+        .and_then(|entity| entity.passenger_role().cargo())
         .map(|cargo| cargo.passengers().to_vec())
         .unwrap_or_default()
 }

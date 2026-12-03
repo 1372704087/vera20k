@@ -28,7 +28,7 @@ fn fixture(gift_keys: &str, actions: &str) -> (Simulation, crate::rules::ruleset
     let mut sim = crate::sim::arena_fixture::rival_arena(&rules, 11);
     sim.intern_rule_type_ids(&rules);
     sim.resolve_type_handles(&rules);
-    *sim.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(32, 32));
+    sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(32, 32));
     super::tests::install_event_ingress_map(
         &mut sim,
         &rules,
@@ -79,7 +79,7 @@ fn fire(sim: &mut Simulation, rules: &crate::rules::ruleset::RuleSet) {
 }
 
 fn crates(sim: &Simulation) -> Vec<(u16, u16, u8)> {
-    let grid = sim.overlay_grid.as_ref().unwrap();
+    let grid = sim.map.overlay_grid.as_ref().unwrap();
     let mut placed = Vec::new();
     for x in 0..32u16 {
         for y in 0..32u16 {

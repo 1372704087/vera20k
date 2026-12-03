@@ -2940,13 +2940,13 @@ mod tests {
         for carrier_id in [1u64, 3] {
             let mut cargo = PassengerCargo::new(1, 0.0);
             cargo.set_passengers_for_test(vec![2]);
-            sim.substrate
+            *sim.substrate
                 .entities
                 .get_mut(carrier_id)
                 .unwrap()
-                .passenger_role = PassengerRole::transport(cargo);
+                .passenger_role_mut_for_test() = PassengerRole::transport(cargo);
         }
-        sim.substrate.entities.get_mut(2).unwrap().passenger_role =
+        *sim.substrate.entities.get_mut(2).unwrap().passenger_role_mut_for_test() =
             PassengerRole::boarded_for_test(1, true);
 
         let interner = test_interner();

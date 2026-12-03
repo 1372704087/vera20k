@@ -2476,7 +2476,7 @@ fn stock_sniper_damage_retaliation_uses_wall_context_before_sight_fallback() {
         if blocked {
             overlays.place_overlay(13, 12, wall, 0);
         }
-        *sim.overlay_grid = Some(overlays);
+        sim.map.overlay_grid = Some(overlays);
         assert!(
             combat_targeting::should_retaliate(&sim, rules, victim, source, None),
             "the non-range refusal gates must admit this source"
@@ -4034,19 +4034,22 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
         let mut victim = marked_entity(2, victim_type_name, 8, 5, 100, victim_owner, victim_type);
         set_mission(&mut victim, MissionType::Guard, MissionId::NONE);
         if !slave_manager_shaped {
-            victim.spawn_manager = crate::sim::spawn_manager::init_spawn_manager(
-                rules.object("CARRIER").expect("carrier type"),
-                &rules,
-                &mut interner,
-                0,
+            victim.set_spawn_manager_for_test(
+                crate::sim::spawn_manager::init_spawn_manager(
+                    rules.object("CARRIER").expect("carrier type"),
+                    &rules,
+                    &mut interner,
+                    0,
+                )
+                .expect("spawn manager"),
             );
-            assert!(victim.spawn_manager.is_some(), "live SpawnManager fixture");
+            assert!(victim.spawn_manager().is_some(), "live SpawnManager fixture");
         } else {
             let slave_type = rules
                 .object("SLAVEMASTER")
                 .and_then(|object| object.enslaves.as_deref())
                 .expect("resolved Enslaves profile creates native SlaveManager");
-            victim.slave_manager = Some(Box::new(crate::sim::slave_manager::SlaveManager::new(
+            victim.install_slave_manager(Box::new(crate::sim::slave_manager::SlaveManager::new(
                 interner.intern(slave_type),
                 [None; 0],
                 0,
@@ -4072,7 +4075,7 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
             victim.mission.current(),
             victim.mission.suspended(),
             victim.attack_target.target(),
-            victim.spawn_manager.is_some(),
+            victim.spawn_manager().is_some(),
         )
     }
 
@@ -4507,9 +4510,9 @@ fn gsi_04_07_damage_postmortem_stock_barrel_delay_and_nested_order() {
             crate::sim::timer::CdTimer::started(0, 40),
             Some(center),
         )));
-    *sim.overlay_grid = Some(OverlayGrid::new(20, 12));
-    *sim.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(20, 12));
-    sim.overlay_grid.as_mut().unwrap().place_overlay(8, 5, 0, 0);
+    sim.map.overlay_grid = Some(OverlayGrid::new(20, 12));
+    sim.map.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(20, 12));
+    sim.map.overlay_grid.as_mut().unwrap().place_overlay(8, 5, 0, 0);
     let oil_wh = sim.interner.intern("OilExplosionWH");
 
     sim.commit_noncombat_aoe_hits(
@@ -4544,7 +4547,7 @@ fn gsi_04_07_damage_postmortem_stock_barrel_delay_and_nested_order() {
         assert!(barrel.lifecycle.object_alive() && !barrel.death.is_dying());
     }
     assert_eq!(
-        sim.overlay_grid.as_ref().unwrap().cell(8, 5).overlay_id,
+        sim.map.overlay_grid.as_ref().unwrap().cell(8, 5).overlay_id,
         Some(0)
     );
 
@@ -4575,7 +4578,7 @@ fn gsi_04_07_damage_postmortem_stock_barrel_delay_and_nested_order() {
     );
     assert!(sim.substrate.entities.get(center).is_some());
     assert_eq!(
-        sim.overlay_grid.as_ref().unwrap().cell(8, 5).overlay_id,
+        sim.map.overlay_grid.as_ref().unwrap().cell(8, 5).overlay_id,
         Some(0)
     );
 
@@ -4593,7 +4596,7 @@ fn gsi_04_07_damage_postmortem_stock_barrel_delay_and_nested_order() {
     assert_eq!(expired.health.current(), 0);
     assert!(!expired.death.is_dying() && expired.lifecycle.object_alive());
     assert_eq!(
-        sim.overlay_grid.as_ref().unwrap().cell(8, 5).overlay_id,
+        sim.map.overlay_grid.as_ref().unwrap().cell(8, 5).overlay_id,
         None,
         "the barrel DeathWeapon removes the wall in the same expiry transaction"
     );
@@ -5220,7 +5223,7 @@ fn a_building_with_no_die_sound_falls_back_to_the_global_building_die_sound() {
             .unwrap();
         let location = crate::sim::movement::ground_pose::object_location(
             sim.entities().get(building).unwrap(),
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
         );
         sim.take_sound_events_for_test();
         let before = sim.main_rng.state();
@@ -6755,8 +6758,8 @@ fn build_minimal_sim_with_gawall(rx: u16, ry: u16) -> (Simulation, RuleSet, Over
     let mut grid = OverlayGrid::new(10, 10);
     // Place GAWALL (overlay_id=2). Initial frame = 0 (isolated, stage 0).
     grid.place_overlay(rx, ry, 2, 0);
-    *sim.overlay_grid = Some(grid);
-    *sim.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(10, 10));
+    sim.map.overlay_grid = Some(grid);
+    sim.map.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(10, 10));
 
     (sim, rules, registry)
 }
@@ -6768,8 +6771,8 @@ fn vehicle_on_overlay(rules: &RuleSet, veh_type: &str, overlay_id: u8) -> Simula
     let mut sim = Simulation::new();
     let mut grid = OverlayGrid::new(10, 10);
     grid.place_overlay(5, 5, overlay_id, 0);
-    *sim.overlay_grid = Some(grid);
-    *sim.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(10, 10));
+    sim.map.overlay_grid = Some(grid);
+    sim.map.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(10, 10));
     let owner_id = sim.interner.intern("Test");
     let obj = rules.object(veh_type).expect("veh object");
     let veh_type_id = sim.interner.intern(veh_type);
@@ -6806,7 +6809,7 @@ fn wall_warhead_damages_and_destroys_wall_overlay() {
     sim.apply_wall_damage(WallPointerTarget::Real(5, 5), -1, &registry);
     // Overlay cleared.
     let grid = sim
-        .overlay_grid
+        .map.overlay_grid
         .as_ref()
         .expect("grid should still be present");
     assert!(
@@ -6906,7 +6909,7 @@ fn crusher_driveover_destroys_wall_but_noncrusher_does_not() {
     };
 
     let wall_present = |sim: &Simulation| -> bool {
-        sim.overlay_grid
+        sim.map.overlay_grid
             .as_ref()
             .unwrap()
             .cell(5, 5)
@@ -7001,7 +7004,7 @@ fn crushable_fence_falls_to_any_crusher_and_plays_its_crush_sound() {
 
     let build = |veh_type: &str, overlay_id: u8| vehicle_on_overlay(&rules, veh_type, overlay_id);
     let wall_present = |sim: &Simulation| -> bool {
-        sim.overlay_grid
+        sim.map.overlay_grid
             .as_ref()
             .unwrap()
             .cell(5, 5)
@@ -7126,7 +7129,7 @@ fn wall_damage_deterministic_across_replays() {
         for _ in 0..5 {
             sim.apply_wall_damage(WallPointerTarget::Real(5, 5), 100, &registry);
         }
-        let cell = sim.overlay_grid.as_ref().unwrap().cell(5, 5);
+        let cell = sim.map.overlay_grid.as_ref().unwrap().cell(5, 5);
         (cell.overlay_id, cell.overlay_data)
     };
     let snapshot_b: (Option<u8>, u8) = {
@@ -7134,7 +7137,7 @@ fn wall_damage_deterministic_across_replays() {
         for _ in 0..5 {
             sim.apply_wall_damage(WallPointerTarget::Real(5, 5), 100, &registry);
         }
-        let cell = sim.overlay_grid.as_ref().unwrap().cell(5, 5);
+        let cell = sim.map.overlay_grid.as_ref().unwrap().cell(5, 5);
         (cell.overlay_id, cell.overlay_data)
     };
 
@@ -7218,7 +7221,7 @@ fn phobos_force_weapon_replaces_the_native_selection() {
             Some(&TargetKind::Entity(target_id)),
             sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
         .unwrap()
@@ -7264,7 +7267,7 @@ fn phobos_force_weapon_replaces_the_native_selection() {
             Some(&TargetKind::Entity(target_id)),
             sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
         .unwrap()
@@ -7295,7 +7298,7 @@ fn phobos_force_weapon_replaces_the_native_selection() {
         Some(&TargetKind::Entity(turret_target)),
         &sim,
         &sim.interner,
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
         Some(&sim.house_alliances),
     )
     .unwrap();
@@ -7389,7 +7392,7 @@ fn phobos_multi_weapon_cycles_only_the_admitted_slots() {
             Some(&TargetKind::Entity(target)),
             sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
         .unwrap()
@@ -7492,7 +7495,7 @@ fn phobos_multi_weapon_cell_wall_gate_reads_the_overlay_armor() {
             Some(&target),
             sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
         .unwrap()
@@ -7565,7 +7568,7 @@ fn phobos_no_secondary_weapon_fallback_disables_the_drain_priority() {
             Some(&TargetKind::Entity(target)),
             sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
         .unwrap()
@@ -7628,7 +7631,7 @@ fn phobos_multi_weapon_can_fire_ignores_legal_target() {
         Some(&TargetKind::Entity(plane)),
         &sim,
         &sim.interner,
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
         Some(&sim.house_alliances),
     )
     .unwrap()
@@ -7706,7 +7709,7 @@ fn phobos_stock_weapon_pick_honours_can_target_and_the_fallback_keys() {
             Some(&TargetKind::Entity(target)),
             sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
         .unwrap()
@@ -7758,7 +7761,7 @@ fn an_illegal_shot_is_still_in_range() {
             (0..16u16).map(move |rx| crate::map::resolved_terrain::test_flat_cell(rx, ry))
         })
         .collect();
-    *sim.resolved_terrain =
+    sim.map.resolved_terrain =
         Some(crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells));
     let target = TargetKind::Entity(2);
     let tank = sim.substrate.entities.get(1).unwrap();
@@ -7780,7 +7783,7 @@ fn an_illegal_shot_is_still_in_range() {
         &sim.interner,
         1,
         &target,
-        sim.resolved_terrain.as_ref().unwrap(),
+        sim.map.resolved_terrain.as_ref().unwrap(),
         None,
         &crate::sim::combat::line_of_fire::LineOfFireInputs::default(),
     ));
@@ -7790,7 +7793,7 @@ fn an_illegal_shot_is_still_in_range() {
         &sim,
         &rules,
         &sim.interner,
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
     );
     assert_eq!(range, Some(6 * 256));
 }
@@ -8938,7 +8941,7 @@ fn irradiate_bound(
         0,
         sim.session.theater(),
         rules,
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
         &mut sim.lighting_sources,
     );
 }
@@ -8968,7 +8971,7 @@ fn irradiate_attributed(
         0,
         sim.session.theater(),
         rules,
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
         &mut sim.lighting_sources,
     );
 }
@@ -9136,7 +9139,7 @@ fn radiation_skips_only_objects_in_the_air() {
     }
     sim.substrate.entities.get_mut(hover).unwrap().locomotor =
         Some(LocomotorState::for_test_kind(LocomotorKind::Hover));
-    Simulation::set_object_height_unmarked(&mut sim.substrate, &sim.resolved_terrain, hover, 120);
+    Simulation::set_object_height_unmarked(&mut sim.substrate, &sim.map.resolved_terrain, hover, 120);
     irradiate(&mut sim, &rules, (5, 5), 500, 2);
 
     rad_frame(&mut sim, &rules, 16);
@@ -11123,10 +11126,10 @@ fn projectile_shrapnel_is_refused_in_a_missing_cell() {
     );
     let mut terrain = super::impact_height_tests::terrain_at_level(0);
     terrain.test_set_native_allocated_cells(&[(5, 5)]);
-    *sim.resolved_terrain = Some(terrain.clone());
+    sim.map.resolved_terrain = Some(terrain.clone());
     assert_eq!(commit_shrapnel_at_5_5(&mut sim, &rules).len(), 1);
     terrain.test_set_native_allocated_cells(&[(2, 2)]);
-    *sim.resolved_terrain = Some(terrain);
+    sim.map.resolved_terrain = Some(terrain);
     assert!(commit_shrapnel_at_5_5(&mut sim, &rules).is_empty());
 }
 

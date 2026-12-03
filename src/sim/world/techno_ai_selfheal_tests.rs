@@ -700,7 +700,7 @@ mod phobos_gain_type {
             &mut sim.substrate,
             &sim.houses,
             &sim.house_alliances,
-            &sim.resolved_terrain,
+            &sim.map.resolved_terrain,
             tank,
             &rules,
         );
@@ -714,7 +714,7 @@ mod phobos_gain_type {
             &mut sim.substrate,
             &sim.houses,
             &sim.house_alliances,
-            &sim.resolved_terrain,
+            &sim.map.resolved_terrain,
             tank,
             &rules,
         );
@@ -734,7 +734,7 @@ mod phobos_gain_type {
             &mut sim.substrate,
             &sim.houses,
             &sim.house_alliances,
-            &sim.resolved_terrain,
+            &sim.map.resolved_terrain,
             tank,
             &rules,
         );
@@ -758,7 +758,7 @@ mod phobos_gain_type {
             &mut sim.substrate,
             &sim.houses,
             &sim.house_alliances,
-            &sim.resolved_terrain,
+            &sim.map.resolved_terrain,
             infantry,
             &rules,
         );
@@ -778,7 +778,7 @@ mod phobos_gain_type {
             &mut sim.substrate,
             &sim.houses,
             &sim.house_alliances,
-            &sim.resolved_terrain,
+            &sim.map.resolved_terrain,
             tank,
             &rules,
         );

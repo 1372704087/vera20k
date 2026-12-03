@@ -2500,7 +2500,7 @@ mod tests {
         for (land, z, drops) in [(0u8, 0i32, false), (2, -1000, true)] {
             let mut sim = crate::sim::arena_fixture::rival_arena(&rules, 0);
             let cell = sim
-                .resolved_terrain
+                .map.resolved_terrain
                 .as_mut()
                 .unwrap()
                 .cell_mut_for_test(10, 10)

@@ -57,13 +57,13 @@ fn fixture(
 }
 
 fn map_enemy_wall(sim: &mut Simulation) {
-    sim.overlay_grid
+    sim.map.overlay_grid
         .as_mut()
         .unwrap()
         .place_overlay(16, 15, 2, 0);
     sim.overlay_cell_mut_for_test(16, 15).overlay_id = Some(2);
     let enemy = sim.intern("Russians");
-    sim.overlay_grid
+    sim.map.overlay_grid
         .as_mut()
         .unwrap()
         .set_wall_owner(16, 15, enemy);
@@ -76,7 +76,7 @@ fn entry(
     id: u64,
 ) -> Result<u8, String> {
     let cell = sim
-        .resolved_terrain
+        .map.resolved_terrain
         .as_ref()
         .unwrap()
         .native_cell_identity((16, 15));

@@ -445,7 +445,7 @@ fn phobos_kick_out_passengers_gates_the_fire_drop() {
         let (mut sim, rules) = fixture(&input);
         let fired = dispatch(&mut sim, &rules).len();
         let aircraft = sim.substrate.entities.get(1).unwrap();
-        (aircraft.passenger_role.cargo().unwrap().is_empty(), fired)
+        (aircraft.passenger_role().cargo().unwrap().is_empty(), fired)
     };
     let (dropped, fired) = run(serde_json::json!({"burst": 1, "passenger": true}));
     assert_eq!((dropped, fired), (true, 0), "the default keeps the drop");

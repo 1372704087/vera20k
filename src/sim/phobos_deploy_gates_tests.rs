@@ -37,12 +37,12 @@ fn passenger_skip_gates_the_unload_deploy_path() {
         .entities
         .get_mut(id)
         .unwrap()
-        .passenger_role
+        .passenger_role_mut_for_test()
         .cargo_mut()
         .unwrap()
         .board_forced_chain(&[(999, 1.0)]);
     let entity = sim.substrate.entities.get(id).unwrap();
-    assert_eq!(entity.passenger_role.passenger_count(), 1);
+    assert_eq!(entity.passenger_role().passenger_count(), 1);
     assert!(super::phobos_unload_skips_passengers(&sim, entity, &rules));
     assert!(
         super::unit_fires_on_deploy(&sim, entity, &rules),
@@ -83,7 +83,7 @@ fn passenger_skip_gates_the_unload_deploy_path() {
         .entities
         .get_mut(id)
         .unwrap()
-        .passenger_role
+        .passenger_role_mut_for_test()
         .cargo_mut()
         .unwrap()
         .board_forced_chain(&[(999, 1.0)]);
@@ -117,8 +117,7 @@ fn no_tiberium_skips_only_an_empty_hold() {
         .entities
         .get_mut(id)
         .unwrap()
-        .miner
-        .as_mut()
+        .miner_mut()
         .unwrap();
     miner.set_cargo_for_test(vec![bale]);
     assert!(
@@ -129,8 +128,7 @@ fn no_tiberium_skips_only_an_empty_hold() {
         .entities
         .get_mut(id)
         .unwrap()
-        .miner
-        .as_mut()
+        .miner_mut()
         .unwrap()
         .set_cargo_for_test(vec![]);
     assert!(
@@ -142,8 +140,7 @@ fn no_tiberium_skips_only_an_empty_hold() {
         .entities
         .get_mut(id)
         .unwrap()
-        .miner
-        .as_mut()
+        .miner_mut()
         .unwrap();
     miner.set_cargo_for_test(vec![bale]);
     miner.set_unload_active_for_test(true);

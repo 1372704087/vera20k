@@ -333,7 +333,7 @@ fn moving_tank_scene(rules: &RuleSet, seed: u64) -> (Simulation, u64, u64) {
         .spawn_object_at_height("TANK", "Russians", 5, 10, 0, 0, rules)
         .expect("enemy spawns");
     let grid = crate::sim::pathfinding::PathGrid::from_resolved_terrain(
-        sim.resolved_terrain.as_ref().unwrap(),
+        sim.map.resolved_terrain.as_ref().unwrap(),
     );
     assert!(sim.set_unit_destination(
         tank,

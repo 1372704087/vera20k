@@ -68,7 +68,7 @@ fn charge_timer(sim: &Simulation, owner: InternedId, sw: InternedId) -> (i32, i3
 fn detonate(sim: &mut Simulation, rules: &RuleSet, firer: u64) {
     let coords = {
         let firer = sim.entities().get(firer).expect("firer");
-        object_get_coords(firer, sim.resolved_terrain.as_ref())
+        object_get_coords(firer, sim.map.resolved_terrain.as_ref())
     };
     let warhead = sim.interner.intern("WH");
     let detonation = ProjectileDetonation {

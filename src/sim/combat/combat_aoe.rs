@@ -2087,8 +2087,8 @@ mod pr_regression_tests {
                 *world.interner = interner;
                 *world.substrate.entities = entities;
                 *world.substrate.occupancy = occupancy;
-                *world.resolved_terrain = Some(terrain);
-                *world.overlay_grid = Some(overlays);
+                world.map.resolved_terrain = Some(terrain);
+                world.map.overlay_grid = Some(overlays);
                 *world.terrain_objects = objects;
                 let result = super::super::world_receiver::collect_area(
                     &mut world,
@@ -2123,7 +2123,7 @@ mod pr_regression_tests {
                     None
                 );
                 assert_eq!(
-                    world.overlay_grid.as_ref().unwrap().cell(20, 20).overlay_id,
+                    world.map.overlay_grid.as_ref().unwrap().cell(20, 20).overlay_id,
                     Some(0)
                 );
             }
@@ -3318,8 +3318,8 @@ mod pr_regression_tests {
         let mut world = crate::sim::world::Simulation::with_seed(5);
         *world.interner = test_interner();
         *world.substrate.entities = entities;
-        *world.resolved_terrain = Some(terrain);
-        *world.overlay_grid = Some(overlays);
+        world.map.resolved_terrain = Some(terrain);
+        world.map.overlay_grid = Some(overlays);
         let wh = world.interner.intern("WH");
         let result = super::super::world_receiver::collect_area(
             &mut world,
@@ -3334,7 +3334,7 @@ mod pr_regression_tests {
             0,
             &mut crate::sim::world::FrameEffects::default(),
         );
-        let overlays = world.overlay_grid.as_ref().unwrap();
+        let overlays = world.map.overlay_grid.as_ref().unwrap();
         let entities = &world.substrate.entities;
 
         assert_eq!(overlays.cell(8, 8).overlay_id, None);
@@ -3429,11 +3429,11 @@ mod pr_regression_tests {
                 wall_aoe_fixture("1", "WallAbsoluteDestroyer=yes\nWall=yes");
             let mut world = Simulation::with_seed(5);
             *world.interner = test_interner();
-            *world.resolved_terrain =
+            world.map.resolved_terrain =
                 Some(crate::sim::tiberium::test_support::flat_terrain(16, 16));
             let mut overlays = OverlayGrid::new(16, 16);
             overlays.place_overlay(8, 8, 2, 0);
-            *world.overlay_grid = Some(overlays);
+            world.map.overlay_grid = Some(overlays);
             *world.receiver_fixture = Some(FixturePolicy {
                 current_tick: 0,
                 require_playfield_membership: false,
@@ -3496,7 +3496,7 @@ mod pr_regression_tests {
             );
 
             assert_eq!(
-                world.overlay_grid.as_ref().unwrap().cell(8, 8).overlay_id,
+                world.map.overlay_grid.as_ref().unwrap().cell(8, 8).overlay_id,
                 None,
                 "{label}"
             );
@@ -4960,7 +4960,7 @@ mod pr_regression_tests {
             *world.substrate.occupancy = occupancy;
             *world.substrate.raw_cell_occupation = raw;
             *world.interner = interner;
-            *world.resolved_terrain = Some(terrain);
+            world.map.resolved_terrain = Some(terrain);
             world.set_playfield_bounds_for_test(Some(
                 crate::sim::cell_rect::PlayfieldBounds::from_normalized_local_size(
                     16, -16, -16, 64, 64,
@@ -5503,7 +5503,7 @@ mod pr_regression_tests {
             .spawn_object("VICTIM", "VictimHouse", 5, 5, 0, &rules)
             .expect("nested C4 victim spawns");
 
-        *sim.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
+        sim.map.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
             test_terrain_cell(rx, ry)
         }));
 
@@ -5534,10 +5534,10 @@ mod pr_regression_tests {
         sim.substrate.raw_cell_occupation.mark_deck(5, 5, 0xA5);
         crate::sim::terrain_object::mark_terrain_occupation(
             &terrain_state,
-            sim.resolved_terrain.as_mut(),
+            sim.map.resolved_terrain.as_mut(),
         );
         let initial_path = crate::sim::pathfinding::PathGrid::from_resolved_terrain(
-            sim.resolved_terrain
+            sim.map.resolved_terrain
                 .as_ref()
                 .expect("pre-damage resolved terrain"),
         );
@@ -5613,7 +5613,7 @@ mod pr_regression_tests {
         );
         assert_eq!(sim.substrate.raw_cell_occupation.deck_bits(5, 5), 0xA5);
         let resolved = sim
-            .resolved_terrain
+            .map.resolved_terrain
             .as_ref()
             .expect("same-frame terrain refresh");
         let cell = resolved.cell(5, 5).expect("Terrain source cell");
@@ -5623,7 +5623,7 @@ mod pr_regression_tests {
             crate::sim::pathfinding::PathGrid::from_resolved_terrain(resolved).is_walkable(5, 5)
         );
         assert!(
-            sim.zone_grid.is_some(),
+            sim.map.zone_grid.is_some(),
             "same-frame Terrain finalization rebuilds zones"
         );
     }
@@ -5650,7 +5650,7 @@ mod pr_regression_tests {
         let victim_id = sim
             .spawn_object("VICTIM", "VictimHouse", 5, 5, 0, &rules)
             .expect("inert receiver victim spawns");
-        *sim.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
+        sim.map.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
             test_terrain_cell(rx, ry)
         }));
 

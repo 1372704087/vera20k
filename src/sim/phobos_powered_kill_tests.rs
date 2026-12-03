@@ -92,7 +92,7 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
             .entities
             .get_mut(building)
             .expect("building")
-            .spawn_manager
+            .spawn_manager()
             .as_mut()
             .expect("spawn manager");
         let index = manager
@@ -108,7 +108,7 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
             .entities
             .get(building)
             .expect("building")
-            .spawn_manager
+            .spawn_manager()
             .as_ref()
             .expect("spawn manager");
         std::array::from_fn(|index| manager.slots()[index].spawn().expect("child"))
@@ -122,7 +122,7 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
         .entities
         .get_mut(building)
         .expect("building")
-        .spawn_manager
+        .spawn_manager()
         .as_mut()
         .expect("spawn manager")
         .set_target(Some(TargetKind::Entity(building)));
@@ -160,7 +160,7 @@ fn an_offline_building_kills_its_attacking_and_returning_children() {
     );
     let entity = sim.substrate.entities.get(building).expect("building");
     assert!(
-        entity.spawn_manager.as_ref().is_some_and(|manager| {
+        entity.spawn_manager().as_ref().is_some_and(|manager| {
             manager.current_target().is_none() && manager.queued_target().is_none()
         }),
         "ResetTarget precedes the node walk"
@@ -186,7 +186,7 @@ fn the_key_and_the_offline_edge_are_both_required() {
             .entities
             .get(building)
             .expect("building")
-            .spawn_manager
+            .spawn_manager()
             .as_ref()
             .is_some_and(|manager| manager.queued_target().is_some()),
         "no reset without the key"

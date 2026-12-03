@@ -471,7 +471,7 @@ fn penetrates_scene(
         .entities
         .get_mut(apc)
         .expect("transport")
-        .passenger_role
+        .passenger_role_mut_for_test()
         .cargo_mut()
         .expect("transport cargo")
         .set_passengers_for_test(vec![gi1, gi2]);
@@ -519,12 +519,12 @@ fn penetrates_transport_moves_damaged_passengers_to_the_transport() {
     }
     let transport = object_get_coords(
         sim.entities().get(apc).expect("transport"),
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
     );
     assert_ne!(
         object_get_coords(
             sim.entities().get(gi1).expect("passenger"),
-            sim.resolved_terrain.as_ref()
+            sim.map.resolved_terrain.as_ref()
         ),
         transport,
         "the fixture starts the first passenger off the transport"
@@ -534,7 +534,7 @@ fn penetrates_transport_moves_damaged_passengers_to_the_transport() {
         assert_eq!(
             object_get_coords(
                 sim.entities().get(id).expect("passenger"),
-                sim.resolved_terrain.as_ref()
+                sim.map.resolved_terrain.as_ref()
             ),
             transport,
             "the damaged passenger now sits at the transport"
@@ -579,12 +579,12 @@ fn penetrates_transport_hands_the_gunner_slot_to_the_cargo_head() {
     {
         let transport = sim.substrate.entities.get_mut(apc).expect("transport");
         transport
-            .passenger_role
+            .passenger_role_mut_for_test()
             .cargo_mut()
             .expect("transport cargo")
             .set_passengers_for_test(vec![gi1, gi2]);
         transport
-            .passenger_role
+            .passenger_role_mut_for_test()
             .cargo_mut()
             .expect("transport cargo")
             .set_passenger_sizes_for_test(vec![1.0, 1.0]);
@@ -607,7 +607,7 @@ fn penetrates_transport_hands_the_gunner_slot_to_the_cargo_head() {
     let head = sim
         .entities()
         .get(apc)
-        .and_then(|transport| transport.passenger_role.cargo())
+        .and_then(|transport| transport.passenger_role().cargo())
         .and_then(|cargo| cargo.passengers().first().copied());
     let head_mode = head
         .and_then(|id| sim.entities().get(id))

@@ -1166,7 +1166,7 @@ fn the_building_initial_depth_clamp_is_keyed() {
             .expect("shed");
         let location = crate::sim::movement::ground_pose::object_location(
             sim.substrate.entities.get(source).unwrap(),
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
         );
         let from = crate::sim::projectile::ProjectileCoord::new(
             location.x,

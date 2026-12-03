@@ -347,7 +347,7 @@ fn destroyable_obstacle_mark_writes_the_destroyable_cell_class() {
     sim.install_resolved_terrain_for_new_map(gsi_04_10_clear_terrain(16, 16));
     assert!(sim.rebuild_dynamic_navigation(&rules));
     let zone_id = |sim: &Simulation, movement_zone| {
-        sim.zone_grid
+        sim.map.zone_grid
             .as_ref()
             .unwrap()
             .map_for(movement_zone)
@@ -371,7 +371,7 @@ fn destroyable_obstacle_mark_writes_the_destroyable_cell_class() {
     sim.substrate.entities.insert(hut);
     assert!(sim.mark_entity_put(8, context.reborrow()));
     assert_eq!(
-        sim.resolved_terrain
+        sim.map.resolved_terrain
             .as_ref()
             .unwrap()
             .cell(6, 6)
@@ -400,7 +400,7 @@ fn destroyable_obstacle_mark_writes_the_destroyable_cell_class() {
     assert!(sim.mark_entity_put(9, context.reborrow()));
     for (x, y) in [(6, 6), (7, 6), (6, 7), (7, 7)] {
         assert_eq!(
-            sim.resolved_terrain
+            sim.map.resolved_terrain
                 .as_ref()
                 .unwrap()
                 .cell(x, y)
@@ -424,7 +424,7 @@ fn destroyable_obstacle_mark_writes_the_destroyable_cell_class() {
     assert!(sim.unmark_entity_remove(9, context.reborrow()));
     for (x, y) in [(6, 6), (7, 6), (6, 7), (7, 7)] {
         assert_eq!(
-            sim.resolved_terrain
+            sim.map.resolved_terrain
                 .as_ref()
                 .unwrap()
                 .cell(x, y)

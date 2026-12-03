@@ -116,7 +116,7 @@ fn target_position(scene: &Scene, id: u64) -> ProjectileCoord {
     let entity = scene.sim.substrate.entities.get(id).expect("target");
     let coords = crate::sim::movement::ground_pose::object_get_coords(
         entity,
-        scene.sim.resolved_terrain.as_ref(),
+        scene.sim.map.resolved_terrain.as_ref(),
     );
     ProjectileCoord::new(coords.x, coords.y, coords.z)
 }
@@ -235,7 +235,7 @@ fn detonation_distance_detonates_and_snaps_to_the_target() {
     );
     let target_coords = crate::sim::movement::ground_pose::object_get_coords(
         scene.sim.substrate.entities.get(target).expect("target"),
-        scene.sim.resolved_terrain.as_ref(),
+        scene.sim.map.resolved_terrain.as_ref(),
     );
     let mut detonation = None;
     for _ in 0..12 {
@@ -946,7 +946,7 @@ fn a_ground_reset_keeps_the_last_target_coord() {
     );
     assert_eq!(
         state_of(&scene, id).last_target_coord,
-        crate::sim::projectile::cell_ground_coord(scene.sim.resolved_terrain.as_ref(), 26, 10),
+        crate::sim::projectile::cell_ground_coord(scene.sim.map.resolved_terrain.as_ref(), 26, 10),
         "the mutable TargetCoords becomes the cell's ground coordinate"
     );
 }

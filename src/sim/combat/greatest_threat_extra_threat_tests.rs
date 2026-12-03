@@ -62,7 +62,7 @@ fn score_of(
         candidate,
         rules,
         &sim.interner,
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
         Some(&sim.house_alliances),
         coefficients,
         ThreatReference::NullCoord,
@@ -213,7 +213,7 @@ fn extra_threat_distance_to_last_target_ignores_empty_and_scales() {
     );
     let target = crate::sim::movement::ground_pose::object_get_coords(
         sim.substrate.entities.get(candidate).unwrap(),
-        sim.resolved_terrain.as_ref(),
+        sim.map.resolved_terrain.as_ref(),
     );
     sim.substrate
         .entities

@@ -212,7 +212,7 @@ fn create_unit_spawn_height_and_ground_gate() {
         .get(units(&sim, &rules)[0])
         .expect("spawn");
     let coords =
-        crate::sim::movement::ground_pose::object_get_coords(unit, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_get_coords(unit, sim.map.resolved_terrain.as_ref());
     assert_eq!(coords.z, 100, "cell floor 0 + SpawnHeight");
 
     let (mut sim, rules) = scene(
@@ -227,7 +227,7 @@ fn create_unit_spawn_height_and_ground_gate() {
         .get(units(&sim, &rules)[0])
         .expect("spawn");
     let coords =
-        crate::sim::movement::ground_pose::object_get_coords(unit, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_get_coords(unit, sim.map.resolved_terrain.as_ref());
     assert_eq!(coords.z, 0, "AlwaysSpawnOnGround uses the cell floor");
 }
 
@@ -501,7 +501,7 @@ fn create_unit_spawn_parachuted_in_air_uses_the_paradrop_path() {
         "AlwaysSpawnOnGround overrides SpawnParachutedInAir"
     );
     let coords =
-        crate::sim::movement::ground_pose::object_get_coords(unit, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_get_coords(unit, sim.map.resolved_terrain.as_ref());
     assert_eq!(coords.z, 0, "the cell floor");
 }
 

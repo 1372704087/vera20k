@@ -43,7 +43,7 @@ fn area(sim: &mut Simulation, rules: &RuleSet, unit: u64) {
     let warhead_ref = sim.interner.intern("UWH");
     let coords = {
         let target = sim.substrate.entities.get(unit).expect("unit");
-        crate::sim::movement::ground_pose::object_get_coords(target, sim.resolved_terrain.as_ref())
+        crate::sim::movement::ground_pose::object_get_coords(target, sim.map.resolved_terrain.as_ref())
     };
     let mut run = crate::sim::combat::world_receiver::ReceiverRun::default();
     let _ = crate::sim::combat::world_receiver::apply_area_damage_in_run_with_target(

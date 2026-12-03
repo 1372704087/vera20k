@@ -26,7 +26,7 @@ fn a_psychic_detectable_false_techno_is_never_sensed() {
     let viewer = sim.session.current_house().unwrap();
     let sites: Vec<_> = sim.psychic_detection_sites(viewer, &rules).collect();
     let cells = sim
-        .resolved_terrain
+        .map.resolved_terrain
         .as_ref()
         .map(crate::map::resolved_terrain::NativeCellQuery::isolated);
     assert!(

@@ -56,7 +56,7 @@ fn sim(rules: &RuleSet) -> Simulation {
     let mut sim = crate::sim::arena_fixture::rival_arena(rules, 11);
     sim.intern_rule_type_ids(rules);
     sim.resolve_type_handles(rules);
-    *sim.overlay_grid = Some(OverlayGrid::new(32, 32));
+    sim.map.overlay_grid = Some(OverlayGrid::new(32, 32));
     sim
 }
 
@@ -94,7 +94,7 @@ fn drop_crate_places_its_powerup_on_the_death_cell() {
     // `TryToCreateCrate` scans outward because the dying object can still
     // occupy its cell, so the first accepted cell is the death cell or a
     // nearby ring. Exactly one crate is placed, within the 10-cell range.
-    let grid = sim.overlay_grid.as_ref().unwrap();
+    let grid = sim.map.overlay_grid.as_ref().unwrap();
     let mut crates = Vec::new();
     for x in 0..32u16 {
         for y in 0..32u16 {
@@ -126,7 +126,7 @@ fn an_unset_drop_crate_places_nothing() {
 
     destroy(&mut sim, &rules, &registry, victim);
 
-    let grid = sim.overlay_grid.as_ref().unwrap();
+    let grid = sim.map.overlay_grid.as_ref().unwrap();
     assert!(
         (9..=11).all(|x| (9..=11).all(|y| grid.cell(x, y).overlay_id.is_none())),
         "no crate appears around the death cell"

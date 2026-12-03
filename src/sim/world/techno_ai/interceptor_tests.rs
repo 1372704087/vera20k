@@ -266,7 +266,7 @@ fn a_bullet_target_selects_the_interceptor_weapon_slot() {
             Some(&target),
             &sim,
             &sim.interner,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
             Some(&sim.house_alliances),
         )
     };

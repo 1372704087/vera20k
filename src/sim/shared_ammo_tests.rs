@@ -36,7 +36,7 @@ fn entity(sim: &mut Simulation, id: u64, name: &str, rules: &RuleSet, current: i
 fn arena(rules: &RuleSet, truck_current: i32, passengers: &[(u64, &str, i32)]) -> Simulation {
     let mut sim = Simulation::new();
     let mut truck = entity(&mut sim, 1, "TRUCK", rules, truck_current);
-    truck.passenger_role = PassengerRole::transport(PassengerCargo::new(4, 0.0));
+    *truck.passenger_role_mut_for_test() = PassengerRole::transport(PassengerCargo::new(4, 0.0));
     sim.substrate.entities.insert(truck);
     let mut ids = Vec::new();
     for &(id, name, current) in passengers {
@@ -48,7 +48,7 @@ fn arena(rules: &RuleSet, truck_current: i32, passengers: &[(u64, &str, i32)]) -
         .entities
         .get_mut(1)
         .unwrap()
-        .passenger_role
+        .passenger_role_mut_for_test()
         .cargo_mut()
         .unwrap()
         .set_passengers_for_test(ids);

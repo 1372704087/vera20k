@@ -1844,16 +1844,16 @@ mod tests {
         cargo.set_passengers_for_test(vec![RIDER_ID]);
         {
             let carrier = world.substrate.entities.get_mut(CARRIER_ID).unwrap();
-            carrier.passenger_role = PassengerRole::transport(cargo);
+            *carrier.passenger_role_mut_for_test() = PassengerRole::transport(cargo);
             carrier.body_facing = crate::sim::movement::FacingClass::new(0x3FFF, 0);
             carrier.barrel_facing = Some(crate::sim::movement::FacingClass::new(0xBE00, 0));
         }
-        world
+        *world
             .substrate
             .entities
             .get_mut(RIDER_ID)
             .unwrap()
-            .passenger_role = PassengerRole::boarded_for_test(CARRIER_ID, true);
+            .passenger_role_mut_for_test() = PassengerRole::boarded_for_test(CARRIER_ID, true);
         *world.interner = crate::sim::intern::test_interner();
         (world, RIDER_ID)
     }

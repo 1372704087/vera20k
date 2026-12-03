@@ -139,7 +139,7 @@ fn a_blocked_landing_cell_turns_the_fall_into_a_crash_death() {
     airborne(&mut sim, id, 600);
     // Reduced ZoneType 4 is the Water column, which a Normal mover never
     // passes, so `IsClearToMove` refuses the cell.
-    sim.resolved_terrain
+    sim.map.resolved_terrain
         .as_mut()
         .expect("scene grid")
         .cell_mut_for_test(10, 10)
@@ -173,7 +173,7 @@ fn an_airborne_conversion_lands_on_a_bridge_deck_over_water() {
         airborne(&mut sim, id, 600);
         {
             let cell = sim
-                .resolved_terrain
+                .map.resolved_terrain
                 .as_mut()
                 .expect("scene grid")
                 .cell_mut_for_test(10, 10)

@@ -74,7 +74,7 @@ fn detonate_once(sim: &mut Simulation, rules: &RuleSet, firer: u64, target: u64)
     let impact = {
         let coords = crate::sim::movement::ground_pose::object_get_coords(
             sim.entities().get(target).expect("target"),
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
         );
         crate::sim::projectile::ProjectileCoord::new(coords.x, coords.y, coords.z)
     };

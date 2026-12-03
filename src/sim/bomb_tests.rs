@@ -1196,14 +1196,14 @@ fn ivan_bomb_attach_to_center_moves_the_blast_off_the_buildings_location() {
             .type_facts
             .set_foundation_for_test("2x2".to_string().into());
         let before = entity(&sim, building);
-        let stock = object_location(before, sim.resolved_terrain.as_ref());
-        let center = object_get_coords(before, sim.resolved_terrain.as_ref());
+        let stock = object_location(before, sim.map.resolved_terrain.as_ref());
+        let center = object_get_coords(before, sim.map.resolved_terrain.as_ref());
         sim.bomb_attach(ivan, Some(building), None, rules);
         let blast = Simulation::take_bomb_blast(
             &sim.interner,
             &sim.session,
             &mut sim.substrate,
-            &sim.resolved_terrain,
+            &sim.map.resolved_terrain,
             &mut sim.bombs,
             &mut sim.sound_events,
             building,

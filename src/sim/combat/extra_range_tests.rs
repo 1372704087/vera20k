@@ -56,7 +56,7 @@ fn scene_at(
 }
 
 fn in_range(sim: &Simulation, rules: &RuleSet, firer: u64, target: u64) -> bool {
-    let terrain = sim.resolved_terrain.as_ref().unwrap();
+    let terrain = sim.map.resolved_terrain.as_ref().unwrap();
     let source = sim.entities().get(firer).unwrap();
     let z = i64::from(crate::sim::movement::ground_pose::object_world_z_leptons(
         source,
@@ -337,7 +337,7 @@ fn the_burst_arm_needs_a_positive_burst_and_a_remainder() {
 fn a_cell_target_takes_the_moving_firer_bonus() {
     let (mut sim, rules, firer, _) = scene("ExtraRange.FirerMoving=1\n", "", "");
     make_moving(&mut sim, firer);
-    let terrain = sim.resolved_terrain.as_ref().unwrap();
+    let terrain = sim.map.resolved_terrain.as_ref().unwrap();
     let cell = terrain.native_cell_identity((11, 5));
     let los = crate::sim::combat::line_of_fire::LineOfFireInputs::terrain_only();
     let attacker = sim.entities().get(firer).unwrap();

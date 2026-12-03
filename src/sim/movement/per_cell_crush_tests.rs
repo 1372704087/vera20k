@@ -494,7 +494,7 @@ fn tilts_when_crushes_overlays_gates_the_overlay_recoil() {
             Some(crate::sim::rocking::RockingState::default());
         let mut grid = OverlayGrid::new(32, 32);
         grid.place_overlay(10, 10, 0, 0);
-        *sim.overlay_grid = Some(grid);
+        sim.map.overlay_grid = Some(grid);
         sim.unit_per_cell_overlay_crush(
             tank,
             (10, 10),

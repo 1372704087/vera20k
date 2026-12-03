@@ -1082,7 +1082,7 @@ fn weeder_unload_gate_deposits_into_the_house_weed_store() {
             .entities()
             .get(weeder.miner)
             .unwrap()
-            .miner
+            .miner()
             .as_ref()
             .unwrap()
             .cargo()

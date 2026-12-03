@@ -87,7 +87,7 @@ fn promote_animation_type_lists_replace_the_global_tiers() {
         let entity = sim.substrate.entities.get(owner).unwrap();
         let expected = crate::sim::movement::ground_pose::object_get_coords(
             entity,
-            sim.resolved_terrain.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
         );
         let absolute = sim.anim_absolute_coord(*anim_id).unwrap();
         assert_eq!(

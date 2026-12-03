@@ -40,7 +40,7 @@ fn scene(rules: &RuleSet, passengers: &[(u64, &str)]) -> Simulation {
     truck.set_type_ref_for_test(truck_type);
     truck.set_owner_for_test(sim.intern("Americans"));
     truck.lifecycle.set_in_limbo_for_test(false);
-    truck.passenger_role = PassengerRole::transport(PassengerCargo::new(4, 0.0));
+    *truck.passenger_role_mut_for_test() = PassengerRole::transport(PassengerCargo::new(4, 0.0));
     sim.substrate.entities.insert(truck);
     let mut ids = Vec::new();
     for &(id, owner) in passengers {
@@ -56,7 +56,7 @@ fn scene(rules: &RuleSet, passengers: &[(u64, &str)]) -> Simulation {
         .entities
         .get_mut(1)
         .unwrap()
-        .passenger_role
+        .passenger_role_mut_for_test()
         .cargo_mut()
         .unwrap()
         .board_forced_chain(&ids.iter().map(|&id| (id, 1.0)).collect::<Vec<_>>());
@@ -97,7 +97,7 @@ fn the_rate_timer_deletes_the_last_eligible_passenger() {
         .entities()
         .get(1)
         .unwrap()
-        .passenger_role
+        .passenger_role()
         .cargo()
         .unwrap();
     assert_eq!(cargo.passengers(), &[2, 3], "only the last eligible leaves");

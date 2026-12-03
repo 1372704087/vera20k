@@ -272,7 +272,7 @@ fn explode_on_water_takes_the_explosion_arm_on_a_water_cell() {
     assert!(config.explode_on_water);
     let mut water = formed_sim(31, 0);
     water
-        .resolved_terrain
+        .map.resolved_terrain
         .as_mut()
         .unwrap()
         .cell_mut_for_test(40, 40)
@@ -316,7 +316,7 @@ fn custom_splash_anims_replace_the_stock_water_splash() {
     );
     let mut water = formed_sim(31, 0);
     water
-        .resolved_terrain
+        .map.resolved_terrain
         .as_mut()
         .unwrap()
         .cell_mut_for_test(40, 40)
@@ -358,7 +358,7 @@ fn splash_pick_random_draws_one_index() {
     assert!(config.splash_anims_pick_random);
     let mut water = formed_sim(31, 0);
     water
-        .resolved_terrain
+        .map.resolved_terrain
         .as_mut()
         .unwrap()
         .cell_mut_for_test(40, 40)

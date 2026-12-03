@@ -675,7 +675,7 @@ fn phobos_sink_speed_replaces_the_stock_five_leptons() {
 fn phobos_sinkable_overrides_the_type_property_gate() {
     fn force_water(sim: &mut Simulation) {
         let cell = sim
-            .resolved_terrain
+            .map.resolved_terrain
             .as_mut()
             .expect("fixture terrain")
             .cell_mut_for_test(113, 59)

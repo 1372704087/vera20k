@@ -2307,7 +2307,7 @@ Duration=100
             .entities
             .get_mut(id)
             .expect("live entity")
-            .cloak
+            .cloak()
             .as_mut()
             .expect("Cloakable=yes carries the cloak runtime")
             .set_state_for_test(state);
@@ -2336,7 +2336,7 @@ Duration=100
             let entity = sim.substrate.entities.get(target).expect("live entity");
             crate::sim::movement::ground_pose::object_get_coords(
                 entity,
-                sim.resolved_terrain.as_ref(),
+                sim.map.resolved_terrain.as_ref(),
             )
         };
         let detonation = crate::sim::projectile::ProjectileDetonation {

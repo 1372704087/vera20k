@@ -1706,7 +1706,7 @@ mod arcing {
         let owner = sim.interner.intern("Russians");
         sim.houses
             .register(HouseState::new(owner, 1, None, true, 0, 10));
-        *sim.resolved_terrain = Some(test_grid(80, 220, |x, y| ResolvedTerrainCell {
+        sim.map.resolved_terrain = Some(test_grid(80, 220, |x, y| ResolvedTerrainCell {
             level: if (x, y) == target { 2 } else { 0 },
             ..test_flat_cell(x, y)
         }));
@@ -1750,7 +1750,7 @@ mod arcing {
             "no `Arcing=yes` bullet, no fold"
         );
         let (sim, _) = world(&raw, target);
-        let ground = cell_ground_coord(sim.resolved_terrain.as_ref(), target.0, target.1);
+        let ground = cell_ground_coord(sim.map.resolved_terrain.as_ref(), target.0, target.1);
         let delta = [
             ground.x.wrapping_sub(origin.x),
             ground.y.wrapping_sub(origin.y),

@@ -210,8 +210,8 @@ impl Simulation {
             ))
         });
         match checked {
-            Some((_, _, _, _, SuperStep::Wait)) => return,
-            Some((leader, owner, sphere, warp, SuperStep::Fire)) => {
+            Some((_, _, SuperStep::Wait)) => return,
+            Some((leader, owner, SuperStep::Fire)) => {
                 // 56 at 6EFF5D..6EFFAF calls 6EEBD0 directly, with the selected
                 // leader (not the member-list head), its House's enemy and the
                 // TeamType's OnlyTargetHouseEnemy. No quarry/weapon/fog gate.
@@ -277,7 +277,7 @@ impl Simulation {
                 {
                     self.team_fire_super(
                         owner,
-                        SuperWeaponKind::ChronoSphere,
+                        SuperWeaponKind::ChronoSphere.native_index(),
                         centre,
                         rules,
                         registry,
@@ -285,7 +285,7 @@ impl Simulation {
                     );
                     self.team_fire_super(
                         owner,
-                        SuperWeaponKind::ChronoWarp,
+                        SuperWeaponKind::ChronoWarp.native_index(),
                         (x, y),
                         rules,
                         registry,
@@ -312,7 +312,7 @@ impl Simulation {
                     self.apply_call_follow_ups(rules, frame_effects);
                 }
             }
-            Some((_, _, _, _, SuperStep::Finish)) | None => {}
+            Some((_, SuperStep::Finish)) | None => {}
         }
         if let Some(team) = self.team_script_vm.teams.get_mut(&team_id) {
             team.advance_pending = true;

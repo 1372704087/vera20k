@@ -246,12 +246,15 @@ pub(crate) fn get_rof_with_arm(query: &RofQuery<'_>, rng: &mut SimRng) -> (i32, 
         // The jitter, House bias and occupant arms stay out of this return,
         // as native keeps them.
         if query.npatch && query.rof_ability {
-            return X::ftol_i32_low_masked(X::mul(
-                X::load_i32(weapon.rof),
-                X::load_f64(NativeF64Bits::from_bits(query.veteran_rof.to_bits())),
-            ));
+            return (
+                X::ftol_i32_low_masked(X::mul(
+                    X::load_i32(weapon.rof),
+                    X::load_f64(NativeF64Bits::from_bits(query.veteran_rof.to_bits())),
+                )),
+                RearmArm::Untouched,
+            );
         }
-        return weapon.rof;
+        return (weapon.rof, RearmArm::Untouched);
     }
     let mid_burst = query.burst_index < weapon.burst;
     // Phobos `TechnoClass_RearmDelay_ForceFullDelay` (`0x6FD054`, 6 bytes

@@ -703,6 +703,10 @@ pub(crate) fn ares_inviso_obstacle(
             alliances: Some(alliances),
             buildings: Some(CellBuildings::of(occupancy, entities)),
         },
+        // The FLH-predicted source belongs to `InRange`'s targeting scan
+        // (`Ext/Bullet/Hooks.Obstacles.cpp:89-125`, `:226`); a bullet already
+        // in flight walks from its own position.
+        None,
     )
     .map_or(placement, |cell| {
         let coord = cell.get_coords();

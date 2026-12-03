@@ -1231,12 +1231,12 @@ fn mission_guard(
             .guard_retry_delay()
             .or(rules.phobos_globals.building_guard_retry_delay)
         {
-            return if range.is_single() {
+            return GuardVisit::Done(if range.is_single() {
                 range.low
             } else {
                 rng
                     .next_range_i32_inclusive(range.low, range.high)
-            };
+            });
         }
         // `0x004497AF..0x004497DA`: the AARate delay.
         let frames = rules.mission_control.aa_rate_frames(current);

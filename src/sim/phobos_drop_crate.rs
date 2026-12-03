@@ -136,14 +136,7 @@ fn try_to_create_crate(
 ) {
     for range in 0..DROP_CRATE_CELL_RANGE {
         let mut place = |x: i16, y: i16| -> bool {
-            match crate::sim::crates::place_crate(
-                sim,
-                rules,
-                registry,
-                (x, y),
-                Some(powerup),
-                effects,
-            ) {
+            match sim.place_crate_at(rules, registry, (x, y), Some(powerup)) {
                 Ok(placed) => placed,
                 Err(error) => {
                     log::error!("DropCrate placement failed: {error}");

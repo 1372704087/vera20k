@@ -742,7 +742,7 @@ impl crate::sim::world::Simulation {
             return;
         };
         // Step 4: `pThis->GetWeapon(0)->WeaponType` must exist.
-        let Some(primary) = crate::sim::world::weapon_at_index(self, rules, id, 0) else {
+        let Some(primary) = crate::sim::world::weapon_at_index(&self.substrate.entities, &self.interner, rules, id, 0) else {
             return;
         };
         let primary_range = primary.range_leptons;
@@ -750,7 +750,25 @@ impl crate::sim::world::Simulation {
         // `ThreatType::Range` is mask 1, the passive scan's literal.
         let Some(crate::sim::combat::TargetKind::Entity(found)) =
             crate::sim::world::direct_greatest_threat(
-                self,
+                self.playfield_bounds(),
+                self.playfield_size_height(),
+                &mut self.substrate,
+                &self.interner,
+                &self.type_tech_levels,
+                &self.terrain_objects,
+                &self.session,
+                &mut self.scenario_rng,
+                &self.fog,
+                &self.house_alliances,
+                &self.active_wave_links,
+                &self.team_script_vm,
+                &self.houses,
+                &mut self.scan_batch,
+                self.zone_grid(),
+                self.path_grid(),
+                self.resolved_terrain(),
+                self.overlay_grid(),
+                &self.power_states,
                 rules,
                 registry,
                 id,

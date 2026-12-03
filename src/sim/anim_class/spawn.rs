@@ -635,7 +635,7 @@ pub(crate) fn spawn_combat_explosion_anim_with_z_adjust(
                                 (config.make_infantry > -1, config.phobos_create_unit)
                             })
                     };
-                    let remaps = make_infantry || create_unit.is_some_and(|(_, remap)| remap);
+                    let remaps = make_infantry || create_unit.is_some_and(|settings| settings.remap_anim);
                     let defeated = houses.get(&house).is_some_and(|state| state.is_defeated());
                     if remaps && !defeated {
                         substrate.anims.set_anim_house_remap(id, house);

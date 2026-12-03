@@ -3136,6 +3136,8 @@ fn techno_receive(
             power_states,
             triggers,
             techno,
+            sender,
+            true,
             rules,
             effects,
         ),
@@ -3558,7 +3560,28 @@ pub(crate) fn techno_repair_tick_separate(
     rules: &RuleSet,
     effects: &mut FrameEffects<'_>,
 ) -> RadioResponse {
-    techno_repair_tick(sim, techno, sender, true, rules, effects)
+    techno_repair_tick(
+        sim.playfield_bounds(),
+        sim.playfield_size_height(),
+        sim.object_placement_scope_depth(),
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.session,
+        &mut sim.fog,
+        &sim.house_alliances,
+        &mut sim.houses,
+        &sim.reveal_viewers,
+        &sim.map.path_grid,
+        &sim.map.resolved_terrain,
+        &mut sim.dirty_cells,
+        &mut sim.power_states,
+        &sim.trigger_runtime,
+        techno,
+        sender,
+        true,
+        rules,
+        effects,
+    )
 }
 
 /// OVER_OUT, Techno case 3 (`0x006F4C50`): with both ends tethered it sends

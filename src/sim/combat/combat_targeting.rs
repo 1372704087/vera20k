@@ -487,7 +487,7 @@ pub(crate) fn should_retaliate(
                 terrain,
                 Some(alliances),
                 victim_enemy,
-                session.binary_frame() as i32,
+                None,
                 overlay_registry,
             ),
             calculate_ai_threat_score(
@@ -499,7 +499,7 @@ pub(crate) fn should_retaliate(
                 terrain,
                 Some(alliances),
                 victim_enemy,
-                session.binary_frame() as i32,
+                None,
                 overlay_registry,
             ),
         )

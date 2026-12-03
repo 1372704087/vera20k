@@ -284,7 +284,22 @@ impl crate::sim::world::Simulation {
         }
         let was_buildable = match rules.object_in_category(reversed.category, &reversed.id) {
             Some(object) => {
-                crate::sim::production::can_build(self, rules, owner, object, false, true)
+                crate::sim::production::can_build(
+                    &self.substrate.entities,
+                    &self.interner,
+                    &self.type_tech_levels,
+                    &self.production,
+                    &self.session,
+                    &self.debug_tools,
+                    &self.houses,
+                    &self.trigger_runtime,
+                    &self.ext_modules,
+                    rules,
+                    owner,
+                    object,
+                    false,
+                    true,
+                )
                     == crate::sim::production::CanBuild::Yes
             }
             None => false,
@@ -299,7 +314,12 @@ impl crate::sim::world::Simulation {
                 .object_in_category(reversed.category, &reversed.id)
                 .is_none_or(|object| {
                     crate::sim::production::requirements_met(
-                        self,
+                        &self.substrate.entities,
+                        &self.interner,
+                        &self.type_tech_levels,
+                        &self.session,
+                        &self.debug_tools,
+                        &self.houses,
                         rules,
                         owner,
                         &self.houses[&owner],

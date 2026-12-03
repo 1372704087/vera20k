@@ -577,7 +577,24 @@ impl Simulation {
         if structure_with_bunker {
             // `BuildingClass::UnloadBunker @ 0x004593A0`: the sell/death
             // release, which does not reposition the unit or queue a Move.
-            crate::sim::docking::bunker_link::release_sell_destroy(self, id, rules, effects);
+            crate::sim::docking::bunker_link::release_sell_destroy(
+            self.playfield_bounds(),
+            self.playfield_size_height(),
+            &mut self.substrate,
+            &self.interner,
+            &self.terrain_objects,
+            &self.house_alliances,
+            &mut self.lifecycle_test_events,
+            &self.houses,
+            &self.map.path_grid,
+            &self.map.resolved_terrain,
+            &self.map.shared_cell_dummy,
+            self.map.overlay_grid.as_ref(),
+            &self.ares_tunnels,
+            self.session.binary_frame(),
+            id,
+            rules,
+        );
         }
         let mut context = UninitContext::new(rules).with_effects(effects);
         crate::sim::world::kill_passengers(

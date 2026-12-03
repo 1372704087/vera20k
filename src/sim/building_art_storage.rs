@@ -119,7 +119,7 @@ fn storage_view(entities: &EntityStore, houses: &Houses, id: u64) -> Option<Buil
     let storage = entities.get(id)?.building_art.storage;
     if let Some(store) = ares_ledger_store(entities, houses, id) {
         return Some(BuildingStorage {
-            amounts: store.amounts(),
+            amounts: crate::sim::storage_class::StorageAmounts::from_amounts(store.amounts()),
             ..storage
         });
     }

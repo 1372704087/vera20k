@@ -875,21 +875,19 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
     /// Target this shot was aimed at.
     fn scatter_at_cell(&mut self, cell: (u16, u16)) {
         let id = self.id();
-        if let Err(cause) = crate::sim::movement::scatter::scatter_target_cell_from(
+        crate::sim::movement::scatter::scatter_target_cell_from(
             &self.world.substrate.occupancy,
             &self.world.substrate.entities,
             &mut self.world.substrate.call_follow_ups,
             &self.world.substrate.voxel_anims,
             &self.world.interner,
             &self.world.terrain_objects,
+            &self.world.houses,
+            &self.world.map.resolved_terrain,
             id,
             TargetKind::Cell(cell.0, cell.1),
             self.rules,
-            Some(self.rules.overlay_registry()),
-            self.run.effects(),
-        ) {
-            log::debug!("aircraft {id} strafe cell Scatter failed: {cause}");
-        }
+        );
     }
 
     fn assign_target_destination(&mut self) {

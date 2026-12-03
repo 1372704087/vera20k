@@ -573,7 +573,7 @@ impl Simulation {
                     &mut self.substrate,
                     &self.houses,
                     &self.house_alliances,
-                    self.resolved_terrain(),
+                    &self.map.resolved_terrain,
                     &mut self.bombs,
                     &mut self.sound_events,
                     rules,

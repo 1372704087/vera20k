@@ -3154,7 +3154,9 @@ fn evaluate_candidate(
                         &cells,
                         &ctx.los,
                         Some(ctx.entities),
-                        ctx.fire_world,
+                        // Residual: the scan holds `ScanWorld`, not a `Simulation`;
+                        // `compute_range_target`'s Phobos fire gates stay off.
+                        None,
                     )
                 }
                 None => super::in_range::mapless_in_range(

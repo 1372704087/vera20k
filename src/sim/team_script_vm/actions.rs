@@ -4538,7 +4538,7 @@ impl Simulation {
                         .is_some_and(|object| object.infiltrate)
                 };
                 let mission = entity.mission.effective().raw();
-                if infiltrates {
+                if infiltrates() {
                     team_member_queue_mission(
                         &self.substrate.occupancy,
                         &mut self.substrate.entities,

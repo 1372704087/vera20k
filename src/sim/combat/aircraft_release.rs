@@ -22,6 +22,8 @@ use crate::sim::projectile::ProjectileVelocity;
 use crate::sim::terrain_object::TerrainObjectStore;
 use crate::sim::world::HumanPlayerClients;
 use crate::sim::world::human_player_client_set;
+use crate::sim::aircraft::attack_mission::StrafeKeys;
+use crate::sim::components::NavTargetRef;
 use crate::sim::world::sight_height_grid;
 use crate::sim::world::sight_reveal_config;
 
@@ -46,7 +48,7 @@ fn live_shot<'r>(
 ) -> Option<(i32, Option<AdmittedFire<'r>>)> {
     let entity = entities.get(id)?;
     let obj = interner.object_type(entity.type_ref(), rules)?;
-    let target = entity.attack_target.target();
+    let target = aim.or_else(|| entity.attack_target.target());
     let (_, selected) = combat_weapon::select_weapon_against(
         rules,
         entity,
@@ -84,7 +86,8 @@ fn live_shot<'r>(
                 .map(|coords| (coords, entity.type_ref()))
         }
         Some(target @ TargetKind::Bullet(..)) => {
-            resolve_target_coords(&target, world).map(|coords| (coords, entity.type_ref()))
+            resolve_target_coords(&target, entities, terrain_objects, resolved_terrain)
+                .map(|coords| (coords, entity.type_ref()))
         }
         None => None,
     };
@@ -102,15 +105,6 @@ fn live_shot<'r>(
         pause_handled: false,
     });
     Some((burst, shot))
-}
-
-/// [`live_shot_for`] at the entity's own Target.
-fn live_shot<'r>(
-    world: &Simulation,
-    rules: &'r RuleSet,
-    id: u64,
-) -> Option<(i32, Option<AdmittedFire<'r>>)> {
-    live_shot_for(world, rules, id, None)
 }
 
 /// One strike visit (states 4..9), inside the aircraft's own dispatch. Its
@@ -419,9 +413,18 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
     /// keeps the stock drop.
     fn kick_out_passengers(&mut self) -> bool {
         let strike = &mut *self.strike;
-        let Some((_, Some(shot))) =
-            live_shot_for(strike.world, strike.rules, strike.id(), self.aim)
-        else {
+        let Some((_, Some(shot))) = live_shot(
+            &strike.world.substrate.entities,
+            &strike.world.interner,
+            &strike.world.terrain_objects,
+            &strike.world.house_alliances,
+            strike.world.map.resolved_terrain.as_ref(),
+            strike.world.map.overlay_grid.as_ref(),
+            strike.world.session.binary_frame(),
+            strike.rules,
+            strike.id(),
+            self.aim,
+        ) else {
             return true;
         };
         shot.selected.weapon.phobos_kick_out_passengers.unwrap_or(
@@ -460,7 +463,18 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
             strike.rules,
             id,
         ) {
-            let rot = bullet_type(shot.selected.weapon, strike.rules).rot;
+            // Phobos `AircraftClass_FireAt_Vertical` (`0x415F25`,
+            // `Misc/Hooks.BugFixes.cpp:2423`): a `Vertical=` bullet whose
+            // `Vertical.AircraftFix` (else the `[General]` key, default yes)
+            // is on keeps FireAt's velocity; the ROT course block is skipped.
+            let (rot, keeps_velocity) = {
+                let kind = bullet_type(shot.selected.weapon, strike.rules);
+                let keeps_velocity = kind.vertical
+                    && kind
+                        .vertical_aircraft_fix
+                        .unwrap_or(strike.rules.phobos_globals.vertical_aircraft_fix);
+                (kind.rot, keeps_velocity)
+            };
             fired = emit_admitted_fire(
                 strike.world,
                 strike.rules,
@@ -746,6 +760,7 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
         {
             ammo.begin_release();
         }
+        let mut fired = false;
         let mut count = 0i32;
         while let Some((burst, _)) = live_shot(
             &self.world.substrate.entities,
@@ -779,7 +794,18 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
     /// One strafe state's `AircraftExt::FireWeapon` (`Ext/Aircraft/Hooks.cpp:167-197`).
     fn fire_at(&mut self) {
         let id = self.id();
-        let Some((burst, _)) = live_shot(self.world, self.rules, id) else {
+        let Some((burst, _)) = live_shot(
+            &self.world.substrate.entities,
+            &self.world.interner,
+            &self.world.terrain_objects,
+            &self.world.house_alliances,
+            self.world.map.resolved_terrain.as_ref(),
+            self.world.map.overlay_grid.as_ref(),
+            self.world.session.binary_frame(),
+            self.rules,
+            id,
+            None,
+        ) else {
             return;
         };
         if burst <= 0 {
@@ -792,7 +818,18 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
     fn fire_at_cell(&mut self, cell: (u16, u16)) {
         let id = self.id();
         let aim = Some(TargetKind::Cell(cell.0, cell.1));
-        let Some((burst, _)) = live_shot_for(self.world, self.rules, id, aim) else {
+        let Some((burst, _)) = live_shot(
+            &self.world.substrate.entities,
+            &self.world.interner,
+            &self.world.terrain_objects,
+            &self.world.house_alliances,
+            self.world.map.resolved_terrain.as_ref(),
+            self.world.map.overlay_grid.as_ref(),
+            self.world.session.binary_frame(),
+            self.rules,
+            id,
+            aim,
+        ) else {
             return;
         };
         if burst <= 0 {

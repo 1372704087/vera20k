@@ -4175,6 +4175,7 @@ pub(super) fn emit_admitted_fire(
         selected.index,
         weapon,
         prism_support_count,
+        &mut world.scenario_rng,
     );
     super::electric_bolt::fired(
         &mut world.substrate,

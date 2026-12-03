@@ -5,6 +5,8 @@
 use crate::map::entities::EntityCategory;
 use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::map::resolved_terrain::SharedCellDummy;
+use crate::rules::flh::Flh;
+use crate::rules::phobos_laser_tracking::PositionFollow;
 use crate::rules::ruleset::RuleSet;
 use crate::rules::weapon_type::WeaponType;
 use crate::sim::entity_store::EntityStore;
@@ -13,6 +15,8 @@ use crate::sim::intern::StringInterner;
 use crate::sim::projectile::{ProjectileCoord, ProjectileTarget};
 use crate::sim::scenario_session::ScenarioSession;
 use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::rng::SimRng;
+use crate::sim::world::Simulation;
 use crate::sim::world::{FrameChannel, LifecycleOutput};
 use crate::util::native_x87::NativeF32Bits;
 
@@ -98,7 +102,11 @@ impl LaserBirth {
                     .map(|object| (source, object))
             }) {
                 let world_flh = super::fire_coord::fire_coordinate(
-                    world,
+                    &world.substrate.entities,
+                    &world.interner,
+                    &world.terrain_objects,
+                    world.map.resolved_terrain.as_ref(),
+                    world.session.binary_frame(),
                     rules,
                     &super::fire_coord::FireSource::of_entity(source),
                     object,
@@ -115,7 +123,15 @@ impl LaserBirth {
             }
         }
         if let Some(target) = track.target
-            && let Some(to) = super::fire_coord::effect_target_coordinate(world, rules, target)
+            && let Some(to) = super::fire_coord::effect_target_coordinate(
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                &world.map.shared_cell_dummy,
+                rules,
+                target,
+            )
         {
             self.to = to;
         }
@@ -159,6 +175,7 @@ pub(crate) fn fired(
     weapon_index: i32,
     weapon: &WeaponType,
     prism_support_count: i32,
+    scenario_rng: &mut SimRng,
 ) {
     if super::world_fire::fire_at_effect(weapon) != super::world_fire::FireAtEffect::Laser {
         return;
@@ -232,7 +249,17 @@ pub(crate) fn fired(
     // so the returned birth carries it; assigning after `create` stores the
     // same value the constructor would have.
     let scattered = if weapon.phobos_visual_scatter() {
-        super::fire_coord::visual_scatter_target(world, rules, target.projectile_target(world))
+        super::fire_coord::visual_scatter_target(
+            entities,
+            interner,
+            terrain_objects,
+            terrain,
+            shared_cell_dummy,
+            rules,
+            target.projectile_target(terrain_objects, terrain),
+            terrain.map(|grid| grid.cell_grid()).unwrap_or_default(),
+            scenario_rng,
+        )
     } else {
         None
     };
@@ -345,6 +372,34 @@ pub(crate) fn create<'w>(
         rules,
         target,
     )?;
+    // Phobos `Misc/Hooks.LaserDraw.cpp:49-57`: the draw adds
+    // `LaserZAdjust.Get(RulesExt::Global()->LaserZAdjust)`. VERA stores that
+    // value on the beam, which is the same depth the draw reads.
+    let z_adjust = z_adjust.wrapping_add(crate::rules::phobos_beam_z_adjust::resolved(
+        weapon.phobos_laser_z_adjust,
+        rules.phobos_beam_z_adjust.laser,
+    ));
+    let (follow, stop_on_firer_convert) = (
+        weapon.laser_position_update,
+        weapon
+            .laser_position_update_stop_on_firer_convert
+            .unwrap_or(rules.phobos_laser_tracking.stop_on_firer_convert),
+    );
+    let track = build_track(
+        entities,
+        interner,
+        terrain_objects,
+        session,
+        terrain,
+        rules,
+        source_id,
+        target,
+        weapon_index,
+        follow,
+        stop_on_firer_convert,
+        from,
+        ignore_firer,
+    );
     let birth = construct(
         session,
         &mut *lifecycle_outputs,
@@ -369,7 +424,11 @@ pub(crate) fn create<'w>(
 /// source. `ignore_firer` is the shrapnel and split-child `ignoreShooter`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_track(
-    world: &Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    terrain: Option<&ResolvedTerrainGrid>,
     rules: &RuleSet,
     source_id: u64,
     target: ProjectileTarget,
@@ -382,8 +441,8 @@ pub(crate) fn build_track(
     if follow == PositionFollow::None {
         return None;
     }
-    let source = world.substrate.entities.get(source_id);
-    let object = source.and_then(|source| world.interner.object_type(source.type_ref(), rules));
+    let source = entities.get(source_id);
+    let object = source.and_then(|source| interner.object_type(source.type_ref(), rules));
     let burst_index = source.map_or(0, |source| source.seldom.weapon_burst.index() as u8);
     let mut firer = None;
     let mut base_flh = Flh::default();
@@ -405,9 +464,9 @@ pub(crate) fn build_track(
                 source,
                 object,
                 weapon_index,
-                &world.substrate.entities,
+                entities,
                 rules,
-                &world.interner,
+                interner,
             )
             .map_or_else(Flh::default, |record| record.flh)
         };
@@ -434,7 +493,11 @@ pub(crate) fn build_track(
                 .unwrap_or_else(record_flh);
         }
         let world_flh = super::fire_coord::fire_coordinate(
-            world,
+            entities,
+            interner,
+            terrain_objects,
+            terrain,
+            session.binary_frame(),
             rules,
             &super::fire_coord::FireSource::of_entity(source),
             object,
@@ -478,9 +541,9 @@ pub(crate) fn build_track(
 /// explicit endpoints and the child's firing House, so a shot whose Techno
 /// already expired still draws. `IsSingleColor`/`LaserThickness` replace the
 /// stock color pair and width; `IsHouseColor` takes the House laser color.
-pub(crate) fn create_effect(
+pub(crate) fn create_effect<'w>(
     session: &ScenarioSession,
-    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
+    lifecycle_outputs: &'w mut FrameChannel<LifecycleOutput>,
     house: Option<InternedId>,
     from: ProjectileCoord,
     to: ProjectileCoord,

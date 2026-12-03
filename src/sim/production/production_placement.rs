@@ -1243,7 +1243,11 @@ pub fn is_within_build_area(
         let adjacent = &obj.phobos_adjacent;
         if adjacent.prohibit && adjacent.prohibit_distance > 0 {
             if !build_area_scan(
-                sim,
+                occupancy,
+                entities,
+                interner,
+                session,
+                alliances,
                 rules,
                 owner,
                 obj,
@@ -1255,7 +1259,11 @@ pub fn is_within_build_area(
                 return false;
             }
             return build_area_scan(
-                sim,
+                occupancy,
+                entities,
+                interner,
+                session,
+                alliances,
                 rules,
                 owner,
                 obj,
@@ -1266,7 +1274,11 @@ pub fn is_within_build_area(
             );
         }
         return build_area_scan(
-            sim,
+            occupancy,
+            entities,
+            interner,
+            session,
+            alliances,
             rules,
             owner,
             obj,
@@ -1281,7 +1293,11 @@ pub fn is_within_build_area(
         );
     }
     build_area_scan(
-        sim,
+        occupancy,
+        entities,
+        interner,
+        session,
+        alliances,
         rules,
         owner,
         obj,
@@ -1302,7 +1318,11 @@ enum DisallowRule {
 
 #[allow(clippy::too_many_arguments)]
 fn build_area_scan(
-    sim: &Simulation,
+    occupancy: &OccupancyGrid,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
     rules: &RuleSet,
     owner: &str,
     obj: &ObjectType,
@@ -1312,12 +1332,16 @@ fn build_area_scan(
     disallow: DisallowRule,
 ) -> bool {
     let ares = rules.ares_form();
+    let (width, height) = obj.foundation.dimensions();
     for e in entities.values() {
         // A dying structure provides no build-area adjacency during its window.
         if e.death.is_dying() || e.lifecycle.in_limbo() {
             continue;
         }
         if e.category() != EntityCategory::Structure {
+            continue;
+        }
+        if !ares && !e.unit_delivery_provides_base_space() {
             continue;
         }
         //4A8F21..4A8FB9 uses declared dimensions for the placed ring;
@@ -1329,14 +1353,37 @@ fn build_area_scan(
             .into_iter()
             .any(|cell| {
                 cell_in_build_area_ring((rx, ry, width, height), cell, adjacent)
-                    && sim.substrate.occupancy.first_building_on_layer(
-                        cell.0,
-                        cell.1,
-                        MovementLayer::Ground,
-                    ) == Some(e.stable_id())
+                    && occupancy.first_building_on_layer(cell.0, cell.1, MovementLayer::Ground)
+                        == Some(e.stable_id())
             });
         if !in_ring {
             continue;
+        }
+        // Phobos `DisplayClass_BuildingProximityCheck_BuildArea` (`0x4A8FD7`,
+        // `Ext/BuildingType/Hooks.cpp:236-273`): the allow list filters every
+        // provider, and a same-house disallowed type is skipped (or fatal
+        // with `Prohibit`).
+        if rules.phobos() {
+            let adjacent_rules = &obj.phobos_adjacent;
+            if e.mission.current().known() == Some(MissionType::Construction)
+                && entity_object_type(interner, e, rules)
+                    .is_some_and(|provider| provider.phobos_adjacent.no_build_area_on_buildup)
+            {
+                continue;
+            }
+            let provider_type = interner.resolve(e.type_ref());
+            if !adjacent_rules.permits_provider(provider_type) {
+                continue;
+            }
+            if interner.resolve(e.owner()).eq_ignore_ascii_case(owner)
+                && adjacent_rules.disallows(provider_type)
+            {
+                match disallow {
+                    DisallowRule::Fatal => return false,
+                    DisallowRule::Skip => continue,
+                    DisallowRule::Ignored => {}
+                }
+            }
         }
         let provider_owner = interner.resolve(e.owner());
         let Some(existing) = entity_object_type(interner, e, rules) else {
@@ -1373,23 +1420,11 @@ fn build_area_scan(
         {
             continue;
         }
-        //4A8F21..4A8FB9 uses declared dimensions for the placed ring;
-        //4A8FC5/4A8FCC queries the first actual ground Building47C520 in
-        //each ring cell. A provider's bounding rectangle fills Custom holes
-        //incorrectly. This order-free existential walk changes no RNG/state.
-        if crate::sim::occupancy::entity_occupancy_cells(e)
-            .into_iter()
-            .any(|cell| {
-                cell_in_build_area_ring((rx, ry, width, height), cell, placed_adjacent)
-                    && occupancy.first_building_on_layer(cell.0, cell.1, MovementLayer::Ground)
-                        == Some(e.stable_id())
-            })
-        {
-            return true;
-        }
+        return true;
     }
     false
 }
+
 
 /// How far, in cells from its origin cell, a provider can sit and still admit
 /// a placed `obj`: `Adjacent=` + 1 past its foundation's longer side. That is

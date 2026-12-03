@@ -18,6 +18,7 @@
 //! `FlashbangWarheadAt` spotlight and the transfer on type conversion
 //! (`ConvertCheck`) are not part of this chain and remain residuals.
 
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::rules::phobos_shields::{ShieldType, ShieldWarheadRules};
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::EntityDamageEvent;
@@ -589,7 +590,19 @@ pub(crate) fn preview_receive_damage(
         &sim.houses,
         target.phobos_armor_multiplier(),
     );
-    shield_stage(sim, rules, event, receiver_input, &divisors).map(|result| result.remaining)
+    shield_stage(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.session,
+        &sim.house_alliances,
+        &sim.houses,
+        sim.map.resolved_terrain.as_ref(),
+        rules,
+        event,
+        receiver_input,
+        &divisors,
+    )
+    .map(|result| result.remaining)
 }
 
 #[derive(Debug, Clone)]
@@ -608,9 +621,34 @@ pub(crate) struct ShieldEmissions {
     anims: Vec<PendingShieldAnim>,
     shots: Vec<BreakShot>,
     flash: Option<ShieldHitFlash>,
+    /// `ShieldClass::KillAnim`: the idle animation the state write-back drops.
+    idle_anim_to_kill: Option<u64>,
 }
 
 impl ShieldEmissions {
+    /// The receive-stage presentation in its native order: `KillAnim` with the
+    /// state write, then `FlashbangWarheadAt` and the absorbed-hit animation.
+    /// The caller owns the receiver run, so it commits these exactly once.
+    pub(crate) fn commit(&mut self, sim: &mut Simulation, rules: &RuleSet) {
+        if let Some(id) = self.idle_anim_to_kill.take() {
+            sim.destroy_anim_with_context(id, rules);
+        }
+        if let Some(flash) = self.flash.take()
+            && crate::sim::combat::combat_light_chance_admits(sim, rules, flash.warhead_ref)
+        {
+            sim.combat_light_requests
+                .emit(crate::sim::combat::CombatLightRequest::Impact {
+                    target_id: None,
+                    damage: flash.damage,
+                    warhead_ref: flash.warhead_ref,
+                    coord: flash.coord,
+                    force_create: true,
+                    flags: flash.flags,
+                });
+        }
+        self.spawn_anims(sim, rules);
+    }
+
     fn spawn_anims(&mut self, sim: &mut Simulation, rules: &RuleSet) {
         for anim in std::mem::take(&mut self.anims) {
             sim.spawn_random_owned_anim(
@@ -644,6 +682,8 @@ pub(crate) struct ShieldReceipt {
     /// `FireWeaponAtSelf` shots the stage's `BreakShield` queued; the
     /// caller commits them through its receiver run.
     pub(crate) break_shots: Vec<BreakShot>,
+    /// The stage's remaining presentation, committed by the caller's run.
+    pub(crate) emissions: ShieldEmissions,
 }
 
 /// `ShieldClass::ReceiveDamage` (`0x701900+0x6`). `receiver_input` is the
@@ -655,6 +695,7 @@ pub(crate) fn pre_receive_damage(
     session: &ScenarioSession,
     alliances: &HouseAlliances,
     houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
     rules: &RuleSet,
     event: &EntityDamageEvent,
     receiver_input: i32,
@@ -666,37 +707,27 @@ pub(crate) fn pre_receive_damage(
         session,
         alliances,
         houses,
+        terrain,
         rules,
         event,
         receiver_input,
         divisors,
     )?;
-    if let Some(target) = entities.get_mut(event.target_id) {
-        target.seldom.shield = Some(result.state);
+    let mut emissions = result.emissions;
+    let mut state = result.state;
+    // `BreakShield`'s `KillAnim` (`ShieldClass.cpp:849`) runs with the state
+    // commit, before the break animation is constructed.
+    if state.hp() <= 0 {
+        emissions.idle_anim_to_kill = state.idle_anim.take();
     }
-    if let Some(target) = sim.substrate.entities.get_mut(event.target_id) {
+    if let Some(target) = entities.get_mut(event.target_id) {
         target.seldom.shield = Some(state);
     }
-    // `FlashbangWarheadAt` runs inside `ReceiveDamage`, before the absorbed
-    // hit's animation; its hook takes Phobos's `CombatLightChance` draw first.
-    if let Some(flash) = emissions.flash.take()
-        && crate::sim::combat::combat_light_chance_admits(sim, rules, flash.warhead_ref)
-    {
-        sim.combat_light_requests
-            .emit(crate::sim::combat::CombatLightRequest::Impact {
-                target_id: None,
-                damage: flash.damage,
-                warhead_ref: flash.warhead_ref,
-                coord: flash.coord,
-                force_create: true,
-                flags: flash.flags,
-            });
-    }
-    emissions.spawn_anims(sim, rules);
     Some(ShieldReceipt {
         remaining: result.remaining,
         shield_damage_positive: result.shield_damage_positive,
         break_shots: std::mem::take(&mut emissions.shots),
+        emissions,
     })
 }
 
@@ -706,6 +737,7 @@ fn shield_stage(
     session: &ScenarioSession,
     alliances: &HouseAlliances,
     houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
     rules: &RuleSet,
     event: &EntityDamageEvent,
     receiver_input: i32,
@@ -731,7 +763,7 @@ fn shield_stage(
     // `pTechno->Location` for the break animation, `pTechno->GetCoords()` for
     // the absorbed-hit animation and the `FireWeaponAtSelf` impact.
     let location =
-        crate::sim::movement::ground_pose::object_location(target, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_location(target, terrain);
     let shield_coord = crate::sim::anim_class::AnimWorldCoord {
         x: location.x,
         y: location.y,
@@ -742,7 +774,7 @@ fn shield_stage(
     let impact = {
         let coords = crate::sim::movement::ground_pose::object_get_coords(
             target,
-            sim.resolved_terrain.as_ref(),
+            terrain,
         );
         [coords.x, coords.y, coords.z]
     };

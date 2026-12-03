@@ -26,8 +26,8 @@ use crate::sim::entity_store::EntityStore;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::intern::StringInterner;
 use crate::sim::projectile::{ProjectileCoord, ProjectileTarget};
+use crate::sim::rng::SimRng;
 use crate::sim::terrain_object::TerrainObjectStore;
-#[cfg(all(test, tests_sim_combat_d_z))]
 use crate::sim::world::Simulation;
 use crate::sim::world::effective_shared_cell_dummy;
 use crate::util::direction_tables::{facing16_between, round_facing16_to_8, step32_from_facing16};
@@ -108,20 +108,34 @@ pub(crate) fn effect_target_coordinate(
 /// through [`crate::sim::projectile::launch::random_coords_near`], so this draw
 /// and every other Phobos caller share one angle formula.
 pub(crate) fn visual_scatter_target(
-    world: &mut Simulation,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    terrain: Option<&ResolvedTerrainGrid>,
+    shared_cell_dummy: &SharedCellDummy,
     rules: &RuleSet,
     target: ProjectileTarget,
+    cell_grid: crate::map::cell_index::CellGrid,
+    scenario_rng: &mut SimRng,
 ) -> Option<ProjectileCoord> {
-    let point = effect_target_coordinate(world, rules, target)?;
-    let radius = world.scenario_rng.next_range_i32_inclusive(
+    let point = effect_target_coordinate(
+        entities,
+        interner,
+        terrain_objects,
+        terrain,
+        shared_cell_dummy,
+        rules,
+        target,
+    )?;
+    let radius = scenario_rng.next_range_i32_inclusive(
         rules.phobos_globals.visual_scatter_min,
         rules.phobos_globals.visual_scatter_max,
     );
     Some(crate::sim::projectile::launch::random_coords_near(
-        world.cell_grid(),
+        cell_grid,
         point,
         radius,
-        &mut world.scenario_rng,
+        scenario_rng,
     ))
 }
 
@@ -517,9 +531,7 @@ pub(crate) fn fire_coordinate(
     // and only the burst offset is absolute — the hook mirrors whatever it
     // selected when `GetBurstFLH` found nothing (`Hooks.Firing.cpp:1050-1059`),
     // which covers the state override as well as the GetWeapon record.
-    let (deployed, crawling) = world
-        .substrate
-        .entities
+    let (deployed, crawling) = entities
         .get(snap.stable_id)
         .map(infantry_flh_states)
         .unwrap_or((false, false));
@@ -615,7 +627,7 @@ pub(crate) fn fire_coordinate(
         // `UnitTypeExt::ApplyTurretOffsetUnit` (`Ext/UnitType/Body.cpp:5-14`)
         // translates the matrix by `ExtraTurretOffset<n>=` instead of the
         // stock art `TurretOffset=`.
-        let offset = phobos_turret_pivot_offset(world, snap, obj, burst_index, art);
+        let offset = phobos_turret_pivot_offset(snap, obj, burst_index, art);
         (offset, base.facings)
     };
     let flh_delta = flh_world_delta(
@@ -716,7 +728,6 @@ pub(crate) fn fire_coordinate(
 /// quotient passes the vector. VERA keeps the stock pivot for that index
 /// rather than inventing an offset.
 fn phobos_turret_pivot_offset(
-    world: &Simulation,
     snap: &FireSource,
     obj: &ObjectType,
     burst_index: u8,
@@ -763,7 +774,16 @@ pub(crate) fn custom_flh_coordinate(
     flh: Flh,
     on_turret: bool,
 ) -> Option<crate::sim::components::DriveCoord> {
-    let base = fire_coordinate_base(world, rules, snap, obj);
+    let base = fire_coordinate_base(
+        &world.substrate.entities,
+        &world.interner,
+        &world.terrain_objects,
+        world.map.resolved_terrain.as_ref(),
+        world.session.binary_frame(),
+        rules,
+        snap,
+        obj,
+    );
     let structure = snap.category == EntityCategory::Structure;
     // `isOnTurret && (pType->Turret || !isFoot)`: a building always takes the
     // arm (its turret angle is its own heading); a foot only with a real

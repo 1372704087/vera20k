@@ -1658,6 +1658,7 @@ fn commit_entity(
                         &world.session,
                         &world.house_alliances,
                         &world.houses,
+                        world.map.resolved_terrain.as_ref(),
                         rules,
                         event,
                         input,
@@ -1669,6 +1670,9 @@ fn commit_entity(
         };
         if let Some(receipt) = &shield_receipt {
             caller_damage.write(&mut world.voxel_type_damage, rules, receipt.remaining);
+        }
+        if let Some(receipt) = &mut shield_receipt {
+            receipt.emissions.commit(world, rules);
         }
         if shield_receipt
             .as_ref()

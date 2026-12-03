@@ -289,7 +289,17 @@ pub(crate) fn create(
     // hands the same coordinate to the bolt and to its spark system, so the
     // replacement has to happen before `emit`.
     if visual_scatter
-        && let Some(scattered) = super::fire_coord::visual_scatter_target(world, rules, target)
+        && let Some(scattered) = super::fire_coord::visual_scatter_target(
+            &substrate.entities,
+            interner,
+            &*terrain_objects,
+            terrain,
+            shared_cell_dummy,
+            rules,
+            target,
+            terrain.map(|grid| grid.cell_grid()).unwrap_or_default(),
+            main_rng,
+        )
     {
         to = scattered;
     }

@@ -3460,7 +3460,7 @@ mod pr_regression_tests {
             let mut world = Simulation::with_seed(5);
             *world.interner = test_interner();
             world.map.resolved_terrain =
-                Some(crate::sim::tiberium::test_support::flat_terrain(16, 16));
+                Some(crate::sim::tiberium::test_support::flat_terrain(16, 16)).into();
             let mut overlays = OverlayGrid::new(16, 16);
             overlays.place_overlay(8, 8, 2, 0);
             world.map.overlay_grid = Some(overlays).into();
@@ -5542,7 +5542,8 @@ mod pr_regression_tests {
         sim.map.resolved_terrain =
             Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
                 test_terrain_cell(rx, ry)
-            }));
+            }))
+            .into();
 
         let terrain_id = 900;
         let terrain_ref = sim.interner.intern("TIBTREE");
@@ -5692,7 +5693,8 @@ mod pr_regression_tests {
         sim.map.resolved_terrain =
             Some(crate::map::resolved_terrain::test_grid(10, 10, |rx, ry| {
                 test_terrain_cell(rx, ry)
-            }));
+            }))
+            .into();
 
         let terrain_id = 901;
         let terrain_ref = sim.interner.intern("TIBTREE");

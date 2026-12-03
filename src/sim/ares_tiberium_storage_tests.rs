@@ -37,7 +37,7 @@ fn scene(rules: &RuleSet, credits: i32) -> (Simulation, InternedId, u64, u64) {
 
 fn deposit(sim: &mut Simulation, rules: &RuleSet, refinery: u64, bales: i32) {
     crate::sim::miner::pay_refinery_owner(
-        &sim.substrate.entities,
+        &mut sim.substrate.entities,
         &sim.interner,
         &sim.session,
         &mut sim.houses,

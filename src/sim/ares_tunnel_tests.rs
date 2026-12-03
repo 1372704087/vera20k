@@ -54,6 +54,7 @@ fn passenger_lists_gate_building_and_transport_can_load() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             carrier,
             from,
             &rules,

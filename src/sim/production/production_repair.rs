@@ -993,7 +993,18 @@ pub(crate) fn repair_step(
 
 #[cfg(all(test, tests_sim_production))]
 mod phobos_repair_tests {
-    use super::engineer_repair_amount;
+    use super::{engineer_repair_amount, repair_remaining, repair_step, repair_step_cost};
+    use crate::rules::ini_parser::IniFile;
+    use crate::rules::ruleset::RuleSet;
+    use crate::sim::credit_income::available_money;
+
+    fn cost(general: &str) -> i32 {
+        let rules = RuleSet::from_ini(&IniFile::from_str(&format!(
+            "[General]\nRepairPercent=15%\n{general}[BuildingTypes]\n0=B\n[B]\nStrength=5\nCost=100\n"
+        )))
+        .unwrap();
+        repair_step_cost(&rules, rules.object("B").unwrap())
+    }
 
     /// `EngineerRepairAmount`: 0 fully repairs, positive adds clamped points,
     /// negative adds a rounded percentage of Strength.

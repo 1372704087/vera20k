@@ -21,6 +21,7 @@ use crate::sim::superweapon::spy_plane_tests::{
     edge, events, expected_pick, flag, int, oracle, rows, world,
 };
 use crate::sim::world::edge_cell::Edge;
+use crate::sim::world::edge_cell::edge_for_mode;
 use crate::sim::world::{PlacementEvidence, SimSoundEvent, Simulation};
 use crate::util::fixed_math::SimFixed;
 use serde_json::{Value, json};

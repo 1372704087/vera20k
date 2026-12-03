@@ -12,6 +12,7 @@ use crate::sim::movement::ground_pose::foot_set_location_marked;
 use crate::sim::passenger::PassengerRole;
 use crate::sim::pathfinding::PathGrid;
 use crate::sim::pathfinding::passability::LandType;
+use crate::sim::world::SimSoundEvent;
 use crate::sim::world::effective_shared_cell_dummy;
 #[cfg(any(test, feature = "test-support"))]
 use crate::sim::world::install_fixture_path_grid;
@@ -599,7 +600,8 @@ fn an_amphibious_unload_puts_the_passenger_out_on_water() {
     // The keyed arm reads the rules land row (`GroundType::Array[land]`), not
     // the cell's own copy, so bind the fixture grid to the rules table.
     fx.sim
-        .map.resolved_terrain
+        .map
+        .resolved_terrain
         .as_mut()
         .expect("fixture terrain")
         .set_land_speed_rules_for_test(&fx.rules.terrain_rules);
@@ -618,7 +620,8 @@ fn an_amphibious_unload_puts_the_passenger_out_on_water() {
     let (rx, ry) = fx.cell(bggy);
     assert_eq!(
         fx.sim
-            .map.resolved_terrain
+            .map
+            .resolved_terrain
             .as_ref()
             .expect("fixture terrain")
             .cell(rx, ry)
@@ -665,12 +668,18 @@ fn an_amphibious_unload_puts_the_passenger_out_on_water() {
         |rx, _| rx < 25,
     );
     fx.sim
-        .map.resolved_terrain
+        .map
+        .resolved_terrain
         .as_mut()
         .expect("fixture terrain")
         .set_land_speed_rules_for_test(&fx.rules.terrain_rules);
     {
-        let terrain = fx.sim.map.resolved_terrain.as_mut().expect("fixture terrain");
+        let terrain = fx
+            .sim
+            .map
+            .resolved_terrain
+            .as_mut()
+            .expect("fixture terrain");
         for y in 0..MAP {
             for x in 25..MAP {
                 let cell = terrain.cell_mut_for_test(x, y).expect("land cell");
@@ -734,7 +743,8 @@ fn the_mouse_over_and_deploy_slash_gates_agree_with_the_predicate() {
         let rules = rules_with_patch(&patch);
         let mut fx = Fixture::from_rules(rules, move |_, _| water);
         fx.sim
-            .map.resolved_terrain
+            .map
+            .resolved_terrain
             .as_mut()
             .expect("fixture terrain")
             .set_land_speed_rules_for_test(&fx.rules.terrain_rules);
@@ -798,7 +808,8 @@ fn phobos_failed_shore_search_takes_the_cannot_unload_arm() {
         .filter(|&cell| !(missing_zero && cell == (0, 0) || missing_west && cell == (9, 10)))
         .collect();
     fx.sim
-        .map.resolved_terrain
+        .map
+        .resolved_terrain
         .as_mut()
         .unwrap()
         .test_set_native_allocated_cells(&allocated);

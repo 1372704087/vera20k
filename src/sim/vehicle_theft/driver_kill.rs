@@ -15,6 +15,7 @@ use crate::sim::intern::StringInterner;
 use crate::sim::movement::{ground_pose, locomotor::MovementLayer};
 use crate::sim::occupancy::OccupancyGrid;
 use crate::sim::passenger::remove_cargo_passenger;
+use crate::sim::passenger::{BoardingArm, board_passenger};
 use crate::sim::passenger::{DepartureRoute, depart_cargo_head};
 use crate::sim::rng::SimRng;
 use crate::sim::scenario_session::ScenarioSession;

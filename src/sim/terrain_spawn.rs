@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use crate::rules::overlay_types::OverlayTypeRegistry;
 use crate::rules::ruleset::RuleSet;
 use crate::sim::cell_rect::PlayfieldBounds;
+use crate::sim::combat::effects;
 use crate::sim::dirty_cells::DirtyCells;
 use crate::sim::houses::Houses;
 use crate::sim::intern::{InternedId, StringInterner};
@@ -42,14 +43,13 @@ use crate::sim::tiberium::SpawnerSpread;
 use crate::sim::tiberium::spread_tiberium;
 use crate::sim::timer::CdTimer;
 use crate::sim::world::FrameChannel;
+use crate::sim::world::FrameEffects;
 use crate::sim::world::LoadObjectLifecycle;
 use crate::sim::world::WorldMap;
 use crate::sim::world::gated::DebugTools;
 use crate::sim::world::publish_tiberium_cells;
 use crate::sim::world::unregister_non_entity_object;
 use crate::util::native_x87::{MaskedX87Chop53, MaskedX87Ordering, NativeF32Bits, NativeF64Bits};
-use crate::sim::combat::effects;
-use crate::sim::world::FrameEffects;
 
 /// Native Terrain AI71C745..71C796: signed abs/remainder, PC53/chop
 /// multiply by the original1e-6 double, then FCOM/SAHF/JNC. This preserves
@@ -1121,7 +1121,7 @@ mod tests {
                 tick_terrain_object_ai(
                     self.sim,
                     id,
-                    rules,
+                    &self.rules,
                     None,
                     &mut FrameEffects::default(),
                 )

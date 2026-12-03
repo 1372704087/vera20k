@@ -13,6 +13,16 @@ use crate::sim::rng::SimRng;
 use crate::sim::world::intern_rule_type_ids;
 use crate::sim::world::rng_state;
 
+fn voc_sounds(rules: &RuleSet, sim: &Simulation) -> Vec<String> {
+    sim.sound_events
+        .iter()
+        .filter_map(|event| match event {
+            SimSoundEvent::VocAt { sound_id, .. } => Some(sound_id.name_in(rules).to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
 const RULES: &str = "\
 [General]
 AICaptureNormal=75,5,5,15

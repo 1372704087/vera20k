@@ -4,6 +4,7 @@
 //! dormant; and retail Dustbowl runs of a Pillbox and a Sentry Gun through
 //! the production frame (ignored: they need the retail install).
 
+use crate::rules::ini_parser::IniFile;
 use crate::sim::anim_class::spawn::anim_stage_and_frames;
 use std::collections::{BTreeMap, BTreeSet};
 

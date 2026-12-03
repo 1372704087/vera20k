@@ -7,7 +7,7 @@
 //! run from the ordinary spawn, so the fixtures here spawn real objects and let
 //! the frame or [`Simulation::update_auto_death_objects_in_limbo`] do the work.
 use crate::rules::ruleset::RuleSet;
-use crate::sim::world::{FrameEffects, Simulation, UninitContext};
+use crate::sim::world::{FrameEffects, Simulation, UninitContext, house_added_to_game};
 
 const RULES: &str = "\
 [InfantryTypes]\n0=E1\n1=E1AD\n\

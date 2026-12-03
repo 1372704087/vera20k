@@ -973,7 +973,7 @@ mod phobos_powers_up_sim_tests {
         upgrade: u64,
         owner: InternedId,
     ) -> bool {
-        can_install_building_upgrade(
+        super::can_install_building_upgrade(
             &sim.substrate.entities,
             &sim.interner,
             host,

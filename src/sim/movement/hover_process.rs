@@ -398,13 +398,13 @@ fn hover_foot_speed(
         return 0;
     };
     super::super::foot_speed::owner_current_speed(
-            entity,
-            interner.object_type(entity.type_ref(), rules),
-            rules,
-            interner,
-            rules.general.veteran_speed,
-            houses,
-        )
+        entity,
+        interner.object_type(entity.type_ref(), rules),
+        rules,
+        interner,
+        rules.general.veteran_speed,
+        houses,
+    )
 }
 
 impl Simulation {
@@ -2500,7 +2500,8 @@ mod tests {
         for (land, z, drops) in [(0u8, 0i32, false), (2, -1000, true)] {
             let mut sim = crate::sim::arena_fixture::rival_arena(&rules, 0);
             let cell = sim
-                .map.resolved_terrain
+                .map
+                .resolved_terrain
                 .as_mut()
                 .unwrap()
                 .cell_mut_for_test(10, 10)
@@ -2519,10 +2520,35 @@ mod tests {
             hover.shove_steps = 1;
             entity.locomotor = Some(loco);
             sim.substrate.entities.insert(entity);
-            sim.hover_spin_tail(1, &rules, &mut FrameEffects::default());
+            sim.hover_spin_tail_for_test(1, &rules);
             let entity = sim.substrate.entities.get(1).unwrap();
             assert_eq!(entity.was_dropped_as_bomb(), drops, "land {land}");
             assert_eq!(entity.hover_shutdown(), drops, "land {land}");
         }
+    }
+}
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    fn hover_spin_tail_for_test(&mut self, id: u64, rules: &RuleSet) {
+        hover_spin_tail(
+            self.playfield_bounds(),
+            self.object_placement_scope_depth(),
+            &mut self.substrate,
+            &self.interner,
+            &self.session,
+            &self.fog,
+            &mut self.lifecycle_test_events,
+            &mut self.houses,
+            &mut self.map.zone_grid,
+            &mut self.map.path_grid,
+            &self.map.structure_navigation_cells,
+            &mut self.map.resolved_terrain,
+            &mut self.map.overlay_grid,
+            &mut self.power_states,
+            &self.trigger_runtime,
+            id,
+            rules,
+        );
     }
 }

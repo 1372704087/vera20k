@@ -10,7 +10,7 @@ use super::spark::{SparkMotionStep, resolve_collision};
 use super::spark_world::{SparkCollisionWorld, SparkWorldError, constructor_ground_height};
 use super::system_ai::SparkSystemTickError;
 use super::wind::{GAS_WIND_DX, GAS_WIND_DY};
-use crate::rules::particle_type::{ParticleBehavesLike, ParticleTypeId};
+use crate::rules::particle_type::{ParticleBehavesLike, ParticleType, ParticleTypeId};
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::{
     EntityDamageEvent, RAD_NO_ATTACKER, ReceiverCallFlags, TerrainDamageEvent,
@@ -644,22 +644,23 @@ fn damage_in_range(
     }
 }
 
-fn ground(sim: &Simulation, coords: IVec3) -> Result<i32, SparkWorldError> {
-    Ok(constructor_ground_height(sim, coords.x, coords.y)?.unwrap_or(0))
+fn ground(terrain: Option<&ResolvedTerrainGrid>, coords: IVec3) -> Result<i32, SparkWorldError> {
+    Ok(constructor_ground_height(terrain, coords.x, coords.y)?.unwrap_or(0))
 }
 
 pub(super) fn move_gas(
     p: &mut Particle,
-    sim: &Simulation,
-    rules: &RuleSet,
+    pt: &ParticleType,
+    wind: i32,
+    frame: u32,
+    terrain: Option<&ResolvedTerrainGrid>,
 ) -> Result<(), SparkWorldError> {
-    let pt = rules.particle_type(p.type_id);
-    let frame = sim.session.binary_frame() as i32;
+    let frame = frame as i32;
     let mut coords = p.coords;
     // gamemd divides by `10 / WindEffect` (zero above 10) and indexes its
     // eight-entry tables with `[General] WindDirection` unchecked. VERA gives
     // either value no wind, as Smoke does.
-    let wind = usize::try_from(rules.general.wind_direction())
+    let wind = usize::try_from(wind)
         .ok()
         .filter(|&i| i < GAS_WIND_DX.len());
     if pt.wind_effect > 0
@@ -678,12 +679,12 @@ pub(super) fn move_gas(
             X87::load_i32(coords.y),
             X87::load_f32(p.motion[1]),
         ));
-        let floor = ground(sim, coords)?.wrapping_add(5);
+        let floor = ground(terrain, coords)?.wrapping_add(5);
         if coords.z > floor {
             coords.z = coords.z.wrapping_sub(coords.z.wrapping_sub(floor).min(2));
         }
         coords = offset(coords, IVec3::new(p.drift_x, p.drift_y, p.drift_z));
-        coords.z = coords.z.max(ground(sim, coords)?.wrapping_add(5));
+        coords.z = coords.z.max(ground(terrain, coords)?.wrapping_add(5));
     }
     p.coords = coords;
     Ok(())

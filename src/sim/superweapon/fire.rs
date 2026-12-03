@@ -1008,20 +1008,7 @@ fn launch(
             _ => false,
         };
         if activated {
-            super::finish_ares_launch(
-                &sim.interner,
-                &mut sim.sound_events,
-                &mut sim.houses,
-                sim.map.resolved_terrain.as_ref(),
-                &mut sim.super_weapons,
-                sim.session.binary_frame(),
-                rules,
-                owner,
-                sw_type_id,
-                (rx, ry),
-                overlay_registry,
-                frame_effects,
-            );
+            super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             return Some(LaunchRoute::Ares);
         }
         true
@@ -1067,20 +1054,7 @@ fn launch(
                 frame_effects,
             );
             if activated {
-                super::finish_ares_launch(
-                    &sim.interner,
-                    &mut sim.sound_events,
-                    &mut sim.houses,
-                    sim.map.resolved_terrain.as_ref(),
-                    &mut sim.super_weapons,
-                    sim.session.binary_frame(),
-                    rules,
-                    owner,
-                    sw_type_id,
-                    (rx, ry),
-                    overlay_registry,
-                    frame_effects,
-                );
+                super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             }
             return activated.then_some(LaunchRoute::Ares);
         }
@@ -1096,20 +1070,7 @@ fn launch(
                 frame_effects,
             );
             if activated {
-                super::finish_ares_launch(
-                    &sim.interner,
-                    &mut sim.sound_events,
-                    &mut sim.houses,
-                    sim.map.resolved_terrain.as_ref(),
-                    &mut sim.super_weapons,
-                    sim.session.binary_frame(),
-                    rules,
-                    owner,
-                    sw_type_id,
-                    (rx, ry),
-                    overlay_registry,
-                    frame_effects,
-                );
+                super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             }
             return activated.then_some(LaunchRoute::Ares);
         }
@@ -1125,20 +1086,7 @@ fn launch(
                 frame_effects,
             );
             if activated {
-                super::finish_ares_launch(
-                    &sim.interner,
-                    &mut sim.sound_events,
-                    &mut sim.houses,
-                    sim.map.resolved_terrain.as_ref(),
-                    &mut sim.super_weapons,
-                    sim.session.binary_frame(),
-                    rules,
-                    owner,
-                    sw_type_id,
-                    (rx, ry),
-                    overlay_registry,
-                    frame_effects,
-                );
+                super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             }
             return activated.then_some(LaunchRoute::Ares);
         }
@@ -1423,39 +1371,13 @@ fn launch(
                 frame_effects,
             );
             if activated {
-                super::finish_ares_launch(
-                    &sim.interner,
-                    &mut sim.sound_events,
-                    &mut sim.houses,
-                    sim.map.resolved_terrain.as_ref(),
-                    &mut sim.super_weapons,
-                    sim.session.binary_frame(),
-                    rules,
-                    owner,
-                    sw_type_id,
-                    (rx, ry),
-                    overlay_registry,
-                    frame_effects,
-                );
+                super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             }
             return activated.then_some(LaunchRoute::Ares);
         }
         SuperWeaponKind::Protect => {
             super::protect::launch(sim, rules, owner, sw_type_id, sw, (rx, ry), frame_effects);
-            super::finish_ares_launch(
-                &sim.interner,
-                &mut sim.sound_events,
-                &mut sim.houses,
-                sim.map.resolved_terrain.as_ref(),
-                &mut sim.super_weapons,
-                sim.session.binary_frame(),
-                rules,
-                owner,
-                sw_type_id,
-                (rx, ry),
-                overlay_registry,
-                frame_effects,
-            );
+            super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             return Some(LaunchRoute::Ares);
         }
         SuperWeaponKind::SonarPulse => {
@@ -1472,38 +1394,12 @@ fn launch(
                 sw,
                 (rx, ry),
             );
-            super::finish_ares_launch(
-                &sim.interner,
-                &mut sim.sound_events,
-                &mut sim.houses,
-                sim.map.resolved_terrain.as_ref(),
-                &mut sim.super_weapons,
-                sim.session.binary_frame(),
-                rules,
-                owner,
-                sw_type_id,
-                (rx, ry),
-                overlay_registry,
-                frame_effects,
-            );
+            super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             return Some(LaunchRoute::Ares);
         }
         SuperWeaponKind::Battery => {
             super::battery::activate(&mut sim.power_states, rules, owner, sw);
-            super::finish_ares_launch(
-                &sim.interner,
-                &mut sim.sound_events,
-                &mut sim.houses,
-                sim.map.resolved_terrain.as_ref(),
-                &mut sim.super_weapons,
-                sim.session.binary_frame(),
-                rules,
-                owner,
-                sw_type_id,
-                (rx, ry),
-                overlay_registry,
-                frame_effects,
-            );
+            super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             return Some(LaunchRoute::Ares);
         }
         SuperWeaponKind::Firestorm => {
@@ -1520,20 +1416,7 @@ fn launch(
                 overlay_registry.is_some(),
             );
             sim.apply_call_follow_ups(rules, frame_effects);
-            super::finish_ares_launch(
-                &sim.interner,
-                &mut sim.sound_events,
-                &mut sim.houses,
-                sim.map.resolved_terrain.as_ref(),
-                &mut sim.super_weapons,
-                sim.session.binary_frame(),
-                rules,
-                owner,
-                sw_type_id,
-                (rx, ry),
-                overlay_registry,
-                frame_effects,
-            );
+            super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             return Some(LaunchRoute::Ares);
         }
         SuperWeaponKind::EMPulse => {
@@ -1547,20 +1430,7 @@ fn launch(
                 overlay_registry,
                 frame_effects,
             );
-            super::finish_ares_launch(
-                &sim.interner,
-                &mut sim.sound_events,
-                &mut sim.houses,
-                sim.map.resolved_terrain.as_ref(),
-                &mut sim.super_weapons,
-                sim.session.binary_frame(),
-                rules,
-                owner,
-                sw_type_id,
-                (rx, ry),
-                overlay_registry,
-                frame_effects,
-            );
+            super::finish_ares_launch(sim, rules, owner, sw_type_id, (rx, ry), overlay_registry, frame_effects);
             return Some(LaunchRoute::Ares);
         }
     }

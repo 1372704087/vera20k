@@ -3094,12 +3094,7 @@ pub(super) fn ares_post_click_source<'r>(
 /// bookkeeping up to its EVA (10032ED0). Do not call this for merely
 /// selected, refused or unsupported stock-redirected Activate paths.
 fn finish_ares_launch(
-    interner: &StringInterner,
-    sounds: &mut FrameChannel<SimSoundEvent>,
-    houses: &mut Houses,
-    terrain: Option<&ResolvedTerrainGrid>,
-    super_weapons: &mut crate::sim::superweapon::SuperWeapons,
-    binary_frame: u32,
+    sim: &mut Simulation,
     rules: &RuleSet,
     owner: InternedId,
     typ: InternedId,
@@ -3108,22 +3103,30 @@ fn finish_ares_launch(
     frame_effects: &mut crate::sim::world::FrameEffects<'_>,
 ) {
     use crate::rules::superweapon_type::AresSuperWeaponFlags as F;
-    let frame = binary_frame as i32;
+    let frame = sim.session.binary_frame() as i32;
     let flags = rules
-        .super_weapon(interner.resolve(typ))
+        .super_weapon(sim.interner.resolve(typ))
         .map_or(F::NONE, |sw| sw.kind.ares_flags());
     // 100226D0 counts the fired Super's shot before the PostClick switch.
-    if let Some(instance) = super_weapons.instance_mut(&owner, &typ) {
+    if let Some(instance) = sim.super_weapons.instance_mut(&owner, &typ) {
         instance.record_launch(frame);
     }
-    let data = ares_launch_data_type(interner, &*houses, &*super_weapons, rules, owner, typ);
-    let recheck = super_weapons
+    let data = ares_launch_data_type(
+        &sim.interner,
+        &sim.houses,
+        &sim.super_weapons,
+        rules,
+        owner,
+        typ,
+    );
+    let recheck = sim
+        .super_weapons
         .get(&owner)
         .and_then(|weapons| weapons.get(&data))
         .is_some_and(|instance| {
             instance.one_time
                 || rules
-                    .super_weapon_metadata(interner.resolve(data))
+                    .super_weapon_metadata(sim.interner.resolve(data))
                     .is_some_and(|metadata| {
                         !metadata
                             .availability()
@@ -3133,36 +3136,37 @@ fn finish_ares_launch(
     // Common Launch10032F54..10032F8F dirties House+1FC when one-time or
     // the successful write reaches its limit; normal provider/hold ownership
     // performs revocation at the reached House tail.
-    if recheck && let Some(house) = houses.get_mut(&owner) {
+    if recheck && let Some(house) = sim.houses.get_mut(&owner) {
         house.request_tech_recheck();
     }
     // 10032F91..10032FBB: neither a PostClick type nor an SW.AutoFire one
     // becomes the House's last Super (the type index of the data Super).
     let auto_fire = rules
-        .super_weapon_target_policy(interner.resolve(data))
+        .super_weapon_target_policy(sim.interner.resolve(data))
         .is_some_and(|policy| policy.auto_fire());
     if !flags.has(F::POST_CLICK)
         && !auto_fire
-        && let Some(index) = rules.super_weapon_index(interner.resolve(data))
-        && let Some(house) = houses.get_mut(&owner)
+        && let Some(index) = rules.super_weapon_index(sim.interner.resolve(data))
+        && let Some(house) = sim.houses.get_mut(&owner)
     {
         house.remember_ares_last_super(index as i32);
     }
     // Common Launch10032F15 records success before its activation EVA.
     // Emit once here, after Activate has finished all immediate payloads.
-    let [x, y, z] = deck_coords(terrain, cell);
-    sounds.emit(SimSoundEvent::SuperWeaponLaunched {
+    let [x, y, z] = deck_coords(sim.map.resolved_terrain.as_ref(), cell);
+    sim.sound_events.emit(SimSoundEvent::SuperWeaponLaunched {
         owner,
         sw_type: typ,
         world: crate::sim::components::DriveCoord { x, y, z }.into(),
     });
     // 10032FC3: the data type's EVA_Activated unless the Flags hold NoEVA.
     if !flags.has(F::NO_EVA) {
-        sounds.emit(SimSoundEvent::AresSuperWeaponActivatedEva { sw_type: data });
+        sim.sound_events
+            .emit(SimSoundEvent::AresSuperWeaponActivatedEva { sw_type: data });
     }
     // Phobos `SWTypeExt::Activate`'s tail also runs for Ares-handler kinds,
     // whose launch arms returned before the common conversion tail.
-    if let Some(sw) = rules.super_weapon(interner.resolve(data)) {
+    if let Some(sw) = rules.super_weapon(sim.interner.resolve(data)) {
         chaining::apply_phobos_launch_tail(
             sim,
             rules,

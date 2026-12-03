@@ -261,15 +261,11 @@ pub(super) fn move_in_place(
     terrain: Option<&ResolvedTerrainGrid>,
 ) -> bool {
     let pt = rules.particle_type(p.type_id);
+    let wind = rules.general.wind_direction();
     let moved = match pt.behaves_like {
-        ParticleBehavesLike::Gas => super::gas::move_gas(p, sim, rules),
-        ParticleBehavesLike::Smoke => {
-            super::smoke::move_smoke(p, pt, rules.general.wind_direction(), sim)
-        }
-        ParticleBehavesLike::Fire => {
-            super::fire::move_fire(p, sim.terrain.as_ref(), &sim.map.shared_cell_dummy);
-            Ok(())
-        }
+        ParticleBehavesLike::Gas => super::gas::move_gas(p, pt, wind, frame, terrain),
+        ParticleBehavesLike::Smoke => super::smoke::move_smoke(p, pt, wind, terrain),
+        ParticleBehavesLike::Fire => return false,
         // Firestorm 2.0's move dispatch (0x005A4B30) leaves a Web particle
         // where it is, as it does Spark and Railgun.
         ParticleBehavesLike::Spark

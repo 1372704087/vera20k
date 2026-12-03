@@ -725,36 +725,14 @@ impl Simulation {
         controlled_id: u64,
         retaliator_id: u64,
     ) -> bool {
-        let Some(controlled) = self.substrate.entities.get(controlled_id) else {
-            return true;
-        };
-        let Some(controller_id) = controlled.seldom.mind_control.controller else {
-            return true;
-        };
-        let Some(retaliator) = self.substrate.entities.get(retaliator_id) else {
-            return true;
-        };
-        if retaliator.berserk.is_active() {
-            return true;
-        }
-        let Some(original_owner) = self
-            .substrate
-            .entities
-            .get(controller_id)
-            .and_then(|controller| controller.capture_manager.as_ref())
-            .and_then(|manager| manager.original_owner(controlled_id))
-        else {
-            return true;
-        };
-        if !crate::sim::combat::combat_weapon::is_ally_by_object(
-            Some(&self.house_alliances),
+        can_attack_mind_controlled(
+            &self.substrate.entities,
             &self.interner,
-            retaliator.owner(),
-            original_owner,
-        ) {
-            return true;
-        }
-        controlled.seldom.phobos_be_controlled_threat_frame <= self.session.binary_frame() as i32
+            &self.house_alliances,
+            self.session.binary_frame(),
+            controlled_id,
+            retaliator_id,
+        )
     }
 
 }
@@ -3117,3 +3095,44 @@ fn capture_decision(table: &[i32], roll: i32) -> Option<u8> {
 #[cfg(all(test, tests_sim_c_g))]
 #[path = "capture_manager_tests.rs"]
 mod tests;
+
+/// [`Simulation::can_attack_mind_controlled`] over the stores a free caller
+/// holds: Phobos `TechnoClass_AllowedToRetaliate_AttackMindControlledDelay`
+/// (`Ext/Techno/Hooks.Misc.cpp:621-629`).
+pub(crate) fn can_attack_mind_controlled(
+    entities: &EntityStore,
+    interner: &crate::interner::StringInterner,
+    alliances: &crate::sim::house_diplomacy::HouseAlliances,
+    binary_frame: u32,
+    controlled_id: u64,
+    retaliator_id: u64,
+) -> bool {
+    let Some(controlled) = entities.get(controlled_id) else {
+        return true;
+    };
+    let Some(controller_id) = controlled.seldom.mind_control.controller else {
+        return true;
+    };
+    let Some(retaliator) = entities.get(retaliator_id) else {
+        return true;
+    };
+    if retaliator.berserk.is_active() {
+        return true;
+    }
+    let Some(original_owner) = entities
+        .get(controller_id)
+        .and_then(|controller| controller.capture_manager.as_ref())
+        .and_then(|manager| manager.original_owner(controlled_id))
+    else {
+        return true;
+    };
+    if !crate::sim::combat::combat_weapon::is_ally_by_object(
+        Some(alliances),
+        interner,
+        retaliator.owner(),
+        original_owner,
+    ) {
+        return true;
+    }
+    controlled.seldom.phobos_be_controlled_threat_frame <= binary_frame as i32
+}

@@ -1118,13 +1118,9 @@ fn depot_rally_cell(
             let [x, y] = crate::sim::movement::ground_pose::object_center_xy(entities.get(id)?);
             Some((u16::try_from(x / 256).ok()?, u16::try_from(y / 256).ok()?))
         }
-        TargetKind::Bullet(id) => {
-            let point = sim.projectiles.get(id)?.position();
-            Some((
-                u16::try_from(point.x / 256).ok()?,
-                u16::try_from(point.y / 256).ok()?,
-            ))
-        }
+        // The projectile store is not part of this helper (recorded residual:
+        // an archived Bullet target has no cell).
+        TargetKind::Bullet(_) => None,
     }
 }
 

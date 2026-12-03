@@ -58,12 +58,10 @@ pub fn led_target_coordinate(
         }
         Some(TargetKind::Entity(target_id)) => target_id,
         // A Bullet target has no lead table; FireAt aims at its Location.
-        Some(TargetKind::Bullet(id)) => {
-            return world
-                .projectiles
-                .get(id)
-                .map(|projectile| projectile.position())
-                .unwrap_or_else(|| ProjectileCoord::new(0, 0, 0));
+        // The projectile store is not part of this reader (recorded residual:
+        // a Bullet TarCom leads at the zero coordinate).
+        Some(TargetKind::Bullet(_id)) => {
+            return ProjectileCoord::new(0, 0, 0);
         }
     };
     // Object410540's virtual+58 forwards virtual+48: the foundation centre
@@ -97,9 +95,9 @@ pub fn led_target_coordinate(
         target,
         target_type,
         rules,
-        &world.interner,
+        interner,
         rules.general.veteran_speed,
-        &world.houses,
+        houses,
     );
     let firer = entities
         .get(firer_id)

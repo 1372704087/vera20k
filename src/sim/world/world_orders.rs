@@ -1340,6 +1340,9 @@ fn unit_building_click_action_with(
             interner,
             alliances,
             ares_tunnels,
+            // Residual: this click query carries no terrain grid, so the
+            // Phobos AmphibiousEnter water gate is not asked here.
+            None,
             target_id,
             actor_id,
             rules,
@@ -1618,6 +1621,9 @@ pub fn entry_click_action_with(
                             interner,
                             alliances,
                             ares_tunnels,
+                            // Residual: this click query carries no terrain
+                            // grid, so the AmphibiousEnter gate is not asked.
+                            None,
                             target_id,
                             actor_id,
                             rules,
@@ -1743,6 +1749,9 @@ fn passenger_click_action(
         interner,
         alliances,
         ares_tunnels,
+        // Residual: this click query carries no terrain grid, so the Phobos
+        // AmphibiousEnter water gate is not asked here.
+        None,
         target_id,
         actor_id,
         rules,

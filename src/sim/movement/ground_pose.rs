@@ -869,14 +869,9 @@ pub fn target_get_coords(
         crate::sim::combat::TargetKind::Cell(rx, ry) => {
             Some(super::navcom::retained_cell_coord(rx, ry, cells))
         }
-        crate::sim::combat::TargetKind::Bullet(id) => {
-            let point = world.projectiles.get(id)?.position();
-            Some(DriveCoord {
-                x: point.x,
-                y: point.y,
-                z: point.z,
-            })
-        }
+        // The projectile store is not part of this reader (recorded
+        // residual: a Bullet target has no dispatched coordinate here).
+        crate::sim::combat::TargetKind::Bullet(_) => None,
         crate::sim::combat::TargetKind::Entity(id) => {
             if let Some(entity) = entities.get(id) {
                 Some(object_get_coords(
@@ -931,7 +926,7 @@ pub(crate) fn target_get_target_coords(
             terrain_objects,
             terrain.map(NativeCellQuery::canonical).as_ref(),
         ),
-        crate::sim::combat::TargetKind::Bullet(_) => target_get_coords(target, world, None),
+        crate::sim::combat::TargetKind::Bullet(_) => None,
     }
 }
 

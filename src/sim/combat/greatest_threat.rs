@@ -1695,6 +1695,12 @@ pub(crate) fn greatest_threat(
     // Scenario+0 bit `0x800`, read once per scan; the HarvesterImmune gate's
     // Rules list resolves with it so the ordinary bit-off scan builds nothing.
     let harvester_immune = fire_world.is_some_and(|world| world.harvester_immune());
+    // `AttackMove.Aggressive` with its `[General]` fallback: asked once per
+    // scan, not per candidate.
+    let attack_move_aggressive = scanner.seldom.mega_mission.is_attack_move()
+        && attacker_obj
+            .phobos_attack_move
+            .aggressive(&rules.phobos_globals);
     let ctx = ScanContext {
         entities,
         scanner,
@@ -1862,7 +1868,7 @@ pub(crate) fn greatest_threat(
                 flags: flags | 0x8006,
                 ..walk
             };
-            for candidate_id in world.phobos_falling_down_candidates() {
+            for candidate_id in falling_down_candidates(entities) {
                 if candidate_id == attacker.stable_id {
                     continue;
                 }
@@ -2702,6 +2708,38 @@ fn reaches_from_nearby_cell(
     distance_squared <= range * range
 }
 
+/// `WebDuration=` of the scanner's webbing warhead: Firestorm 2.0
+/// `Evaluate_Object` (`0x0062D516..0x0062D55A`) takes it from GetWeapon(1),
+/// else GetWeapon(0), the first whose warhead webs.
+fn scanner_web_duration(
+    scanner: &GameEntity,
+    scanner_type: &ObjectType,
+    entities: &EntityStore,
+    rules: &RuleSet,
+    interner: &StringInterner,
+) -> Option<i32> {
+    [1, 0]
+        .into_iter()
+        .filter_map(|index| get_weapon(scanner, scanner_type, index, entities, rules, interner))
+        .filter_map(|weapon| rules.weapon_warhead(weapon))
+        .find_map(|warhead| warhead.webby())
+        .map(|web| web.duration)
+}
+
+/// Live entries of the falling tracker, in entity-store order.
+///
+/// The tracker (`Simulation::phobos_falling_down`, `AddUnique` order) is not
+/// part of the store-based scan projection; VERA filters the flags instead,
+/// the same fallback the tracker itself uses when a save load left it empty.
+/// Recorded residual: equal scores tie-break in store order, not `AddUnique`.
+fn falling_down_candidates(entities: &EntityStore) -> Vec<u64> {
+    entities
+        .values()
+        .filter(|entity| entity.is_falling_down())
+        .map(|entity| entity.stable_id())
+        .collect()
+}
+
 /// `TechnoClass::Evaluate_Candidate @ 0x006F7CA0` — the gate ladder, in native
 /// order, followed by the score.
 ///
@@ -3485,7 +3523,14 @@ fn evaluate_candidate(
     // computed and before ThreatAvoidance_Modifier, returning 0
     // (`0x6F894F`) instead of a score.
     if let Some(world) = ctx.fire_world
-        && !world.can_attack_mind_controlled(candidate.stable_id(), ctx.scanner.stable_id())
+        && !crate::sim::capture_manager::can_attack_mind_controlled(
+            world.entities,
+            world.interner,
+            world.alliances,
+            world.session.binary_frame(),
+            candidate.stable_id(),
+            ctx.scanner.stable_id(),
+        )
     {
         return None;
     }

@@ -1147,6 +1147,7 @@ pub(crate) fn can_enter_transport(
             interner,
             alliances,
             ares_tunnels,
+            terrain,
             transport_id,
             passenger_id,
             rules,

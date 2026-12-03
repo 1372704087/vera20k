@@ -910,6 +910,7 @@ pub(crate) fn can_load_query(
     interner: &StringInterner,
     alliances: &HouseAlliances,
     ares_tunnels: &AresTunnels,
+    terrain: Option<&ResolvedTerrainGrid>,
     carrier_id: u64,
     from: u64,
     rules: &RuleSet,
@@ -922,6 +923,7 @@ pub(crate) fn can_load_query(
                 entities,
                 interner,
                 alliances,
+                terrain,
                 carrier_id,
                 Some(from),
                 rules,
@@ -1535,6 +1537,7 @@ fn unit_object_arms(
             &substrate.entities,
             interner,
             alliances,
+            terrain,
             unit,
             sender,
             rules,
@@ -1889,6 +1892,7 @@ pub(crate) fn unit_can_enter_radio(
     entities: &EntityStore,
     interner: &StringInterner,
     alliances: &HouseAlliances,
+    terrain: Option<&ResolvedTerrainGrid>,
     unit: u64,
     sender: Option<u64>,
     rules: &RuleSet,
@@ -1929,7 +1933,7 @@ pub(crate) fn unit_can_enter_radio(
     // Phobos `AmphibiousEnter` in `CanEnterNow` (rewrite of `0x73758A`,
     // `Ext/Techno/Hooks.Transport.cpp:231-253`): a transport on water refuses
     // the boarding query unless the type key, else `[General]`, admits it.
-    if !transport_type.amphibious_enter(rules) && transport_on_water(sim, transport) {
+    if !transport_type.amphibious_enter(rules) && transport_on_water(terrain, transport) {
         return RadioResponse::None;
     }
     // GetCell+1BC -> ground CellClass::Look_up_building_in_cell47C520.
@@ -3445,7 +3449,7 @@ fn techno_repair_tick(
                 .get(sender)
                 .filter(|building| building.category() == EntityCategory::Structure)
         })
-        .and_then(|building| sim.object_type(building.type_ref(), rules))
+        .and_then(|building| interner.object_type(building.type_ref(), rules))
         .map(|depot| (depot.unit_reload, depot.phobos_units_repair));
     if !separate
         && let Some((unit_reload, units)) = depot_units
@@ -3856,8 +3860,19 @@ fn radio_hello(
 #[path = "receive_tests.rs"]
 mod tests;
 
-fn transport_on_water(sim: &Simulation, transport: &crate::sim::game_entity::GameEntity) -> bool {
-    land_type_at(sim, transport.position.rx(), transport.position.ry())
+/// `CellClass+0xEC` Land of the cell at `(rx, ry)`, as a transport's
+/// `GetCell` reads it.
+fn land_type_at(terrain: Option<&ResolvedTerrainGrid>, rx: u16, ry: u16) -> Option<i32> {
+    terrain
+        .and_then(|terrain| terrain.cell(rx, ry))
+        .map(|cell| i32::from(cell.land_type))
+}
+
+fn transport_on_water(
+    terrain: Option<&ResolvedTerrainGrid>,
+    transport: &crate::sim::game_entity::GameEntity,
+) -> bool {
+    land_type_at(terrain, transport.position.rx(), transport.position.ry())
         == Some(i32::from(
             crate::rules::terrain_rules::LandType::Water.as_index(),
         ))

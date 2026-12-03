@@ -801,40 +801,27 @@ pub(crate) fn sensor_visible_to_player(
 /// fully cloaked object on every AI visit: its sensor callback deselects it
 /// unless the player owns it or senses its cell.
 pub(super) fn cloak_field_ai_step(
-    entities: &mut EntityStore,
-    call_follow_ups: &mut CallFollowUps,
-    session: &ScenarioSession,
-    fog: &FogState,
-    lifecycle_outputs: &mut FrameChannel<LifecycleOutput>,
-    houses: &Houses,
+    sim: &mut Simulation,
     id: u64,
+    rules: &RuleSet,
     registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
 ) {
     sim.drain_cloak_anim(id, rules);
     // An object with no cloak runtime is in state 0 and cannot pass
     // CanAutoCloak (`stock_cloak_tick_facts`), so the callback would do
     // nothing for it; skipping it keeps the field lookup out of the AI loop.
-    let Some((owner, cell, state)) = entities.get(id).and_then(|entity| {
+    let Some((owner, cell, state)) = sim.substrate.entities.get(id).and_then(|entity| {
         Some((
             entity.owner(),
             super::lifecycle::object_get_coords_cell(entity)?,
-            entity.cloak()?.state(),
+            entity.cloak.as_ref()?.state(),
         ))
     }) else {
         return;
     };
-    let in_field = || owner_cloak_field_bit(fog, houses, owner, cell.0, cell.1);
+    let in_field = || owner_cloak_field_bit(sim, owner, cell.0, cell.1);
     if (state == 0 && in_field()) || (state == 2 && !in_field()) {
-        sensor_reevaluate_stock_cloak(
-            entities,
-            call_follow_ups,
-            session,
-            fog,
-            lifecycle_outputs,
-            houses,
-            id,
-            registry,
-        );
+        sensor_reevaluate_stock_cloak(sim, id, rules, registry);
     }
 }
 

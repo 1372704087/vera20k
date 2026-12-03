@@ -10,6 +10,7 @@
 
 use super::Particle;
 use super::wind::{SMOKE_WIND_DX, SMOKE_WIND_DY};
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::rules::particle_type::{ParticleBehavesLike, ParticleType};
 use crate::rules::ruleset::RuleSet;
 use crate::sim::entity_store::EntityStore;
@@ -325,7 +326,7 @@ pub(super) fn move_smoke(
     p: &mut Particle,
     pt: &ParticleType,
     wind: i32,
-    sim: &Simulation,
+    terrain: Option<&ResolvedTerrainGrid>,
 ) -> Result<(), super::spark_world::SparkWorldError> {
     // MoveSmoke62D3F0 indexes its eight-entry tables with `[General]
     // WindDirection` unchecked, so a missing key (-1) or a value past 7 reads
@@ -341,7 +342,7 @@ pub(super) fn move_smoke(
         wind_dy.wrapping_mul(pt.wind_effect).wrapping_add(p.drift_y),
         rise,
     );
-    let deck = super::spark_world::smoke_bridge_deck(sim, p.coords)?;
+    let deck = super::spark_world::smoke_bridge_deck(terrain, p.coords)?;
     if deck.is_some_and(|deck| {
         p.coords.z < deck
             && next.z >= deck.wrapping_sub(crate::util::lepton::GROUND_LEVEL_HEIGHT_LEPTONS * 5 / 2)

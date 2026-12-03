@@ -438,7 +438,14 @@ pub(crate) fn should_retaliate(
     // (`0x7089E8`, `Ext/Techno/Hooks.Misc.cpp:621-629`): a freshly
     // mind-controlled source is shielded from the retaliation of houses
     // allied with its original owner.
-    if !world.can_attack_mind_controlled(source_id, victim_id) {
+    if !crate::sim::capture_manager::can_attack_mind_controlled(
+        entity_store,
+        string_interner,
+        alliances,
+        session.binary_frame(),
+        source_id,
+        victim_id,
+    ) {
         return false;
     }
     if human {
@@ -508,7 +515,7 @@ pub(crate) fn should_retaliate(
     if human
         && crate::sim::superweapon::invulnerability::is_invulnerable(
             source.invulnerability.as_ref(),
-            world.session.binary_frame(),
+            session.binary_frame(),
         )
         && !subject
             .weapon_at(subject.weapon_index)

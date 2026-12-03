@@ -2755,7 +2755,7 @@ mod tests {
                 sim.substrate.entities.get(infantry).unwrap(),
                 rules.object("ENGINEER").unwrap(),
                 hut,
-                &live.blocker(hut).unwrap().0,
+                &live.blocker(hut).unwrap().0.facts(),
                 live.terrain().native_cell_identity((16, 15)),
             )
             .unwrap()

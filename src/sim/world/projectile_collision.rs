@@ -948,7 +948,7 @@ mod tests {
     ) -> ProjectileCollisionWorld<'w> {
         ProjectileCollisionWorld {
             terrain,
-            dummy: shared_cell_dummy,
+            dummy: shared_cell_dummy.clone(),
             occupancy,
             entities,
             terrain_objects: terrain_objects.objects(),

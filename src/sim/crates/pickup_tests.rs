@@ -2199,7 +2199,15 @@ fn the_unit_crate_vehicle_cap_global_gates_the_unit_slot() {
     };
     let land = crate::rules::terrain_rules::LandType::Clear.as_index();
     let slot = |sim: &Simulation, rules: &RuleSet, actor: u64| {
-        super::multiplayer_eligible_slot(sim, rules, actor, land, POWERUP_UNIT)
+        super::multiplayer_eligible_slot(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.houses,
+            rules,
+            actor,
+            land,
+            POWERUP_UNIT,
+        )
     };
 
     let (sim, rules, actor) = scene("UnitCrateVehicleCap=0\n");

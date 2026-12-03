@@ -374,7 +374,16 @@ fn a_placed_conyard_node_is_not_open_only_with_the_key() {
             .mark_placed(0);
         let yard_type = rules.building_type_index("YARD").unwrap();
         assert_eq!(
-            find_node(&mut sim, &rules, owner, yard_type, None),
+            find_node(
+                &sim.substrate,
+                &sim.session,
+                &mut sim.houses,
+                sim.map.overlay_grid.as_ref(),
+                &rules,
+                owner,
+                yard_type,
+                None,
+            ),
             expected,
             "{rules_text}"
         );

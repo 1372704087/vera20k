@@ -104,7 +104,6 @@ fn infiltrate(scene: &mut Scene) -> bool {
         },
         rules,
         None,
-        &mut crate::sim::world::FrameEffects::default(),
     );
     sim.infantry_per_cell_building_entry(
         *spy,

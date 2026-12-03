@@ -803,37 +803,54 @@ fn mission_factory_unload(
                 id,
                 18,
             );
-            let _ = set_building_anim_slot(
-                sim.object_placement_scope_depth(),
-                &mut sim.substrate,
-                &mut sim.interner,
-                &sim.building_upgrade_art_names,
-                &mut sim.terrain_objects,
-                &sim.ore_growth_config,
-                &mut sim.ore_growth_state,
-                &sim.session,
-                &mut sim.scenario_rng,
-                &mut sim.native_unique_ids,
-                &mut sim.fog,
-                &mut sim.lifecycle_test_events,
-                &mut sim.sound_events,
-                &mut sim.projectiles,
-                &mut sim.waves,
-                &mut sim.expiry_listeners,
-                &mut sim.map.resolved_terrain,
-                &sim.map.shared_cell_dummy,
-                &mut sim.map.overlay_grid,
-                &mut sim.map.smudge_grid,
-                &mut sim.dirty_cells,
-                &sim.power_states,
-                &mut sim.alpha_shapes,
-                id,
-                8,
-                damaged,
-                false,
-                0,
-                rules,
-            );
+            // Phobos `BuildingClass_Unload_RoofProductionAnim` (`0x44DDF0`/
+            // `0x44DDDE`, `Ext/Building/Hooks.cpp:1188-1205`): a roof-exit
+            // docked unit plays the roof Production anim and skips the stock
+            // PlayAnim; every other unit keeps the stock play.
+            let roof_exit = contact
+                .and_then(|product| sim.substrate.entities.get(product))
+                .and_then(|product| sim.entity_object_type(product, rules))
+                .is_some_and(|product_type| product_type.exits_through_roof());
+            let garrisoned = sim
+                .substrate
+                .entities
+                .get(id)
+                .is_some_and(|building| !building.passenger_role.occupants().is_empty());
+            if roof_exit {
+                sim.play_roof_production_anim(id, damaged, garrisoned, rules);
+            } else {
+                let _ = set_building_anim_slot(
+                    sim.object_placement_scope_depth(),
+                    &mut sim.substrate,
+                    &mut sim.interner,
+                    &sim.building_upgrade_art_names,
+                    &mut sim.terrain_objects,
+                    &sim.ore_growth_config,
+                    &mut sim.ore_growth_state,
+                    &sim.session,
+                    &mut sim.scenario_rng,
+                    &mut sim.native_unique_ids,
+                    &mut sim.fog,
+                    &mut sim.lifecycle_test_events,
+                    &mut sim.sound_events,
+                    &mut sim.projectiles,
+                    &mut sim.waves,
+                    &mut sim.expiry_listeners,
+                    &mut sim.map.resolved_terrain,
+                    &sim.map.shared_cell_dummy,
+                    &mut sim.map.overlay_grid,
+                    &mut sim.map.smudge_grid,
+                    &mut sim.dirty_cells,
+                    &sim.power_states,
+                    &mut sim.alpha_shapes,
+                    id,
+                    8,
+                    damaged,
+                    false,
+                    0,
+                    rules,
+                );
+            }
             //Draw-dirty and activation sound remain presentation dependencies.
         }
         1 => {
@@ -1234,8 +1251,7 @@ fn mission_guard(
             return GuardVisit::Done(if range.is_single() {
                 range.low
             } else {
-                rng
-                    .next_range_i32_inclusive(range.low, range.high)
+                rng.next_range_i32_inclusive(range.low, range.high)
             });
         }
         // `0x004497AF..0x004497DA`: the AARate delay.
@@ -2128,7 +2144,6 @@ fn arm_turret_anim_firing(sim: &mut Simulation, id: u64, rules: &RuleSet) {
         .phobos_turret_anim
         .arm_firing(&mut entity.seldom.phobos_turret_anim, is_low_power);
 }
-
 
 /// BuildingClass::Update's Gattling block once the Techno AI has returned
 /// with the building alive (`0x0043FE5B`; a dead one returns from the Update),

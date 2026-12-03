@@ -900,17 +900,73 @@ fn build_limit_group_reached_refuses_one_more() {
     // owned(GT)=1 -> sum 1 < 2 -> still buildable.
     let (sim, owner) = sim_for(&json!({"owned": [["unit", "GT", 1]]}), &rules);
     assert_eq!(
-        can_build(&sim, &rules, owner, upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            upgrade,
+            true,
+            true
+        ),
         CanBuild::Yes
     );
-    assert!(!check_build_limit(&sim, &rules, owner, upgrade));
+    assert!(!check_build_limit(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.type_tech_levels,
+        &sim.production,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.houses,
+        &sim.trigger_runtime,
+        &sim.ext_modules,
+        &rules,
+        owner,
+        upgrade
+    ));
     // owned(GT)=2 -> sum 2 >= 2 + 1 - 1 -> TemporarilyUnbuildable.
     let (sim, owner) = sim_for(&json!({"owned": [["unit", "GT", 2]]}), &rules);
     assert_eq!(
-        can_build(&sim, &rules, owner, upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            upgrade,
+            true,
+            true
+        ),
         CanBuild::AtLimit
     );
-    assert!(check_build_limit(&sim, &rules, owner, upgrade));
+    assert!(check_build_limit(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.type_tech_levels,
+        &sim.production,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.houses,
+        &sim.trigger_runtime,
+        &sim.ext_modules,
+        &rules,
+        owner,
+        upgrade
+    ));
 
     // The same keys without `PowersUp.Buildings`: the grey-out still caps the
     // type, `CanBuild` does not (the native hook's own guard).
@@ -921,10 +977,38 @@ fn build_limit_group_reached_refuses_one_more() {
         .unwrap();
     let (sim, owner) = sim_for(&json!({"owned": [["unit", "GT", 2]]}), &plain);
     assert_eq!(
-        can_build(&sim, &plain, owner, plain_upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &plain,
+            owner,
+            plain_upgrade,
+            true,
+            true
+        ),
         CanBuild::Yes
     );
-    assert!(check_build_limit(&sim, &plain, owner, plain_upgrade));
+    assert!(check_build_limit(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.type_tech_levels,
+        &sim.production,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.houses,
+        &sim.trigger_runtime,
+        &sim.ext_modules,
+        &plain,
+        owner,
+        plain_upgrade
+    ));
 }
 
 /// Boundary 2: `ExtraLimit` appends a quota to every limit (MaxNum caps it).
@@ -940,11 +1024,39 @@ fn build_limit_group_extra_limit_adds_quota_and_maxnum_caps_it() {
         .unwrap();
     let (sim, owner) = sim_for(&row, &rules);
     assert_eq!(
-        can_build(&sim, &rules, owner, upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            upgrade,
+            true,
+            true
+        ),
         CanBuild::Yes,
         "ExtraLimit appends owned-EX quota so 3 group units are allowed"
     );
-    assert!(!check_build_limit(&sim, &rules, owner, upgrade));
+    assert!(!check_build_limit(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.type_tech_levels,
+        &sim.production,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.houses,
+        &sim.trigger_runtime,
+        &sim.ext_modules,
+        &rules,
+        owner,
+        upgrade
+    ));
 
     // MaxNum=3 caps the appended limit to 3, so the same 3 reach it.
     let capped = build_limit_group_rules(
@@ -956,11 +1068,39 @@ fn build_limit_group_extra_limit_adds_quota_and_maxnum_caps_it() {
         .unwrap();
     let (sim, owner) = sim_for(&row, &capped);
     assert_eq!(
-        can_build(&sim, &capped, owner, upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &capped,
+            owner,
+            upgrade,
+            true,
+            true
+        ),
         CanBuild::AtLimit,
         "MaxNum=3 caps the appended quota so 3 group units reach the limit"
     );
-    assert!(check_build_limit(&sim, &capped, owner, upgrade));
+    assert!(check_build_limit(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.type_tech_levels,
+        &sim.production,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.houses,
+        &sim.trigger_runtime,
+        &sim.ext_modules,
+        &capped,
+        owner,
+        upgrade
+    ));
 }
 
 /// Boundary 3: a queue-only reach greys the cameo regardless of
@@ -983,12 +1123,40 @@ fn build_limit_group_queue_only_reach_greys_but_stays_buildable() {
             .unwrap();
         let (sim, owner) = sim_for(&row, &rules);
         assert_eq!(
-            can_build(&sim, &rules, owner, upgrade, true, true),
+            can_build(
+                &sim.substrate.entities,
+                &sim.interner,
+                &sim.type_tech_levels,
+                &sim.production,
+                &sim.session,
+                &sim.debug_tools,
+                &sim.houses,
+                &sim.trigger_runtime,
+                &sim.ext_modules,
+                &rules,
+                owner,
+                upgrade,
+                true,
+                true
+            ),
             CanBuild::Yes,
             "a queue-only reach stays buildable"
         );
         assert!(
-            check_build_limit(&sim, &rules, owner, upgrade),
+            check_build_limit(
+                &sim.substrate.entities,
+                &sim.interner,
+                &sim.type_tech_levels,
+                &sim.production,
+                &sim.session,
+                &sim.debug_tools,
+                &sim.houses,
+                &sim.trigger_runtime,
+                &sim.ext_modules,
+                &rules,
+                owner,
+                upgrade
+            ),
             "the grey-out counts the queued copy"
         );
     }
@@ -1012,21 +1180,64 @@ fn build_limit_group_paired_nums_ands_and_releases() {
         &rules,
     );
     assert_eq!(
-        can_build(&sim, &rules, owner, upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            upgrade,
+            true,
+            true
+        ),
         CanBuild::AtLimit
     );
     // EX below its slot: the first pass fails; the second pass finds the
     // order's second threshold unmet and releases.
     let (sim, owner) = sim_for(&json!({"owned": [["unit", "GT", 1]]}), &rules);
     assert_eq!(
-        can_build(&sim, &rules, owner, upgrade, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            upgrade,
+            true,
+            true
+        ),
         CanBuild::Yes
     );
     // The grey-out's own multi-limit formula is `owned * (Factor - limit)`
     // (`ReachedBuildLimit:1142`); with Factor == limit every slot contributes
     // 0 and the group reads reached even at zero owned. Kept as the native
     // defect rather than the CanBuild answer.
-    assert!(check_build_limit(&sim, &rules, owner, upgrade));
+    assert!(check_build_limit(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.type_tech_levels,
+        &sim.production,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.houses,
+        &sim.trigger_runtime,
+        &sim.ext_modules,
+        &rules,
+        owner,
+        upgrade
+    ));
 }
 
 /// Phobos `BuildingTypeExt::CanUpgrade`
@@ -1102,7 +1313,22 @@ fn powers_up_buildings_build_limit_counts_every_host() {
         "one installed slot on each declared host"
     );
     assert_eq!(
-        can_build(&sim, &rules, owner, upgrade_type, true, true),
+        can_build(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            upgrade_type,
+            true,
+            true
+        ),
         CanBuild::AtLimit,
         "BuildLimit=2 is reached only when both hosts count"
     );
@@ -1128,7 +1354,20 @@ fn build_limit_group_reach_prunes_the_excess_queue() {
     let (mut sim, owner) = sim_for(&row, &rules);
     let upgrade = rules.object("UPG").unwrap().clone();
     assert!(
-        check_build_limit(&sim, &rules, owner, &upgrade),
+        check_build_limit(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.type_tech_levels,
+            &sim.production,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.houses,
+            &sim.trigger_runtime,
+            &sim.ext_modules,
+            &rules,
+            owner,
+            &upgrade
+        ),
         "owned GT=2 reaches Nums=2"
     );
     assert_eq!(
@@ -1168,7 +1407,20 @@ fn build_limit_group_tail_prune_follows_not_buildable_if_queue_match() {
         let upgrade = rules.object("UPG").unwrap().clone();
         let (mut sim, owner) = sim_for(&row, &rules);
         assert!(
-            check_build_limit(&sim, &rules, owner, &upgrade),
+            check_build_limit(
+                &sim.substrate.entities,
+                &sim.interner,
+                &sim.type_tech_levels,
+                &sim.production,
+                &sim.session,
+                &sim.debug_tools,
+                &sim.houses,
+                &sim.trigger_runtime,
+                &sim.ext_modules,
+                &rules,
+                owner,
+                &upgrade
+            ),
             "the grey-out still reaches without the flag"
         );
         phobos_trim_build_limit_group_queue(&mut sim, &rules, owner, &upgrade);

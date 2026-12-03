@@ -563,6 +563,44 @@ mod tests {
     use crate::rules::{art_data::ArtRegistry, ini_parser::IniFile};
     use crate::sim::{game_entity::GameEntity, timer::CdTimer};
 
+    impl crate::sim::world::Simulation {
+        fn apply_building_anim_power_for_test(
+            &mut self,
+            id: u64,
+            restoring: bool,
+            rules: &RuleSet,
+        ) {
+            apply_building_anim_power(
+                self.object_placement_scope_depth(),
+                &mut self.substrate,
+                &mut self.interner,
+                &self.building_upgrade_art_names,
+                &mut self.terrain_objects,
+                &self.ore_growth_config,
+                &mut self.ore_growth_state,
+                &self.session,
+                &mut self.scenario_rng,
+                &mut self.native_unique_ids,
+                &mut self.fog,
+                &mut self.lifecycle_test_events,
+                &mut self.sound_events,
+                &mut self.projectiles,
+                &mut self.waves,
+                &mut self.expiry_listeners,
+                &mut self.map.resolved_terrain,
+                &self.map.shared_cell_dummy,
+                &mut self.map.overlay_grid,
+                &mut self.map.smudge_grid,
+                &mut self.dirty_cells,
+                &self.power_states,
+                &mut self.alpha_shapes,
+                id,
+                restoring,
+                rules,
+            );
+        }
+    }
+
     fn rules(strength: i32, extra: &str) -> RuleSet {
         let mut text = String::from("[B]\n");
         let keys = [
@@ -1399,7 +1437,7 @@ mod tests {
                 .runtime_mut_for_test()
                 .paused
         };
-        sim.apply_building_anim_power(id, false, &rules);
+        sim.apply_building_anim_power_for_test(id, false, &rules);
         assert!(paused(&mut sim), "the online loss pauses the powered anim");
 
         sim.substrate
@@ -1408,13 +1446,13 @@ mod tests {
             .unwrap()
             .set_temporal_for_test(TemporalState::warped_by_for_test(99));
         rules.phobos_globals.temporal_kill_powered_anim = false;
-        sim.apply_building_anim_power(id, true, &rules);
+        sim.apply_building_anim_power_for_test(id, true, &rules);
         assert!(
             paused(&mut sim),
             "a warped building skips the resume while the key says no"
         );
         rules.phobos_globals.temporal_kill_powered_anim = true;
-        sim.apply_building_anim_power(id, true, &rules);
+        sim.apply_building_anim_power_for_test(id, true, &rules);
         assert!(!paused(&mut sim), "the constructor default resumes it");
     }
 }

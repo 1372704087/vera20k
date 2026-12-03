@@ -22,6 +22,7 @@ use crate::sim::projectile::ProjectileStore;
 use crate::sim::rng::SimRng;
 use crate::sim::scenario_session::ScenarioSession;
 use crate::sim::smudge_grid::SmudgeGrid;
+use crate::sim::storage_class::StorageAmounts;
 use crate::sim::terrain_object::TerrainObjectStore;
 use crate::sim::vision::FogState;
 use crate::sim::wave::WaveStore;
@@ -32,7 +33,6 @@ use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::SimSoundEvent;
 use crate::sim::world::gated::LifecycleTestEvents;
 use crate::util::native_x87::{MaskedX87Chop53 as X87, NativeF32Bits, NativeF64Bits};
-use crate::sim::storage_class::StorageAmounts;
 
 /// Four retained Techno StorageClass float slots and Building's last refinery
 /// tier+6F0. Building load reads the raw body; placement construction preserves
@@ -465,6 +465,39 @@ mod tests {
     use super::*;
     use crate::rules::{art_data::ArtRegistry, ini_parser::IniFile};
     use crate::sim::game_entity::GameEntity;
+
+    impl crate::sim::world::Simulation {
+        fn update_building_storage_anims_for_test(&mut self, id: u64, rules: &RuleSet) {
+            update_building_storage_anims(
+                self.object_placement_scope_depth(),
+                &mut self.substrate,
+                &mut self.interner,
+                &self.building_upgrade_art_names,
+                &mut self.terrain_objects,
+                &self.ore_growth_config,
+                &mut self.ore_growth_state,
+                &self.session,
+                &mut self.scenario_rng,
+                &mut self.native_unique_ids,
+                &mut self.fog,
+                &mut self.lifecycle_test_events,
+                &mut self.sound_events,
+                &mut self.projectiles,
+                &mut self.waves,
+                &self.houses,
+                &mut self.expiry_listeners,
+                &mut self.map.resolved_terrain,
+                &self.map.shared_cell_dummy,
+                &mut self.map.overlay_grid,
+                &mut self.map.smudge_grid,
+                &mut self.dirty_cells,
+                &self.power_states,
+                &mut self.alpha_shapes,
+                id,
+                rules,
+            );
+        }
+    }
     fn rules(capacity: i32, silo: bool) -> RuleSet {
         let ini = IniFile::from_str(&format!(
             "[BuildingTypes]\n0=B\n[B]\nStrength=100\nStorage={capacity}\nRefinery={}\n[Animations]\n0=N\n1=D\n",
@@ -830,7 +863,7 @@ mod tests {
             let rules = phobos_refinery_rules(use_normal);
             let mut sim = Simulation::new();
             let id = phobos_refinery_entity(&mut sim, 1000.0);
-            sim.update_building_storage_anims(id, &rules);
+            sim.update_building_storage_anims_for_test(id, &rules);
             let art = &sim.entities().get(id).unwrap().building_art;
             // 0x450D50..0x450D91 runs before both arms: the key does not
             // disable SiloDamage.

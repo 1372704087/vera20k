@@ -14,8 +14,10 @@ use crate::sim::entity_store::EntityStore;
 use crate::sim::ext_modules::modifiers::set_body_rot;
 use crate::sim::game_entity::attach_effect::reset_self_attach_effect_for_type_change;
 use crate::sim::house_tracking::HouseTracking;
+use crate::sim::intern::InternedId;
 use crate::sim::intern::StringInterner;
 use crate::sim::movement::jumpjet_movement::jumpjet_move_to;
+use crate::sim::mission::MissionId;
 use crate::sim::movement::locomotor::LocomotorState;
 use crate::sim::movement::{FacingClass, ground_pose};
 use crate::sim::temporal::temporal_clear_linked_list;
@@ -138,6 +140,7 @@ impl Simulation {
             return false;
         };
         let old_type = actor.type_ref();
+        let new_type = self.interner.intern(&destination.id);
         let Some(source) = entity_object_type(&self.interner, actor, rules) else {
             return false;
         };

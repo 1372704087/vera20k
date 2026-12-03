@@ -2549,6 +2549,7 @@ impl crate::sim::world::Simulation {
             &self.trigger_runtime,
             id,
             rules,
+            &mut FrameEffects::default(),
         );
     }
 }

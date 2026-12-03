@@ -78,6 +78,7 @@ impl BuildingUpgradeArtNames {
 
 #[cfg(all(test, tests_sim_a_b))]
 mod tests {
+    use super::can_install_building_upgrade;
     use super::*;
     use crate::rules::ini_parser::IniFile;
     use crate::sim::game_entity::GameEntity;
@@ -972,7 +973,14 @@ mod phobos_powers_up_sim_tests {
         upgrade: u64,
         owner: InternedId,
     ) -> bool {
-        sim.can_install_building_upgrade(host, rules.object("UPGRADE").unwrap(), owner, rules)
+        can_install_building_upgrade(
+            &sim.substrate.entities,
+            &sim.interner,
+            host,
+            rules.object("UPGRADE").unwrap(),
+            owner,
+            rules,
+        )
     }
 
     use crate::sim::intern::InternedId;

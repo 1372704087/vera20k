@@ -63,8 +63,7 @@ impl Simulation {
         };
         // Phobos `AircraftExt::PlaceReinforcementAircraft` (`Ext/Aircraft/Body.cpp:63`)
         // reads the target's `GetCoords`, not its cell.
-        let target_leptons =
-            ground_pose::object_get_coords(target_entity, self.resolved_terrain());
+        let target_leptons = ground_pose::object_get_coords(target_entity, self.resolved_terrain());
         let (authored, waypoint) = self.houses.get(&house_id).map_or((-1, 0), |house| {
             (house.authored_edge(), house.waypoint_edge())
         });
@@ -170,6 +169,7 @@ impl Simulation {
 
 #[cfg(all(test, tests_sim_world_a_b))]
 mod tests {
+    use super::aircraft_edge_cell;
     use super::*;
     use crate::map::playfield::PlayfieldBounds;
     use crate::sim::world::edge_cell::Edge;

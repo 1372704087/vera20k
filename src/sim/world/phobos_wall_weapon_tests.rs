@@ -57,13 +57,15 @@ fn fixture(
 }
 
 fn map_enemy_wall(sim: &mut Simulation) {
-    sim.map.overlay_grid
+    sim.map
+        .overlay_grid
         .as_mut()
         .unwrap()
         .place_overlay(16, 15, 2, 0);
     sim.overlay_cell_mut_for_test(16, 15).overlay_id = Some(2);
     let enemy = sim.intern("Russians");
-    sim.map.overlay_grid
+    sim.map
+        .overlay_grid
         .as_mut()
         .unwrap()
         .set_wall_owner(16, 15, enemy);
@@ -76,11 +78,33 @@ fn entry(
     id: u64,
 ) -> Result<u8, String> {
     let cell = sim
-        .map.resolved_terrain
+        .map
+        .resolved_terrain
         .as_ref()
         .unwrap()
         .native_cell_identity((16, 15));
-    sim.foot_can_enter(id, cell, InfantryEntryArgs::REPAIR, rules)
+    foot_can_enter(
+        sim.playfield_bounds(),
+        sim.object_placement_scope_depth(),
+        &sim.substrate.occupancy,
+        &sim.substrate.raw_cell_occupation,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        &sim.debug_tools,
+        &sim.fog,
+        &sim.house_alliances,
+        &sim.team_script_vm,
+        &sim.houses,
+        sim.map.resolved_terrain.as_ref(),
+        sim.map.overlay_grid.as_ref(),
+        &sim.ares_firestorm,
+        id,
+        cell,
+        InfantryEntryArgs::REPAIR,
+        rules,
+    )
 }
 
 /// Unit `0x73F495`: the secondary answers the wall only under the key.

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::rules::{ini_parser::IniFile, ruleset::RuleSet};
+use crate::sim::combat::destruction_effects::unit_sinks_on_death;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::house_state::HouseState;
 use crate::sim::movement::ShipLocomotionRuntime;
@@ -675,7 +676,8 @@ fn phobos_sink_speed_replaces_the_stock_five_leptons() {
 fn phobos_sinkable_overrides_the_type_property_gate() {
     fn force_water(sim: &mut Simulation) {
         let cell = sim
-            .map.resolved_terrain
+            .map
+            .resolved_terrain
             .as_mut()
             .expect("fixture terrain")
             .cell_mut_for_test(113, 59)
@@ -685,19 +687,49 @@ fn phobos_sinkable_overrides_the_type_property_gate() {
     let (mut sim, rules, id) = fixture(0);
     force_water(&mut sim);
     assert!(
-        sim.unit_sinks_on_death(&rules, id),
+        unit_sinks_on_death(
+            &sim.substrate.entities,
+            &sim.interner,
+            sim.map.resolved_terrain.as_ref(),
+            &rules,
+            id
+        ),
         "the stock naval, heavy, in-water hull sinks"
     );
     let (mut sim, rules, id) = fixture_with("", "Sinkable=no\n", true, 0);
     force_water(&mut sim);
-    assert!(!sim.unit_sinks_on_death(&rules, id), "forced no");
+    assert!(
+        !unit_sinks_on_death(
+            &sim.substrate.entities,
+            &sim.interner,
+            sim.map.resolved_terrain.as_ref(),
+            &rules,
+            id
+        ),
+        "forced no"
+    );
     let (mut sim, rules, id) = fixture_with("", "Sinkable=yes\n", false, 0);
     force_water(&mut sim);
     assert!(
-        sim.unit_sinks_on_death(&rules, id),
+        unit_sinks_on_death(
+            &sim.substrate.entities,
+            &sim.interner,
+            sim.map.resolved_terrain.as_ref(),
+            &rules,
+            id
+        ),
         "forced yes skips the type-property gate"
     );
     let (mut sim, rules, id) = fixture_with("Sinkable=no\n", "", true, 0);
     force_water(&mut sim);
-    assert!(!sim.unit_sinks_on_death(&rules, id), "global fallback");
+    assert!(
+        !unit_sinks_on_death(
+            &sim.substrate.entities,
+            &sim.interner,
+            sim.map.resolved_terrain.as_ref(),
+            &rules,
+            id
+        ),
+        "global fallback"
+    );
 }

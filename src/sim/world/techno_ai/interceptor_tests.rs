@@ -4,6 +4,7 @@
 use super::*;
 use crate::rules::ini_parser::IniFile;
 use crate::sim::combat::TargetKind;
+use crate::sim::movement::owns_foot_approach;
 use crate::sim::projectile::{
     ProjectileCollisionPolicy, ProjectileCoord, ProjectileDetonationReason, ProjectilePayload,
     ProjectileSpawn, ProjectileTarget, ProjectileTrajectory, ProjectileVelocity,
@@ -747,7 +748,15 @@ fn a_foot_interceptor_approaches_the_bullets_cell() {
         ),
     );
     assert!(
-        sim.owns_foot_approach(interceptor, &rules),
+        owns_foot_approach(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            sim.map.zone_grid.as_ref(),
+            &sim.map.resolved_terrain,
+            interceptor,
+            &rules
+        ),
         "a live bullet target is approachable"
     );
     let destination = sim

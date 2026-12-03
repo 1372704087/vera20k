@@ -4,6 +4,7 @@
 //! dormant; and retail Dustbowl runs of a Pillbox and a Sentry Gun through
 //! the production frame (ignored: they need the retail install).
 
+use crate::sim::anim_class::spawn::anim_stage_and_frames;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -1107,13 +1108,17 @@ fn turret_anim_frame_uses_body_shape_low_power_and_requires_a_turret() {
     update_turret_anim_frame(&mut sim, building, &rules);
     // bucket 8 -> BodyShape 20; low-power idle block starts at 32 * IdleFrames.
     assert_eq!(
-        sim.anim_stage_and_frames(anim, &rules).unwrap().0,
+        anim_stage_and_frames(&sim.substrate.anims, &sim.interner, anim, &rules)
+            .unwrap()
+            .0,
         32 + 20,
         "BodyShape permutation plus the LowPowerIdle block"
     );
     update_turret_anim_frame(&mut sim, no_turret, &rules);
     assert_eq!(
-        sim.anim_stage_and_frames(other, &rules).unwrap().0,
+        anim_stage_and_frames(&sim.substrate.anims, &sim.interner, other, &rules)
+            .unwrap()
+            .0,
         7,
         "a Turret=no host never reaches GetTurretFrame"
     );
@@ -1169,7 +1174,9 @@ Foundation=1x1
     entity.body_facing.snap(0x4000, FRAME);
     update_native_turret_anim_frame(&mut sim, building, &rules);
     assert_eq!(
-        sim.anim_stage_and_frames(anim, &rules).unwrap().0,
+        anim_stage_and_frames(&sim.substrate.anims, &sim.interner, anim, &rules)
+            .unwrap()
+            .0,
         20,
         "facing bucket 8 takes BodyShape 20"
     );

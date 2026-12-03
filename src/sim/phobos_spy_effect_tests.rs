@@ -7,6 +7,7 @@ use crate::sim::components::{DriveCoord, NavTargetRef};
 use crate::sim::intern::InternedId;
 use crate::sim::mission::{MissionId, MissionType};
 use crate::sim::superweapon::SuperWeaponInstance;
+use crate::sim::world::Simulation;
 
 const RULES_HEAD: &str = "[General]\nSpyMoneyStealPercent=0\n\
     [InfantryTypes]\n0=SPY\n\

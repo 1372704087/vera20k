@@ -4,6 +4,7 @@
 //! (`Ext/Techno/Body.Internal.cpp:275-299`) reads the instance fields the
 //! action writes.
 use super::*;
+use crate::sim::trigger_runtime::lifecycle::attach_object_trigger_tag;
 
 const RULES: &str = "\
 [InfantryTypes]
@@ -117,7 +118,13 @@ fn action_600_retypes_the_crate_of_a_tagged_techno() {
     let victim = sim
         .spawn_object("GIFT", "Americans", 10, 10, 0, &rules)
         .expect("victim");
-    sim.attach_object_trigger_tag(victim, Some("TAG"));
+    attach_object_trigger_tag(
+        &sim.session,
+        &mut sim.scenario_rng,
+        &mut sim.trigger_runtime,
+        victim,
+        Some("TAG"),
+    );
 
     fire(&mut sim, &rules);
 
@@ -156,7 +163,13 @@ fn action_600_with_zero_suppresses_the_type_key() {
     let victim = sim
         .spawn_object("GIFT", "Americans", 10, 10, 0, &rules)
         .expect("victim");
-    sim.attach_object_trigger_tag(victim, Some("TAG"));
+    attach_object_trigger_tag(
+        &sim.session,
+        &mut sim.scenario_rng,
+        &mut sim.trigger_runtime,
+        victim,
+        Some("TAG"),
+    );
 
     // The type key alone would place a crate.
     assert!(
@@ -199,7 +212,13 @@ fn action_600_leaves_an_untagged_techno_on_its_type_key() {
     let plain = sim
         .spawn_object("GIFT", "Americans", 20, 20, 0, &rules)
         .expect("plain victim");
-    sim.attach_object_trigger_tag(tagged, Some("TAG"));
+    attach_object_trigger_tag(
+        &sim.session,
+        &mut sim.scenario_rng,
+        &mut sim.trigger_runtime,
+        tagged,
+        Some("TAG"),
+    );
 
     fire(&mut sim, &rules);
 

@@ -45,13 +45,55 @@ fn balloon_hover_pathing_fix_lets_an_airborne_balloon_enter_an_occupied_cell() {
     let (sim, rules, balloon, _) = scene(true, true, true, true);
     let cell = Cell::Real(10 * 32 + 20);
     assert_eq!(
-        sim.foot_can_enter(balloon, cell, InfantryEntryArgs::REPAIR, &rules),
+        foot_can_enter(
+            sim.playfield_bounds(),
+            sim.object_placement_scope_depth(),
+            &sim.substrate.occupancy,
+            &sim.substrate.raw_cell_occupation,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.fog,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &sim.ares_firestorm,
+            balloon,
+            cell,
+            InfantryEntryArgs::REPAIR,
+            &rules
+        ),
         Ok(0)
     );
 
     let (sim, rules, balloon, _) = scene(false, true, true, true);
     assert_ne!(
-        sim.foot_can_enter(balloon, cell, InfantryEntryArgs::REPAIR, &rules),
+        foot_can_enter(
+            sim.playfield_bounds(),
+            sim.object_placement_scope_depth(),
+            &sim.substrate.occupancy,
+            &sim.substrate.raw_cell_occupation,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.fog,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &sim.ares_firestorm,
+            balloon,
+            cell,
+            InfantryEntryArgs::REPAIR,
+            &rules
+        ),
         Ok(0)
     );
 }
@@ -83,7 +125,23 @@ fn balloon_hover_pathing_fix_admits_an_airborne_balloons_approach_cell() {
 fn balloon_hover_pathing_fix_requires_an_airborne_balloon_type() {
     let (mut sim, rules, grounded, cell) = scene(true, true, false, true);
     assert_ne!(
-        sim.foot_can_enter(
+        foot_can_enter(
+            sim.playfield_bounds(),
+            sim.object_placement_scope_depth(),
+            &sim.substrate.occupancy,
+            &sim.substrate.raw_cell_occupation,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.fog,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &sim.ares_firestorm,
             grounded,
             Cell::Real(10 * 32 + 20),
             InfantryEntryArgs::REPAIR,
@@ -102,7 +160,23 @@ fn balloon_hover_pathing_fix_requires_an_airborne_balloon_type() {
 
     let (sim, rules, tank, _) = scene(true, false, true, true);
     assert_ne!(
-        sim.foot_can_enter(
+        foot_can_enter(
+            sim.playfield_bounds(),
+            sim.object_placement_scope_depth(),
+            &sim.substrate.occupancy,
+            &sim.substrate.raw_cell_occupation,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &sim.debug_tools,
+            &sim.fog,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &sim.ares_firestorm,
             tank,
             Cell::Real(10 * 32 + 20),
             InfantryEntryArgs::REPAIR,

@@ -11,6 +11,7 @@ use crate::sim::mission::state::MissionTestFixture;
 use crate::sim::mission::{MissionDispatchTimer, MissionId, MissionType};
 use crate::sim::movement::locomotor::MovementLayer;
 use crate::sim::world::FrameEffects;
+use crate::sim::world::entry_click_action;
 
 fn fixture(grinder_lines: &str) -> (Simulation, RuleSet) {
     let ini = crate::sim::arena_fixture::clear_ground_ini(&format!(
@@ -221,7 +222,9 @@ fn grinding_extras_accumulate_the_refund_and_fire_the_type_weapon() {
         .sound_events()
         .iter()
         .filter_map(|event| match event {
-            crate::sim::world::SimSoundEvent::VocAt { sound_id, .. } => Some(sound_id.name_in(&rules)),
+            crate::sim::world::SimSoundEvent::VocAt { sound_id, .. } => {
+                Some(sound_id.name_in(&rules))
+            }
             _ => None,
         })
         .collect();
@@ -260,7 +263,21 @@ fn grinding_click_rows_answer_no_enter_for_a_refused_grinder() {
     sim.session
         .set_current_house_for_test(Some(sim.substrate.entities.get(tank).unwrap().owner()));
     assert_eq!(
-        sim.entry_click_action(tank, grinder, EntryBaseAction::Select, false, &rules),
+        entry_click_action(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.session,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            &sim.ares_tunnels,
+            tank,
+            grinder,
+            EntryBaseAction::Select,
+            false,
+            &rules
+        ),
         Some(EntryClickAction::NoEnter)
     );
 
@@ -274,16 +291,58 @@ fn grinding_click_rows_answer_no_enter_for_a_refused_grinder() {
     sim.session
         .set_current_house_for_test(Some(sim.substrate.entities.get(civ).unwrap().owner()));
     assert_eq!(
-        sim.entry_click_action(civ, grinder, EntryBaseAction::Select, false, &rules),
+        entry_click_action(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.session,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            &sim.ares_tunnels,
+            civ,
+            grinder,
+            EntryBaseAction::Select,
+            false,
+            &rules
+        ),
         Some(EntryClickAction::Grind)
     );
     let tank = spawn(&mut sim, &rules, "TANK", "Russians", 10, 13);
     assert_eq!(
-        sim.entry_click_action(tank, grinder, EntryBaseAction::Select, false, &rules),
+        entry_click_action(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.session,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            &sim.ares_tunnels,
+            tank,
+            grinder,
+            EntryBaseAction::Select,
+            false,
+            &rules
+        ),
         Some(EntryClickAction::Grind)
     );
     assert_eq!(
-        sim.entry_click_action(tank, grinder, EntryBaseAction::Select, true, &rules),
+        entry_click_action(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.session,
+            &sim.house_alliances,
+            &sim.team_script_vm,
+            &sim.houses,
+            &sim.ares_tunnels,
+            tank,
+            grinder,
+            EntryBaseAction::Select,
+            true,
+            &rules
+        ),
         None,
         "the force-fire key skips the building row"
     );
@@ -312,7 +371,9 @@ fn a_non_grinding_building_never_runs_the_grinding_extras() {
         .sound_events()
         .iter()
         .filter_map(|event| match event {
-            crate::sim::world::SimSoundEvent::VocAt { sound_id, .. } => Some(sound_id.name_in(&rules)),
+            crate::sim::world::SimSoundEvent::VocAt { sound_id, .. } => {
+                Some(sound_id.name_in(&rules))
+            }
             _ => None,
         })
         .collect();
@@ -346,7 +407,13 @@ fn mission_eaten_clears_a_destination_the_grinder_type_refuses() {
             .nav_com()
             .is_some()
     );
-    crate::sim::mission::eaten::mission_eaten(&mut sim, &rules, None, civ, &mut FrameEffects::default());
+    crate::sim::mission::eaten::mission_eaten(
+        &mut sim,
+        &rules,
+        None,
+        civ,
+        &mut FrameEffects::default(),
+    );
     assert_eq!(
         sim.entities().get(civ).unwrap().navigation.nav_com(),
         None,

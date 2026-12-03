@@ -68,7 +68,14 @@ fn place(sim: &mut Simulation, rules: &RuleSet, kind: &str, rx: u16, ry: u16) ->
     let id = sim
         .spawn_object(kind, "Americans", rx, ry, 0, rules)
         .expect("the fixture type spawns");
-    sim.house_added_to_game(id, rules);
+    house_added_to_game(
+        &mut sim.substrate.entities,
+        &sim.interner,
+        &mut sim.houses,
+        &mut sim.power_states,
+        id,
+        rules,
+    );
     id
 }
 

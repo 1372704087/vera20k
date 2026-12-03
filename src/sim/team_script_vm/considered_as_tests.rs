@@ -5,6 +5,7 @@
 use super::*;
 use crate::rules::ini_parser::IniFile;
 use crate::rules::ruleset::RuleSet;
+use crate::sim::team_script_vm::membership::{team_can_add, team_remove_member};
 use crate::sim::world::Simulation;
 
 fn rules(considered_as: Option<&str>) -> RuleSet {
@@ -101,20 +102,62 @@ fn the_key_reads_a_type_name_list_and_an_unset_type_keeps_it_empty() {
 #[test]
 fn a_considered_type_fills_the_task_force_slot() {
     let (mut sim, rules, team, tank) = scene(Some("HTNK"));
-    assert_eq!(sim.team_can_add(team, tank, false, &rules), Some(0));
+    assert_eq!(
+        team_can_add(
+            sim.object_placement_scope_depth(),
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.team_script_vm,
+            team,
+            tank,
+            false,
+            &rules
+        ),
+        Some(0)
+    );
 
     let (mut sim, rules, team, tank) = scene(Some("htnk"));
     assert_eq!(
-        sim.team_can_add(team, tank, false, &rules),
+        team_can_add(
+            sim.object_placement_scope_depth(),
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.team_script_vm,
+            team,
+            tank,
+            false,
+            &rules
+        ),
         Some(0),
         "native type lookup is case-insensitive"
     );
 
     let (mut sim, rules, team, tank) = scene(None);
-    assert_eq!(sim.team_can_add(team, tank, false, &rules), None);
+    assert_eq!(
+        team_can_add(
+            sim.object_placement_scope_depth(),
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.team_script_vm,
+            team,
+            tank,
+            false,
+            &rules
+        ),
+        None
+    );
     let (mut sim, rules, team, tank) = scene(Some("SMCV"));
     assert_eq!(
-        sim.team_can_add(team, tank, false, &rules),
+        team_can_add(
+            sim.object_placement_scope_depth(),
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.team_script_vm,
+            team,
+            tank,
+            false,
+            &rules
+        ),
         None,
         "an unrelated listed type does not fill the HTNK entry"
     );
@@ -149,7 +192,19 @@ fn liberating_a_considered_member_frees_its_slot() {
         state.slot_counts[0], 0,
         "the liberate scan found the HTNK slot"
     );
-    assert_eq!(sim.team_can_add(team, tank, false, &rules), Some(0));
+    assert_eq!(
+        team_can_add(
+            sim.object_placement_scope_depth(),
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.team_script_vm,
+            team,
+            tank,
+            false,
+            &rules
+        ),
+        Some(0)
+    );
 }
 
 /// `TeamClass::Get_Needed_Types` (`0x6EF4D0`, hook `0x6EF57F`) subtracts a

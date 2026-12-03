@@ -6,6 +6,7 @@
 //! ART is involved.
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::TargetKind;
+use crate::sim::mission::mega_mission::mega_mission;
 use crate::sim::mission::{MissionId, MissionType};
 use crate::sim::world::{ObjectAiCtx, Simulation};
 
@@ -84,7 +85,7 @@ fn follow_hands_the_object_to_the_nearest_friendly_attack_mover() {
         "SetArchiveTarget names the followed object"
     );
     assert_eq!(
-        sim.mega_mission(follower),
+        mega_mission(&sim.substrate.entities, follower),
         MegaMission::default(),
         "ClearMegaMissionData empties the order in the follow arm"
     );
@@ -113,7 +114,7 @@ fn without_the_key_the_native_arrival_body_keeps_the_attack_move() {
     );
     assert_eq!(entity.archive_target(), None);
     assert_eq!(
-        sim.mega_mission(follower).destination(),
+        mega_mission(&sim.substrate.entities, follower).destination(),
         Some(TargetKind::Cell(20, 10)),
         "the attack move is still in force"
     );
@@ -146,7 +147,7 @@ fn a_leader_at_six_followers_is_skipped_but_the_order_still_ends() {
         "the no-candidate arm queues no new mission"
     );
     assert_eq!(
-        sim.mega_mission(follower),
+        mega_mission(&sim.substrate.entities, follower),
         MegaMission::default(),
         "`ClearMegaMissionData()` runs in the no-candidate arm too"
     );

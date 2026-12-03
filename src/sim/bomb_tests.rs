@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::rules::ini_parser::IniFile;
+use crate::sim::bomb::bomb_attach;
 use crate::sim::command::{Command, CommandEnvelope};
 use crate::sim::game_entity::GameEntity;
 use crate::sim::house_state::HouseState;
@@ -1198,7 +1199,19 @@ fn ivan_bomb_attach_to_center_moves_the_blast_off_the_buildings_location() {
         let before = entity(&sim, building);
         let stock = object_location(before, sim.map.resolved_terrain.as_ref());
         let center = object_get_coords(before, sim.map.resolved_terrain.as_ref());
-        sim.bomb_attach(ivan, Some(building), None, rules);
+        bomb_attach(
+            &mut sim.substrate,
+            &sim.interner,
+            &sim.house_alliances,
+            &mut sim.sound_events,
+            sim.map.resolved_terrain.as_ref(),
+            &mut sim.bombs,
+            sim.session.binary_frame(),
+            ivan,
+            Some(building),
+            None,
+            rules,
+        );
         let blast = Simulation::take_bomb_blast(
             &sim.interner,
             &sim.session,
@@ -1244,8 +1257,32 @@ fn ivan_bomb_detonate_cuts_only_the_hit_targets_fuse() {
     let hit = spawn(&mut sim, &rules, "HTNK", "Russians", 12, 10);
     let other = spawn(&mut sim, &rules, "HTNK", "Russians", 16, 10);
     sim.session.set_binary_frame_for_test(100);
-    sim.bomb_attach(ivan, Some(hit), None, &rules);
-    sim.bomb_attach(ivan, Some(other), None, &rules);
+    bomb_attach(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.house_alliances,
+        &mut sim.sound_events,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.bombs,
+        sim.session.binary_frame(),
+        ivan,
+        Some(hit),
+        None,
+        &rules,
+    );
+    bomb_attach(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.house_alliances,
+        &mut sim.sound_events,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.bombs,
+        sim.session.binary_frame(),
+        ivan,
+        Some(other),
+        None,
+        &rules,
+    );
     assert_eq!(bomb(&sim, hit).unwrap().end_frame, 550, "IvanTimedDelay on");
     let warhead = rules.warhead("IvanDet").unwrap();
     assert!(warhead.phobos_ivan_bomb_detonate, "the key is parsed");
@@ -1282,9 +1319,45 @@ fn ivan_bomb_detonate_filters_affect_types_and_the_invoker() {
     let foreign_type = spawn(&mut sim, &rules, "HTNK", "Russians", 12, 10);
     let foreign_planter = spawn(&mut sim, &rules, "HTNK", "Russians", 14, 10);
     sim.session.set_binary_frame_for_test(100);
-    sim.bomb_attach(ivan_planter, Some(own), None, &rules);
-    sim.bomb_attach(scout_planter, Some(foreign_type), None, &rules);
-    sim.bomb_attach(ivan_planter, Some(foreign_planter), None, &rules);
+    bomb_attach(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.house_alliances,
+        &mut sim.sound_events,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.bombs,
+        sim.session.binary_frame(),
+        ivan_planter,
+        Some(own),
+        None,
+        &rules,
+    );
+    bomb_attach(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.house_alliances,
+        &mut sim.sound_events,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.bombs,
+        sim.session.binary_frame(),
+        scout_planter,
+        Some(foreign_type),
+        None,
+        &rules,
+    );
+    bomb_attach(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.house_alliances,
+        &mut sim.sound_events,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.bombs,
+        sim.session.binary_frame(),
+        ivan_planter,
+        Some(foreign_planter),
+        None,
+        &rules,
+    );
 
     let warhead = rules.warhead("IvanDetIvanInvoker").unwrap();
     assert_eq!(

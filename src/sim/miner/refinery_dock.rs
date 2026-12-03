@@ -432,7 +432,7 @@ fn unload_dumping(
             building,
         );
         let drained = substrate
-            .update_miner(id, |miner| drain_first_slot(&mut miner.cargo))
+            .update_miner(id, |miner| drain_first_slot(&mut miner.cargo, None))
             .flatten();
         if let Some((slot, bales)) = drained {
             pay_refinery_owner(

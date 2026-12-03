@@ -600,7 +600,7 @@ impl Simulation {
             let reaches = {
                 let world = super::projectile_collision::ProjectileCollisionWorld {
                     terrain: self.map.resolved_terrain.as_ref(),
-                    dummy: &shared_cell_dummy,
+                    dummy: shared_cell_dummy,
                     occupancy: &self.substrate.occupancy,
                     entities: &self.substrate.entities,
                     terrain_objects: self.terrain_objects.objects(),

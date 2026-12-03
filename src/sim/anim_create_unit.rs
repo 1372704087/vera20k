@@ -65,7 +65,7 @@ impl Simulation {
         // `UnmarkAllOccupationBits(GetCell()->GetCoordsWithBridge())`.
         Self::anim_unmark_all_occupation_bits(
             &mut self.substrate,
-            &self.resolved_terrain(),
+            &self.map.resolved_terrain,
             location,
         );
 
@@ -121,7 +121,7 @@ impl Simulation {
         let in_air = base_height >= crate::util::lepton::BRIDGE_DECK_HEIGHT_LEPTONS.wrapping_mul(2);
 
         let Some((mut placement, mut bridge)) =
-            Self::create_unit_placement(&self.resolved_terrain(), object, rx, ry, location, settings)
+            Self::create_unit_placement(&self.map.resolved_terrain, object, rx, ry, location, settings)
         else {
             return false;
         };
@@ -193,7 +193,7 @@ impl Simulation {
                 rx = nx as u16;
                 ry = ny as u16;
                 let Some(moved) = Self::create_unit_placement(
-                    &self.resolved_terrain(),
+                    &self.map.resolved_terrain,
                     object,
                     rx,
                     ry,
@@ -351,7 +351,7 @@ impl Simulation {
                         &self.session,
                         &mut self.substrate,
                         &mut self.sound_events,
-                        &self.resolved_terrain(),
+                        &self.map.resolved_terrain,
                         unit,
                         target,
                         None,

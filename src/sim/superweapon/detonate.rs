@@ -63,7 +63,7 @@ pub(super) fn apply(
             })
             .unwrap_or(ProjectileCoord::new(0, 0, 0))
     } else {
-        let [x, y, z] = super::deck_coords(sim, cell);
+        let [x, y, z] = super::deck_coords(sim.resolved_terrain(), cell);
         ProjectileCoord::new(x, y, z)
     };
     if !coordinates_legal(sim, coords) {

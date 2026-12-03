@@ -1702,7 +1702,7 @@ fn full_foot_entry<'a>(
         // the queued mission.
         let mission = e.mission.effective().known();
         if infantry {
-            match infantry_target_admission(live, e, obj, blocker_id, &b, cell)? {
+            match infantry_target_admission(live, e, obj, blocker_id, &b.facts(), cell)? {
                 InfantryTargetAdmission::Ordinary => {}
                 InfantryTargetAdmission::SkipCurrent => continue,
                 InfantryTargetAdmission::DirectTarget => {
@@ -1961,7 +1961,7 @@ fn full_foot_entry<'a>(
         } else if !infantry {
             //73F865..8C0: Foot NavCom, body turn, then active IsMoving.
             if b.nav_com() || b.rotating() || b.moving() == Some(true) {
-                if head_on(e, &b, live.session.binary_frame()) {
+                if head_on(e, &b.facts(), live.session.binary_frame()) {
                     return Ok(7);
                 }
                 if (b.foot_occupation() && b.category() != EntityCategory::Infantry)

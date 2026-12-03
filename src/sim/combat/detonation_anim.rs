@@ -355,7 +355,7 @@ fn anim_owner_house(
             })
     };
     let kind = create_unit
-        .map(|(owner, _)| owner)
+        .map(|owner| owner)
         .or(make_owner)
         .unwrap_or(HouseSelector::Default);
     let random_house = if kind == HouseSelector::Random {

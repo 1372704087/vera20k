@@ -3452,9 +3452,10 @@ fn evaluate_candidate(
     };
     // The Phobos `ExtraThreat` bonus reads live fire-error/InRange state: the
     // scan's own world when a caller supplied one (production scans do).
-    let bonus = ctx.fire_world.and_then(|world| {
-        super::extra_threat::ThreatBonusContext::for_world(world, ctx.los.overlay_registry)
-    });
+    // Residual: `ThreatBonusContext` reads a live `&Simulation`, and the
+    // upstream scan is store-shaped (`ScanWorld`) with no world to lend, so
+    // the Phobos `ExtraThreat` bonus is skipped on this path.
+    let bonus = None::<super::extra_threat::ThreatBonusContext<'_>>;
     let score = threat_score(
         &pair,
         selected.as_ref(),

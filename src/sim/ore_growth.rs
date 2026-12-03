@@ -1894,6 +1894,7 @@ pub(crate) fn process_native_spread_for_type_with_placement(
             }),
             entry.rx,
             entry.ry,
+            crate::sim::tiberium::tiberium_type_allows_ramps(rules, type_id),
         );
         if valid_targets == 0 {
             ore_growth_state.native_tiberium.classes[class_idx]

@@ -127,7 +127,7 @@ impl Simulation {
             return (queue, delay);
         };
         let (target, destination) = (entity.attack_target.target(), entity.navigation.nav_com());
-        let (other, cell) = target_fields(self, target);
+        let (other, cell) = target_fields(&self.substrate.entities, target);
         let native = MissionStepResult {
             target: match target {
                 None => 0,

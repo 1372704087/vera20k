@@ -52,7 +52,7 @@ fn in_range_with(
         overlay_grid: sim.overlay_grid(),
         overlay_registry: registry,
         alliances: Some(&sim.house_alliances),
-        buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(sim)),
+        buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(sim.occupancy(), sim.entities())),
     };
     in_range::in_range_with_weapon_extra(
         sim,

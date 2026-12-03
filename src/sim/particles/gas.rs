@@ -347,7 +347,7 @@ pub(super) fn tick_particle(
         let height = p
             .coords
             .z
-            .wrapping_sub(ground(sim, p.coords)?);
+            .wrapping_sub(ground(sim.resolved_terrain(), p.coords)?);
         p.drift_z = if height > 5 {
             p.drift_z.wrapping_sub(1).max(-5)
         } else {

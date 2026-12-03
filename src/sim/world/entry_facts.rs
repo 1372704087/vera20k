@@ -466,6 +466,15 @@ pub(super) enum Blocker<'a> {
 }
 
 impl Blocker<'_> {
+    /// The read facts of this blocker: a kept copy, or the live entity's at
+    /// its frame.
+    pub(super) fn facts(&self) -> BlockerFacts {
+        match *self {
+            Self::Kept(facts) => facts,
+            Self::Live(b, frame) => BlockerFacts::of(b, frame),
+        }
+    }
+
     pub(super) fn category(&self) -> EntityCategory {
         match *self {
             Self::Kept(facts) => facts.crush.category,

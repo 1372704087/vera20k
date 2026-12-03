@@ -214,7 +214,7 @@ pub(crate) fn tick_terrain_object_ai(
     // path (`retire_non_entity_object`) retires through the shared late-delete
     // drain, which owns the whole Simulation, so this entry point keeps the
     // world receiver rather than the store list `tick_terrain_animation` takes.
-    if tick_terrain_crumble(sim, stable_id, rules, overlay_registry, effects.reborrow())? {
+    if tick_terrain_crumble(sim, stable_id, rules, overlay_registry, &mut effects)? {
         return Ok(());
     }
     let live = rules.ares_form()
@@ -433,6 +433,8 @@ fn tick_terrain_animation(
             session.binary_frame(),
             is_animated,
             spawns_tiberium,
+            cycle,
+            reset_without_spawner,
             &mut *rng,
         )
     };

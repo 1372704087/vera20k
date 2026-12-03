@@ -7291,10 +7291,13 @@ fn selected_weapon_range(
         obj,
         &combat_weapon::attacker_facts(attacker, obj),
         Some(target),
-        sim,
+        &sim.substrate.entities,
+        &sim.substrate.terrain_objects,
+        sim.map.overlay_grid.as_ref(),
+        0,
         interner,
         terrain,
-        None,
+        Some(&*sim.house_alliances),
     )
     .and_then(|(_, selected)| selected)
     .map(|selected| selected.weapon.range_leptons)
@@ -7345,10 +7348,13 @@ fn phobos_force_weapon_replaces_the_native_selection() {
             object,
             &combat_weapon::attacker_facts(entity, object),
             Some(&TargetKind::Entity(target_id)),
-            sim,
+            &sim.substrate.entities,
+            &sim.substrate.terrain_objects,
+            sim.map.overlay_grid.as_ref(),
+            0,
             &sim.interner,
             sim.map.resolved_terrain.as_ref(),
-            Some(&sim.house_alliances),
+            Some(&*sim.house_alliances),
         )
         .unwrap()
         .0
@@ -7391,10 +7397,13 @@ fn phobos_force_weapon_replaces_the_native_selection() {
             object,
             &combat_weapon::attacker_facts(entity, object),
             Some(&TargetKind::Entity(target_id)),
-            sim,
+            &sim.substrate.entities,
+            &sim.substrate.terrain_objects,
+            sim.map.overlay_grid.as_ref(),
+            0,
             &sim.interner,
             sim.map.resolved_terrain.as_ref(),
-            Some(&sim.house_alliances),
+            Some(&*sim.house_alliances),
         )
         .unwrap()
         .0
@@ -7422,10 +7431,13 @@ fn phobos_force_weapon_replaces_the_native_selection() {
         object,
         &combat_weapon::attacker_facts(entity, object),
         Some(&TargetKind::Entity(turret_target)),
-        &sim,
+        &sim.substrate.entities,
+        &sim.substrate.terrain_objects,
+        sim.map.overlay_grid.as_ref(),
+        0,
         &sim.interner,
         sim.map.resolved_terrain.as_ref(),
-        Some(&sim.house_alliances),
+        Some(&*sim.house_alliances),
     )
     .unwrap();
     assert_eq!(
@@ -7522,7 +7534,7 @@ fn phobos_multi_weapon_cycles_only_the_admitted_slots() {
             sim.session.binary_frame(),
             &sim.interner,
             sim.map.resolved_terrain.as_ref(),
-            Some(&sim.house_alliances),
+            Some(&*sim.house_alliances),
         )
         .unwrap()
         .0
@@ -7622,10 +7634,13 @@ fn phobos_multi_weapon_cell_wall_gate_reads_the_overlay_armor() {
             object,
             &combat_weapon::attacker_facts(entity, object),
             Some(&target),
-            sim,
+            &sim.substrate.entities,
+            &sim.substrate.terrain_objects,
+            sim.map.overlay_grid.as_ref(),
+            0,
             &sim.interner,
             sim.map.resolved_terrain.as_ref(),
-            Some(&sim.house_alliances),
+            Some(&*sim.house_alliances),
         )
         .unwrap()
         .0
@@ -7701,7 +7716,7 @@ fn phobos_no_secondary_weapon_fallback_disables_the_drain_priority() {
             sim.session.binary_frame(),
             &sim.interner,
             sim.map.resolved_terrain.as_ref(),
-            Some(&sim.house_alliances),
+            Some(&*sim.house_alliances),
         )
         .unwrap()
         .0
@@ -7761,10 +7776,13 @@ fn phobos_multi_weapon_can_fire_ignores_legal_target() {
         object,
         &combat_weapon::attacker_facts(entity, object),
         Some(&TargetKind::Entity(plane)),
-        &sim,
+        &sim.substrate.entities,
+        &sim.substrate.terrain_objects,
+        sim.map.overlay_grid.as_ref(),
+        0,
         &sim.interner,
         sim.map.resolved_terrain.as_ref(),
-        Some(&sim.house_alliances),
+        Some(&*sim.house_alliances),
     )
     .unwrap()
     .0;
@@ -7845,7 +7863,7 @@ fn phobos_stock_weapon_pick_honours_can_target_and_the_fallback_keys() {
             sim.session.binary_frame(),
             &sim.interner,
             sim.map.resolved_terrain.as_ref(),
-            Some(&sim.house_alliances),
+            Some(&*sim.house_alliances),
         )
         .unwrap()
         .0

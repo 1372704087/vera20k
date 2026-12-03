@@ -687,7 +687,7 @@ pub fn current_weapon<'r>(
 pub(crate) fn weapon_index_against_wall(
     entities: &crate::sim::entity_store::EntityStore,
     interner: &StringInterner,
-    alliances: &crate::sim::houses::HouseAlliances,
+    alliances: &crate::sim::house_diplomacy::HouseAlliances,
     houses: &crate::sim::houses::Houses,
     entity: &GameEntity,
     obj: &ObjectType,

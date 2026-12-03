@@ -942,6 +942,16 @@ impl Default for ShieldWarheadRules {
 }
 
 impl ShieldWarheadRules {
+    /// `Shield.AffectTypes`: an empty parsed list reaches every shield type
+    /// (`GetElements(Shield_AffectTypes)`'s own fallback).
+    pub(crate) fn affects(&self, type_name: &str) -> bool {
+        self.affect_types.is_empty()
+            || self
+                .affect_types
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(type_name))
+    }
+
     /// `WarheadTypeClass::ReadINI`'s shield block, in native order
     /// (`src/Ext/WarheadType/Body.cpp:247..287`). Phobos reads every key
     /// through `INI_EX::ReadString` into `Phobos::readBuffer[2048]`

@@ -25,7 +25,7 @@ use glam::IVec3;
 /// although the chopped binary32 result equals the cutoff exactly.
 fn advance_spawn_timer(
     sys: &mut super::ParticleSystem,
-    pst: &crate::rules::particle_type::ParticleSystemType,
+    pst: &crate::rules::particle_system_type::ParticleSystemType,
     timer: NativeF32Bits,
 ) {
     let sum = X87::add(X87::load_f32(timer), X87::load_f32(pst.slowdown));
@@ -196,8 +196,8 @@ pub(super) fn tick_system(sim: &mut Simulation, rules: &RuleSet, id: u64) {
 
     //62F047: Smoke ignores Spawns and ParticleCap. Offset draws precede
     //the HoldsWhat lookup, even when the type index is absent.
-    super::system_ai::apply_fire_link_release(sim, id);
-    let Some(sys) = sim.particle_systems().get(id) else {
+    super::system_ai::apply_fire_link_release(&mut sim.substrate, id);
+    let Some(sys) = sim.substrate.particle_systems.get_mut(id) else {
         return;
     };
     let (done, alive, timer, owner, coords, target_coords) = (

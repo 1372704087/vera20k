@@ -321,10 +321,19 @@ pub(super) fn emit(
         if reselect {
             // `pTechno->Select()` (`:572-578`); the detonation runs in the
             // logic pass, whose voice latch is set.
-            world.techno_select(
+            crate::sim::world::world_commands::selection::techno_select(
+                &mut world.substrate.entities,
+                &mut world.substrate.call_follow_ups,
+                &world.interner,
+                &world.session,
+                &world.fog,
+                &world.house_alliances,
+                &mut world.lifecycle_outputs,
+                &world.houses,
                 owner_id,
                 UninitContext::new(rules).with_effects(run.effects()),
             );
+            world.apply_call_follow_ups(rules, run.effects());
         }
     } else {
         // A refused reappear clears the remembered selection without a

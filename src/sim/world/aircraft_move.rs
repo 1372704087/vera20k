@@ -494,7 +494,7 @@ impl move_mission::MoveHost for WorldMove<'_> {
             {
                 return SmoothArrival::Stock;
             }
-            let Some(object) = crate::sim::world::entity_object_type(&self.interner, entity, self.rules) else {
+            let Some(object) = crate::sim::world::entity_object_type(&self.sim.interner, entity, self.rules) else {
                 return SmoothArrival::Stock;
             };
             if !object.airport_bound {

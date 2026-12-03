@@ -755,7 +755,17 @@ impl Simulation {
         if !gunner_transport {
             return true;
         }
-        self.remove_gunner(rules, transport, None);
+        crate::sim::passenger::remove_gunner(
+            &mut self.substrate,
+            &self.interner,
+            &self.session,
+            &mut self.scenario_rng,
+            &mut self.houses,
+            &mut self.power_states,
+            rules,
+            transport,
+            None,
+        );
         let last = self
             .substrate
             .entities

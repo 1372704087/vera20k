@@ -652,6 +652,48 @@ pub(crate) fn place_crate(
     Ok(true)
 }
 
+impl crate::sim::world::Simulation {
+    /// [`place_crate`] for a live world: this world's owners, the caller's
+    /// overlay registry and the requested cell.
+    pub(crate) fn place_crate_at(
+        &mut self,
+        rules: &RuleSet,
+        registry: &OverlayTypeRegistry,
+        cell: (i16, i16),
+        powerup: Option<u8>,
+    ) -> Result<bool, RuntimeOverlayError> {
+        place_crate(
+            self.playfield_bounds(),
+            self.playfield_size_height(),
+            &mut self.substrate,
+            &mut self.interner,
+            &mut self.terrain_objects,
+            &self.ore_growth_config,
+            &mut self.ore_growth_state,
+            &self.session,
+            &self.debug_tools,
+            &mut self.object_placement_scope,
+            &mut self.scenario_rng,
+            &mut self.native_unique_ids,
+            &mut self.load_objects,
+            &mut self.lifecycle_test_events,
+            &mut self.sound_events,
+            &mut self.lighting_sources,
+            &mut self.projectiles,
+            &mut self.waves,
+            &self.houses,
+            &mut self.map,
+            &mut self.dirty_cells,
+            &mut self.alpha_shapes,
+            rules,
+            registry,
+            cell,
+            powerup,
+        )
+    }
+}
+
+
 /// Active Map rectangle used by random placement ([`Simulation::map_rect`]);
 /// LocalSize and the canonical Rust cell-array extent do not own these draws.
 fn crate_random_frame(

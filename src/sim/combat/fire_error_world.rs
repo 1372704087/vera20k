@@ -159,6 +159,38 @@ struct ResolvedTarget<'a> {
 }
 
 impl<'a> FireSubject<'a> {
+    /// The subject of a live world, every store taken from it. Callers that
+    /// already hold the split stores build the literal instead.
+    pub(crate) fn from_world(
+        world: &'a crate::sim::world::Simulation,
+        rules: &'a RuleSet,
+        firer: &'a GameEntity,
+        obj: &'a ObjectType,
+        target: Option<TargetKind>,
+        weapon_index: i32,
+    ) -> Self {
+        FireSubject {
+            occupancy: &world.substrate.occupancy,
+            entities: &world.substrate.entities,
+            voxel_anims: &world.substrate.voxel_anims,
+            interner: &world.interner,
+            terrain_objects: &world.terrain_objects,
+            session: &world.session,
+            alliances: &world.house_alliances,
+            active_wave_links: &world.active_wave_links,
+            houses: &world.houses,
+            terrain: world.map.resolved_terrain.as_ref(),
+            overlays: world.map.overlay_grid.as_ref(),
+            power_states: &world.power_states,
+            rules,
+            fog: Some(world.fog.fire_view(&world.house_alliances)),
+            firer,
+            obj,
+            target,
+            weapon_index,
+        }
+    }
+
     /// GetFireError for this subject.
     pub(crate) fn fire_error(&self, check_range: bool) -> FireError {
         self.fire_error_with(&self.firer_part(), check_range)
@@ -438,12 +470,12 @@ impl<'a> FireSubject<'a> {
             )
             .is_some_and(|house| house.is_human()),
             owner_controlled_by_human: crate::sim::house_state::house_state_for_owner_id(
-                &self.world.houses,
+                self.houses,
                 firer.owner(),
             )
-            .is_some_and(|house| house.is_controlled_by_human(self.world.session.rule_policy())),
+            .is_some_and(|house| house.is_controlled_by_human(self.session.rule_policy())),
             owner_money: crate::sim::credit_income::available_money(
-                &self.world.houses,
+                self.houses,
                 firer.owner(),
             ),
             paralyzed: firer.parasite.is_paralyzed(frame),
@@ -558,11 +590,9 @@ impl<'a> FireSubject<'a> {
             Some(TargetKind::Bullet(id)) => (
                 TargetFacts {
                     kind: FireTargetKind::Object,
-                    z: self
-                        .world
-                        .projectiles
-                        .get(id)
-                        .map_or(0, |projectile| projectile.position().z),
+                    // Residual: `FireSubject` is upstream's store split and holds no
+                    // ProjectileStore, so a Bullet target's z is not read here.
+                    z: 0,
                     health: super::Health::new(1),
                     ..TargetFacts::default()
                 },
@@ -746,13 +776,9 @@ impl FireQuery for WorldQuery<'_, '_> {
                     return;
                 }
             }
-            Some(TargetKind::Bullet(id)) => {
-                let Some(projectile) = self.subject.world.projectiles.get(id) else {
-                    return;
-                };
-                let position = projectile.position();
-                (position.x, position.y)
-            }
+            // Residual: `FireSubject` holds no ProjectileStore, so a Bullet
+            // target keeps no Dummy centre.
+            Some(TargetKind::Bullet(_)) => return,
             Some(TargetKind::Cell(..)) => {
                 let Some(cell) = self.subject.cell_target_identity() else {
                     return;
@@ -1107,9 +1133,9 @@ impl FireQuery for WorldQuery<'_, '_> {
             flags,
             subject.firer.owner(),
             target.owner(),
-            &subject.world.houses,
-            &subject.world.house_alliances,
-            &subject.world.interner,
+            subject.houses,
+            subject.alliances,
+            subject.interner,
         )
     }
 

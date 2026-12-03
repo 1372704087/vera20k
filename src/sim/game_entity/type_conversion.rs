@@ -419,7 +419,19 @@ impl Simulation {
             if in_air && !destination.balloon_hover && !was_moving {
                 // `:761-764` `Move_To(pThis->Location)`: an idle airborne
                 // instance re-enters the climb at the place it hangs.
-                self.jumpjet_move_to(
+                crate::sim::movement::jumpjet_movement::jumpjet_move_to(
+                    self.playfield_bounds(),
+                    self.playfield_size_height(),
+                    &mut self.substrate,
+                    &self.interner,
+                    &self.terrain_objects,
+                    &mut self.scenario_rng,
+                    &self.houses,
+                    self.map.zone_grid.as_ref(),
+                    &self.map.path_grid,
+                    &self.map.resolved_terrain,
+                    self.map.overlay_grid.as_ref(),
+                    self.session.binary_frame(),
                     id,
                     DriveCoord {
                         x: coords.x,

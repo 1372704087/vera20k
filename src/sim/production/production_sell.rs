@@ -293,7 +293,7 @@ pub(crate) fn foot_on_sold(
         })
     {
         context.effects().emit_bounty_text(
-            sim,
+            sim.client_world(),
             rules,
             crate::sim::flying_text::BountyText {
                 entity_id: Some(id),

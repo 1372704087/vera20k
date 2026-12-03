@@ -171,7 +171,25 @@ impl Simulation {
                 )
                 .admits()
             };
-            if !clear && let Some((nx, ny)) = self.techno_nearby_location(unit, None, rules) {
+            if !clear
+                && let Some((nx, ny)) = crate::sim::find_nearby_cell::techno_nearby_location(
+                    self.playfield_bounds(),
+                    self.playfield_size_height(),
+                    self.occupancy(),
+                    &self.substrate.raw_cell_occupation,
+                    &self.substrate.entities,
+                    &self.interner,
+                    &self.terrain_objects,
+                    self.map.zone_grid.as_ref(),
+                    self.map.path_grid.as_deref(),
+                    self.map.resolved_terrain.as_ref(),
+                    self.map.overlay_grid.as_ref(),
+                    self.session.binary_frame(),
+                    unit,
+                    None,
+                    rules,
+                )
+            {
                 rx = nx as u16;
                 ry = ny as u16;
                 let Some(moved) = Self::create_unit_placement(
@@ -373,7 +391,23 @@ impl Simulation {
                         }
                     } else if high_flying {
                         // `:696-700`: a non-BalloonHover jet in air lands.
-                        self.jumpjet_move_to(unit, location, rules);
+                        crate::sim::movement::jumpjet_movement::jumpjet_move_to(
+                            self.playfield_bounds(),
+                            self.playfield_size_height(),
+                            &mut self.substrate,
+                            &self.interner,
+                            &self.terrain_objects,
+                            &mut self.scenario_rng,
+                            &self.houses,
+                            self.map.zone_grid.as_ref(),
+                            &self.map.path_grid,
+                            &self.map.resolved_terrain,
+                            self.map.overlay_grid.as_ref(),
+                            self.session.binary_frame(),
+                            unit,
+                            location,
+                            rules,
+                        );
                     }
                 } else if high_flying && !parachuted {
                     if let Some(entity) = self.substrate.entities.get_mut(unit) {

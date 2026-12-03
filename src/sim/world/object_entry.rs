@@ -75,6 +75,29 @@ mod phobos_balloon_pathing_tests;
 /// The +1AC decision reads live simulation state without borrowing the bridge
 /// publisher. Native Map lookups still stamp the canonical shared Dummy through
 /// its existing interior-mutable owner, in the same order as movement/repair.
+/// `BalloonHoverPathingFix` (`Misc/Hooks.BugFixes.cpp:3522-3534`) in both
+/// `IsCellOccupied` entry points (`0x51BFA2`, `0x73F0A7`) and the
+/// `FootClass::ApproachTarget_CheckArcCell` hook (`0x4D62C0`): an airborne
+/// `BalloonHover=` Foot skips the cell walk and answers move-OK. VERA has
+/// no separate `IsInAir`; its AircraftTracker membership is the airborne
+/// state, so the bucket is Some exactly while the Foot is tracked in the air.
+fn phobos_balloon_hover_ignores_cell_entry(
+    entities: &EntityStore,
+    interner: &StringInterner,
+    id: u64,
+    rules: &RuleSet,
+) -> bool {
+    if !rules.phobos_globals.balloon_hover_pathing_fix {
+        return false;
+    }
+    let Some(e) = entities.get(id) else {
+        return false;
+    };
+    e.air_spatial_bucket().is_some()
+        && crate::sim::world::entity_object_type(interner, e, rules)
+            .is_some_and(|object| object.balloon_hover)
+}
+
 struct EntryReadContext<'a> {
     playfield_bounds: Option<crate::sim::cell_rect::PlayfieldBounds>,
     object_placement_scope_depth: u32,
@@ -1160,11 +1183,12 @@ impl FootEntryReceiver<'_> {
         ) {
             return Ok(code);
         }
-        if self
-            .live
-            .sim
-            .phobos_balloon_hover_ignores_cell_entry(self.mover.id, self.live.rules)
-        {
+        if phobos_balloon_hover_ignores_cell_entry(
+            self.live.entities,
+            self.live.interner,
+            self.mover.id,
+            self.live.rules,
+        ) {
             return Ok(0);
         }
         classify_foot_entry(&self.live, &self.mover, cell, args)
@@ -1524,10 +1548,19 @@ fn full_foot_entry<'a>(
             let wall_weapon = combat_weapon::get_weapon(
                 e,
                 obj,
-                combat_weapon::weapon_index_against_wall(live.sim, e, obj, live.rules, flags),
-                &live.sim.substrate.entities,
+                combat_weapon::weapon_index_against_wall(
+                    live.entities,
+                    live.interner,
+                    live.alliances,
+                    live.houses,
+                    e,
+                    obj,
+                    live.rules,
+                    flags,
+                ),
+                live.entities,
                 live.rules,
-                &live.sim.interner,
+                live.interner,
             );
             let warhead = wall_weapon.and_then(|w| live.rules.weapon_warhead(w));
             if infantry {

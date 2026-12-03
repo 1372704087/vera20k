@@ -70,7 +70,7 @@ pub(crate) fn apply_on_detonation(
         }
         if settings.display_money && sw.money_amount != 0 {
             effects.emit_bounty_text(
-                sim,
+                sim.client_world(),
                 rules,
                 crate::sim::flying_text::BountyText {
                     entity_id: None,

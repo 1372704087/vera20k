@@ -168,7 +168,7 @@ impl Simulation {
             let z = location.z.max(coord.z);
             if settings.display {
                 effects.emit_bounty_text(
-                    self,
+                    self.client_world(),
                     rules,
                     BountyText {
                         entity_id: Some(id),

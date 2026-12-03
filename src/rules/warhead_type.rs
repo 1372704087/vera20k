@@ -1069,7 +1069,7 @@ impl WarheadType {
                 }
                 Some(
                     section
-                        .read_name_list("DebrisAnims")
+                        .read_phobos_nullable_type_list("DebrisAnims")
                         .unwrap_or_default(),
                 )
             }),

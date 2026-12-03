@@ -558,9 +558,9 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
             .and_then(|target| {
                 crate::sim::movement::ground_pose::target_get_coords(
                     target,
-                    &self.world.substrate.entities,
-                    &self.world.substrate.voxel_anims,
-                    &self.world.terrain_objects,
+                    &self.strike.world.substrate.entities,
+                    &self.strike.world.substrate.voxel_anims,
+                    &self.strike.world.terrain_objects,
                     cells.as_ref(),
                 )
             })
@@ -664,7 +664,7 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
             owner,
             client,
             &config,
-            &self.world.interner,
+            &world.interner,
         ) {
             return;
         }

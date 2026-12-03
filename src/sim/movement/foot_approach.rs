@@ -1786,7 +1786,7 @@ fn approach_close_range_spot(
             &cells,
         ),
         // A bullet target has no cell in this stock approach read.
-        TargetKind::Bullet(_) => return Err("Approach Bullet Target"),
+        TargetKind::Bullet(_) => return Err("Approach Bullet Target".to_string()),
     };
     //4D5DF2..5E80: each centre's Cell again (Map 565730), then the XY
     // distance between their centres through Sqrt_Approx and ftol.

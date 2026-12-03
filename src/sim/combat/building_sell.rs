@@ -88,7 +88,15 @@ pub(crate) fn apply(
     }
     // `!pType->UndeploysInto || (pType->ConstructionYard && !MCVRedeploy)`
     // (`:291-292`) is [`Simulation::can_undeploy_building_runtime`].
-    if !world.can_undeploy_building_runtime(target_id, false, rules) {
+    if !crate::sim::world::world_spawn::can_undeploy_building_runtime(
+        &world.substrate.entities,
+        &world.interner,
+        &world.session,
+        &world.houses,
+        target_id,
+        false,
+        rules,
+    ) {
         return;
     }
     // `SetArchiveTarget(pCell)` then `Sell(1)` (`:351-353`). `Finish_undeploy`

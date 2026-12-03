@@ -233,7 +233,7 @@ impl Reader<'_> {
                 Some(TargetKind::Entity(target)) => target as i64,
                 Some(TargetKind::Cell(x, y)) => cell_ref(x, y),
                 Some(TargetKind::Bullet(id)) => {
-                    super::control::target_fields(&self.sim, Some(TargetKind::Bullet(id)))
+                    super::control::target_fields(self.entities, Some(TargetKind::Bullet(id)))
                         .1
                         .map_or(0, |(x, y)| cell_ref(x, y))
                 }

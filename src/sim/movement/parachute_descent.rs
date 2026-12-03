@@ -1308,7 +1308,7 @@ mod canopy_tests {
     }
 }
 
-impl Simulation {
+impl crate::sim::world::Simulation {
     /// Phobos `FootClass::LandingCellVerdict` gate used by
     /// `TechnoClass::What_Am_I_Doing`-driven paradrop landing: an unknown cell
     /// (no entity/type/terrain) answers clear; an outside-playfield cell

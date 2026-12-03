@@ -477,7 +477,14 @@ pub(crate) fn keep_range_overrides(
     // its distance instead of closing in.
     let check = keep.wrapping_neg().wrapping_sub(128);
     let close = target_entity.is_some_and(|id| {
-        crate::sim::combat::object_distance_to(attacker.stable_id(), &TargetKind::Entity(id), world)
+        crate::sim::combat::object_distance_to(
+            attacker.stable_id(),
+            &TargetKind::Entity(id),
+            &world.substrate.entities,
+            &world.terrain_objects,
+            &world.projectiles,
+            world.map.resolved_terrain.as_ref(),
+        )
             .is_some_and(|distance| i64::from(distance) >= i64::from(check))
     });
     if close {
@@ -500,6 +507,9 @@ pub fn compute_in_range(
     interner: &StringInterner,
     entities: &crate::sim::entity_store::EntityStore,
     terrain_objects: &TerrainObjectStore,
+    /// The whole world, for the Phobos range hooks (KeepRange, ExtraRange)
+    /// that read beyond the stores; `None` from a caller without one.
+    world: Option<&Simulation>,
     terrain: &ResolvedTerrainGrid,
     los: &LineOfFireInputs<'_>,
 ) -> bool {
@@ -512,6 +522,7 @@ pub fn compute_in_range(
         interner,
         entities,
         terrain_objects,
+        world,
         &NativeCellQuery::canonical(terrain),
         los,
     )
@@ -529,6 +540,7 @@ pub(crate) fn compute_in_range_in_query(
     interner: &StringInterner,
     entities: &crate::sim::entity_store::EntityStore,
     terrain_objects: &TerrainObjectStore,
+    world: Option<&Simulation>,
     cells: &NativeCellQuery<'_>,
     los: &LineOfFireInputs<'_>,
 ) -> bool {
@@ -542,6 +554,7 @@ pub(crate) fn compute_in_range_in_query(
         cells,
         los,
         Some(entities),
+        world,
     )
 }
 
@@ -1316,6 +1329,7 @@ pub fn can_fire_at_target(
     terrain: &ResolvedTerrainGrid,
     alliances: Option<&HouseAlliances>,
     los: &line_of_fire::LineOfFireInputs<'_>,
+    world: Option<&Simulation>,
 ) -> bool {
     let cells = crate::map::resolved_terrain::NativeCellQuery::canonical(terrain);
     can_fire_at_target_in_query(
@@ -1331,6 +1345,7 @@ pub fn can_fire_at_target(
         alliances,
         los,
         Some(target),
+        world,
     )
 }
 
@@ -1433,6 +1448,7 @@ pub fn can_fire_at_target_in_query(
     alliances: Option<&HouseAlliances>,
     los: &line_of_fire::LineOfFireInputs<'_>,
     selection_target: Option<&TargetKind>,
+    world: Option<&Simulation>,
 ) -> bool {
     let Some(attacker) = entities.get(attacker_id) else {
         return false;
@@ -1478,6 +1494,7 @@ pub fn can_fire_at_target_in_query(
         cells,
         los,
         Some(entities),
+        world,
     )
 }
 

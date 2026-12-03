@@ -685,7 +685,10 @@ pub fn current_weapon<'r>(
 /// AE required list exists, and the AE gate can only refuse a firer when one
 /// does, so the term is dead in this expression.
 pub(crate) fn weapon_index_against_wall(
-    world: &Simulation,
+    entities: &crate::sim::entity_store::EntityStore,
+    interner: &StringInterner,
+    alliances: &crate::sim::houses::HouseAlliances,
+    houses: &crate::sim::houses::Houses,
     entity: &GameEntity,
     obj: &ObjectType,
     rules: &RuleSet,
@@ -712,8 +715,6 @@ pub(crate) fn weapon_index_against_wall(
     if index == -1 {
         return 0;
     }
-    let entities = &world.substrate.entities;
-    let interner = &world.interner;
     let hurts_wall = |weapon: Option<&crate::rules::weapon_type::WeaponType>| {
         weapon.is_some_and(|weapon| {
             rules
@@ -725,9 +726,9 @@ pub(crate) fn weapon_index_against_wall(
         weapon.is_some_and(|weapon| {
             weapon.attach_effect_check_on_firer
                 && !crate::sim::attach_effect::combat::weapon_attach_effects_allow(
-                    &world.interner,
-                    &world.house_alliances,
-                    &world.houses,
+                    interner,
+                    alliances,
+                    houses,
                     weapon,
                     None,
                     Some(entity),

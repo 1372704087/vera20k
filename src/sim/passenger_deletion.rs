@@ -348,7 +348,17 @@ fn delete_passenger(
         .and_then(|entity| sim.interner.object_type(entity.type_ref(), rules))
         .is_some_and(|object| object.gunner);
     if gunner_transport {
-        sim.remove_gunner(rules, transport, Some(poor_guy));
+        crate::sim::passenger::remove_gunner(
+            &mut sim.substrate,
+            &sim.interner,
+            &sim.session,
+            &mut sim.scenario_rng,
+            &mut sim.houses,
+            &mut sim.power_states,
+            rules,
+            transport,
+            Some(poor_guy),
+        );
         let last = sim
             .substrate
             .entities
@@ -459,7 +469,7 @@ fn emit_soylent_text(
     // The client applies `DisplaySoylentToHouses` and the transport's
     // visibility; the event carries both the filter and the pixel offset.
     effects.emit_bounty_text(
-        sim,
+        sim.client_world(),
         rules,
         BountyText {
             entity_id: Some(transport),

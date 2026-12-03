@@ -268,6 +268,7 @@ pub(crate) fn detonate(
             warhead,
             house,
             target_id,
+            invoker,
         ) {
             continue;
         }
@@ -435,12 +436,7 @@ pub(crate) fn detonate(
         // penetrate/displacement effects and before the shield modifiers, a
         // hit target is ordered to `Mission::Attack` the firing techno.
         if warhead.taunt && source_id != 0 {
-            let _ = world.override_mission_on_damage_response(
-                target_id,
-                source_id,
-                rules,
-                run.effects(),
-            );
+            let _ = world.override_mission_on_damage_response(target_id, source_id, rules);
         }
         // `DetonateOnOneUnit`'s `IvanBombDetonate(pOwner, pTarget)` arm
         // (`Detonate.cpp:239-240`): right after the Taunt arm and before the
@@ -553,7 +549,7 @@ fn apply_transact_money(
         impact
     };
     effects.emit_bounty_text(
-        world,
+        world.client_world(),
         rules,
         crate::sim::flying_text::BountyText {
             entity_id: None,
@@ -906,7 +902,7 @@ fn apply_spawns_crate(
             .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
     );
     if let Err(error) =
-        crate::sim::crates::place_crate(world, rules, registry, cell, Some(powerup as u8), effects)
+        world.place_crate_at(rules, registry, cell, Some(powerup as u8))
     {
         log::debug!("SpawnsCrate placement failed: {error}");
     }

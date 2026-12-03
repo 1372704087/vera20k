@@ -59,7 +59,7 @@ pub(crate) fn display_income_string(
         return;
     }
     effects.emit_bounty_text(
-        sim,
+        sim.client_world(),
         rules,
         BountyText {
             entity_id: Some(id),

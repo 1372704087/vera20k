@@ -152,7 +152,17 @@ pub(super) fn apply(
                 .get(passenger_id)
                 .is_some_and(|passenger| passenger.death.is_dying())
         {
-            world.remove_gunner(rules, target_id, Some(passenger_id));
+            crate::sim::passenger::remove_gunner(
+                &mut world.substrate,
+                &world.interner,
+                &world.session,
+                &mut world.scenario_rng,
+                &mut world.houses,
+                &mut world.power_states,
+                rules,
+                target_id,
+                Some(passenger_id),
+            );
             gunner_removed = true;
         }
     }

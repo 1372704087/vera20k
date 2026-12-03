@@ -795,7 +795,17 @@ impl crate::sim::world::Simulation {
                         .is_some_and(|object| object.is_simple_deployer)
             });
             if !deploys {
-                self.foot_continue_mega_mission(id, rules, &mut ctx.effects);
+                foot_continue_mega_mission(
+                    &mut self.substrate,
+                    &self.interner,
+                    &self.terrain_objects,
+                    &self.session,
+                    &self.house_alliances,
+                    &self.houses,
+                    &self.map,
+                    id,
+                    rules,
+                );
             }
         }
 
@@ -947,7 +957,17 @@ impl crate::sim::world::Simulation {
             if let Some(entity) = self.substrate.entities.get_mut(id) {
                 entity.set_archive_target(Some(TargetKind::Entity(target)));
             }
-            self.foot_queue_mission_now(id, MissionType::AreaGuard, rules);
+            foot_queue_mission_now(
+                self.occupancy(),
+                &mut self.substrate.entities,
+                &self.interner,
+                &self.houses,
+                self.map.resolved_terrain.as_ref(),
+                self.session.binary_frame(),
+                id,
+                MissionType::AreaGuard,
+                rules,
+            );
         } else {
             // `SetDestination(MegaTarget ? MegaTarget : MegaDestination,
             // false)` (`:1345-1349`).

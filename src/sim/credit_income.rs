@@ -1226,7 +1226,7 @@ fn emit_drain_money_text(
         // `pSource->Location`: the drainer's own Location, not GetCoords.
         let location = ground_pose::object_location(drainer, sim.resolved_terrain());
         effects.emit_bounty_text(
-            sim,
+            sim.client_world(),
             rules,
             BountyText {
                 entity_id: Some(drainer_id),
@@ -1263,7 +1263,7 @@ fn emit_drain_money_text(
         // "use firer for owner check": the target label is filtered by the
         // drainer's House while its anchor and visual test stay the target.
         effects.emit_bounty_text(
-            sim,
+            sim.client_world(),
             rules,
             BountyText {
                 entity_id: Some(victim_id),
@@ -1286,7 +1286,7 @@ fn emit_drain_money_text(
         // "use target for owner check": the building's own House filters the
         // label; its type's DisplayIncome.Houses/Offset replace the drain keys.
         effects.emit_bounty_text(
-            sim,
+            sim.client_world(),
             rules,
             BountyText {
                 entity_id: Some(victim_id),

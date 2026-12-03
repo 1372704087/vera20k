@@ -67,6 +67,17 @@ impl DamageCommitReceipt {
 }
 
 impl DamageConsequences {
+    /// A commit that carries nothing, with no navigation receipt or delivery
+    /// pending, writes nothing.
+    pub(super) fn carries_nothing(&self) -> bool {
+        self.effects.carries_nothing()
+            && self.terrain_navigation_changed_cells.is_empty()
+            && match &self.delivery {
+                DamageDelivery::Ordinary { fire_events } => fire_events.is_empty(),
+                DamageDelivery::Immediate => true,
+            }
+    }
+
     #[cfg(test)]
     pub(super) fn finish_navigation(&mut self, cells: Vec<(u16, u16)>) {
         self.terrain_navigation_changed_cells = cells;
@@ -730,5 +741,48 @@ mod muzzle_anim_tests {
             &sim.substrate.anims,
             id
         ));
+    }
+}
+
+impl DeathEffects {
+    /// True when this block of effects carries nothing a later stage must read.
+    fn carries_nothing(&self) -> bool {
+        let DeathEffects {
+            despawned_ids: _,
+            immediate_uninit_ids,
+            structure_destroyed,
+            explosion_effects,
+            voxel_debris,
+            combat_light_requests,
+            bridge_state_changed,
+            #[cfg(any(test, feature = "test-support"))]
+                wall_mutations: _,
+            #[cfg(any(test, feature = "test-support"))]
+                cell_target_detaches: _,
+            #[cfg(any(test, feature = "test-support"))]
+            tiberium_reduction_requests,
+            death_sounds,
+            smudge_spawn_requests,
+            rad_detonations,
+            under_attack_events,
+            unit_lost_events,
+            #[cfg(any(test, feature = "test-support"))]
+                receiver_stage_trace: _,
+        } = self;
+        #[cfg(any(test, feature = "test-support"))]
+        if !tiberium_reduction_requests.is_empty() {
+            return false;
+        }
+        immediate_uninit_ids.is_empty()
+            && !structure_destroyed
+            && explosion_effects.is_empty()
+            && voxel_debris.is_empty()
+            && combat_light_requests.is_empty()
+            && !bridge_state_changed
+            && death_sounds.is_empty()
+            && smudge_spawn_requests.is_empty()
+            && rad_detonations.is_empty()
+            && under_attack_events.is_empty()
+            && unit_lost_events.is_empty()
     }
 }

@@ -103,15 +103,14 @@ mod implementation {
             return false;
         };
         let world = context.world;
-        let subject = FireSubject {
+        let subject = FireSubject::from_world(
             world,
             rules,
-            fog: Some(world.fog.fire_view(&world.house_alliances)),
-            firer: candidate,
-            obj: candidate_type,
-            target: Some(TargetKind::Entity(scorer.stable_id())),
-            weapon_index: weapon.index,
-        };
+            candidate,
+            candidate_type,
+            Some(TargetKind::Entity(scorer.stable_id())),
+            weapon.index,
+        );
         // `GetFireError(pThis, weaponIndex, true)`: `ignoreRange=true` is
         // `check_range=false`, so a target merely out of range still counts.
         let error = subject.fire_error(false);
@@ -180,7 +179,10 @@ mod implementation {
             overlay_grid: world.overlay_grid(),
             overlay_registry: context.overlay_registry,
             alliances: Some(&world.house_alliances),
-            buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(world)),
+            buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(
+                &world.substrate.occupancy,
+                &world.substrate.entities,
+            )),
         };
         in_range::can_fire_at_target(
             &world.substrate.entities,
@@ -194,6 +196,7 @@ mod implementation {
             terrain,
             Some(&world.house_alliances),
             &los,
+            Some(world),
         )
     }
 
@@ -243,7 +246,10 @@ mod implementation {
         let distance_cells = crate::sim::combat::object_distance_to(
             scorer.stable_id(),
             &TargetKind::Entity(candidate.stable_id()),
-            world,
+            &world.substrate.entities,
+            &world.terrain_objects,
+            &world.projectiles,
+            world.map.resolved_terrain.as_ref(),
         )
         .map_or(0.0, |leptons| f64::from(leptons) / 256.0);
         let bonus = settings.in_range(rules) + distance_cells * settings.in_range_distance(rules);
@@ -259,7 +265,9 @@ mod implementation {
                 let target = crate::sim::movement::turret::facing_toward_target(
                     scorer,
                     &TargetKind::Entity(candidate.stable_id()),
-                    world,
+                    &world.substrate.entities,
+                    &world.terrain_objects,
+                    world.map.resolved_terrain.as_ref(),
                 )
                 .unwrap_or(0);
                 let delta_facing = 32768

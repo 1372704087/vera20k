@@ -667,7 +667,14 @@ pub(crate) fn can_load(
         {
             return CanLoad::Answer(RadioResponse::Negatory);
         }
-        return CanLoad::Answer(if self.can_grind_techno(building_id, from, rules) {
+        return CanLoad::Answer(if crate::sim::grinding::can_grind_techno(
+            entities,
+            interner,
+            alliances,
+            building_id,
+            from,
+            rules,
+        ) {
             RadioResponse::Roger
         } else {
             RadioResponse::Negatory

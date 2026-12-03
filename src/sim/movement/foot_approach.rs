@@ -1116,7 +1116,32 @@ impl Simulation {
                     );
                 if really_moving {
                     if let Err(cause) =
-                        self.locomotor_stop_moving(id, rules, registry, frame_effects)
+                        crate::sim::movement::navcom::locomotor_stop_moving(
+                            self.playfield_bounds(),
+                            self.playfield_size_height(),
+                            self.object_placement_scope_depth(),
+                            &mut self.substrate,
+                            &mut self.interner,
+                            &self.terrain_objects,
+                            &self.session,
+                            &self.debug_tools,
+                            &mut self.scenario_rng,
+                            &self.fog,
+                            &self.house_alliances,
+                            &mut self.lifecycle_test_events,
+                            &mut self.sound_events,
+                            &self.team_script_vm,
+                            &self.houses,
+                            self.zone_grid(),
+                            &self.map.path_grid,
+                            &self.map.resolved_terrain,
+                            &self.map.shared_cell_dummy,
+                            self.overlay_grid(),
+                            &self.ares_firestorm,
+                            &self.trigger_runtime,
+                            id,
+                            rules,
+                        )
                     {
                         log::debug!("Approach StopWhenInRange stop: {cause}");
                     }

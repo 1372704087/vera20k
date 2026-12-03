@@ -944,7 +944,30 @@ fn apply_change_owner(
             target.seldom.mind_control.mark_permanent_control();
         }
         if let Some(anim) = warhead.phobos_change_owner_mind_control_anim.as_deref() {
-            world.attach_control_ring(target_id, anim, rules);
+            crate::sim::capture_manager::attach_control_ring(
+                world.object_placement_scope_depth(),
+                &mut world.substrate,
+                &mut world.interner,
+                &mut world.terrain_objects,
+                &world.ore_growth_config,
+                &mut world.ore_growth_state,
+                &world.session,
+                &mut world.scenario_rng,
+                &mut world.native_unique_ids,
+                &mut world.lifecycle_test_events,
+                &mut world.sound_events,
+                &mut world.projectiles,
+                &mut world.waves,
+                &mut world.map.resolved_terrain,
+                &world.map.shared_cell_dummy,
+                &mut world.map.overlay_grid,
+                &mut world.map.smudge_grid,
+                &mut world.dirty_cells,
+                &mut world.alpha_shapes,
+                target_id,
+                anim,
+                rules,
+            );
         }
     }
 }

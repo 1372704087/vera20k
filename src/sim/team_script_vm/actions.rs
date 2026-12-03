@@ -4498,7 +4498,6 @@ impl Simulation {
                 if !self.team_script_vm.teams.contains_key(&team_id) {
                     break 'walk;
                 }
-                self.team_member_join_up(team_id, member, rules, frame_effects);
                 let Some(entity) = self.substrate.entities.get(member) else {
                     continue;
                 };

@@ -810,6 +810,15 @@ struct ScanContext<'a> {
     /// name per candidate. Empty while the bit is clear, the ordinary
     /// skirmish path.
     harvester_unit_ids: Vec<InternedId>,
+    /// Phobos `AttackMove.Aggressive` with its `[General]` fallback, asked once
+    /// per scan and read by the candidate walk.
+    attack_move_aggressive: bool,
+    /// The scan's binary frame, fixed at its first draw.
+    #[allow(dead_code)]
+    frame: i32,
+    /// `WebDuration=` of the scanner's webbing warhead, resolved once per scan.
+    #[allow(dead_code)]
+    scanner_web_duration: Option<i32>,
 }
 
 /// The world GetFireError reads for Evaluate_Candidate's probe

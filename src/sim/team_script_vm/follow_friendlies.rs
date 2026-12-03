@@ -168,9 +168,10 @@ impl Simulation {
             let Some(entity) = self.substrate.entities.get(id) else {
                 continue;
             };
+            let position = team.members().position(|member| member == id).unwrap_or(0);
             if !member_is_live_joined(
                 entity,
-                self.team_member_initiated(team_id, id),
+                team_member_initiated(&self.team_script_vm, team_id, position, id),
                 self.object_placement_scope_active(),
             ) {
                 continue;

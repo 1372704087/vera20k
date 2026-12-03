@@ -26,65 +26,14 @@ impl Simulation {
         techno_id: u64,
         rules: &RuleSet,
     ) -> bool {
-        let (Some(building), Some(techno)) = (
-            self.substrate.entities.get(building_id),
-            self.substrate.entities.get(techno_id),
-        ) else {
-            return false;
-        };
-        let (Some(building_type), Some(techno_type)) = (
-            self.object_type(building.type_ref(), rules),
-            self.object_type(techno.type_ref(), rules),
-        ) else {
-            return false;
-        };
-        if !building_type.grinding
-            || !matches!(
-                techno.category(),
-                EntityCategory::Infantry | EntityCategory::Unit
-            )
-        {
-            return false;
-        }
-        if (building_type.infantry_absorb || building_type.unit_absorb)
-            && (techno.category() == EntityCategory::Infantry && !building_type.infantry_absorb
-                || techno.category() == EntityCategory::Unit && !building_type.unit_absorb)
-        {
-            return false;
-        }
-        let settings = &building_type.phobos_grinding;
-        let owners_match = building.owner() == techno.owner();
-        if owners_match && !settings.allow_owner {
-            return false;
-        }
-        if !owners_match
-            && crate::sim::combat::combat_weapon::is_ally_by_object(
-                Some(&self.house_alliances),
-                &self.interner,
-                building.owner(),
-                techno.owner(),
-            )
-            && !settings.allow_allies
-        {
-            return false;
-        }
-        let resolves = |name: &str| {
-            rules
-                .object(name)
-                .is_some_and(|object| object.id == techno_type.id)
-        };
-        if settings
-            .allow_types
-            .iter()
-            .any(|name| rules.object(name).is_some())
-            && !settings.allow_types.iter().any(|name| resolves(name))
-        {
-            return false;
-        }
-        if settings.disallow_types.iter().any(|name| resolves(name)) {
-            return false;
-        }
-        true
+        can_grind_techno(
+            &self.substrate.entities,
+            &self.interner,
+            &self.house_alliances,
+            building_id,
+            techno_id,
+            rules,
+        )
     }
 
     /// `BuildingExt::DoGrindingExtras` (`Ext/Building/Body.cpp:264`): every
@@ -220,3 +169,75 @@ impl Simulation {
 #[cfg(all(test, tests_sim_c_g))]
 #[path = "grinding_tests.rs"]
 mod tests;
+
+/// [`Simulation::can_grind_techno`] over the stores a free caller holds.
+pub(crate) fn can_grind_techno(
+    entities: &crate::sim::entity_store::EntityStore,
+    interner: &crate::sim::intern::StringInterner,
+    alliances: &crate::sim::house_diplomacy::HouseAlliances,
+    building_id: u64,
+    techno_id: u64,
+    rules: &RuleSet,
+) -> bool {
+    {
+        let (Some(building), Some(techno)) = (
+            entities.get(building_id),
+            entities.get(techno_id),
+        ) else {
+            return false;
+        };
+        let (Some(building_type), Some(techno_type)) = (
+            interner.object_type(building.type_ref(), rules),
+            interner.object_type(techno.type_ref(), rules),
+        ) else {
+            return false;
+        };
+        if !building_type.grinding
+            || !matches!(
+                techno.category(),
+                EntityCategory::Infantry | EntityCategory::Unit
+            )
+        {
+            return false;
+        }
+        if (building_type.infantry_absorb || building_type.unit_absorb)
+            && (techno.category() == EntityCategory::Infantry && !building_type.infantry_absorb
+                || techno.category() == EntityCategory::Unit && !building_type.unit_absorb)
+        {
+            return false;
+        }
+        let settings = &building_type.phobos_grinding;
+        let owners_match = building.owner() == techno.owner();
+        if owners_match && !settings.allow_owner {
+            return false;
+        }
+        if !owners_match
+            && crate::sim::combat::combat_weapon::is_ally_by_object(
+                Some(alliances),
+                interner,
+                building.owner(),
+                techno.owner(),
+            )
+            && !settings.allow_allies
+        {
+            return false;
+        }
+        let resolves = |name: &str| {
+            rules
+                .object(name)
+                .is_some_and(|object| object.id == techno_type.id)
+        };
+        if settings
+            .allow_types
+            .iter()
+            .any(|name| rules.object(name).is_some())
+            && !settings.allow_types.iter().any(|name| resolves(name))
+        {
+            return false;
+        }
+        if settings.disallow_types.iter().any(|name| resolves(name)) {
+            return false;
+        }
+        true
+    }
+}

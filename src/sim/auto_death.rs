@@ -580,7 +580,12 @@ impl Simulation {
             crate::sim::docking::bunker_link::release_sell_destroy(self, id, rules, effects);
         }
         let mut context = UninitContext::new(rules).with_effects(effects);
-        self.kill_passengers(id, Some(id), context.reborrow());
+        crate::sim::world::kill_passengers(
+            &mut self.substrate.call_follow_ups,
+            id,
+            Some(id),
+            context.reborrow(),
+        );
         self.stun(id, context.reborrow());
         let _ = self.techno_limbo_with_context(id, context.reborrow());
         self.record_the_kill(

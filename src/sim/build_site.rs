@@ -433,8 +433,7 @@ pub(crate) fn flush_for_placement(
         let id = match first {
             CellObjectMember::Entity(id) => id,
             CellObjectMember::Terrain(id) => {
-                if sim
-                    .terrain_objects
+                if terrain_objects
                     .get(id)
                     .is_some_and(|terrain| terrain.can_be_built_on())
                 {
@@ -489,10 +488,9 @@ pub(crate) fn flush_for_placement(
 
 /// Phobos `CanBeBuiltOn` resolved for the Terrain behind `member`
 /// (`Ext/TerrainType/Hooks.Passable.cpp`).
-fn buildable_terrain(sim: &Simulation, member: &CellObjectMember) -> bool {
+fn buildable_terrain(terrain_objects: &TerrainObjectStore, member: &CellObjectMember) -> bool {
     match *member {
-        CellObjectMember::Terrain(id) => sim
-            .terrain_objects
+        CellObjectMember::Terrain(id) => terrain_objects
             .get(id)
             .is_some_and(|terrain| terrain.can_be_built_on()),
         CellObjectMember::Entity(_) => false,
@@ -556,7 +554,7 @@ fn objects_admit(
         // hook `0x47C640`): a buildable Terrain is allowed.
         !members.iter().any(|member| {
             category(member) == Some(EntityCategory::Structure)
-                || (is_terrain(member) && !buildable_terrain(sim, member))
+                || (is_terrain(member) && !buildable_terrain(terrain_objects, member))
         })
     } else if ty.laser_fence_post || ty.gate {
         // 0x0047C7C8..0x0047C851: the first Aircraft in the list, else the
@@ -585,7 +583,7 @@ fn objects_admit(
         // Phobos `CanBeBuiltOn` sets `builtOnCanBeBuiltOn` for any buildable
         // Terrain in the cell, which skips the occupation test for the whole
         // cell (`Ext/Unit/Hooks.DeploysInto.cpp:196-227`).
-        let built_on_terrain = members.iter().any(|member| buildable_terrain(sim, member));
+        let built_on_terrain = members.iter().any(|member| buildable_terrain(terrain_objects, member));
         let occupation_admits = built_on_terrain || occupation_clear();
         match blocker {
             None => occupation_admits,
@@ -602,8 +600,7 @@ fn objects_admit(
                 // Phobos `CanBeBuiltOn` sets `builtOnCanBeBuiltOn`, which skips
                 // the occupation test for the whole cell
                 // (`Ext/Unit/Hooks.DeploysInto.cpp:196-220`).
-                if sim
-                    .terrain_objects
+                if terrain_objects
                     .get(id)
                     .is_some_and(|terrain| terrain.can_be_built_on())
                 {
@@ -629,8 +626,8 @@ fn objects_admit(
         // Phobos `CanBeBuiltOn` (0x47C640, `Ext/Unit/Hooks.DeploysInto.cpp`
         // :251-278): a buildable Terrain is admitted and also skips the
         // occupation test; any other member still refuses the cell.
-        let built_on_terrain = members.iter().any(|member| buildable_terrain(sim, member));
-        members.iter().all(|member| buildable_terrain(sim, member))
+        let built_on_terrain = members.iter().any(|member| buildable_terrain(terrain_objects, member));
+        members.iter().all(|member| buildable_terrain(terrain_objects, member))
             && (built_on_terrain || occupation_clear())
     }
 }

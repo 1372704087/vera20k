@@ -22,11 +22,14 @@
 //! same way).
 //!
 
+use crate::rules::phobos_aircraft_edge::PhobosEdgeType;
+use crate::rules::ruleset::RuleSet;
 use crate::sim::cell_rect::CellRef;
 use crate::sim::cell_rect::PlayfieldBounds;
 use crate::sim::components::NavTargetRef;
 use crate::sim::entity_store::EntityStore;
 use crate::sim::houses::Houses;
+use crate::sim::intern::StringInterner;
 use crate::sim::rng::SimRng;
 use crate::sim::world::CallFollowUp;
 use crate::sim::world::CallFollowUps;
@@ -97,6 +100,8 @@ pub(super) fn retreat(
     rng: &mut SimRng,
     houses: &Houses,
     map: &WorldMap,
+    rules: &RuleSet,
+    interner: &StringInterner,
     id: u64,
 ) -> i32 {
     let entity = entities.get(id).expect("aircraft dispatch");
@@ -128,7 +133,7 @@ pub(super) fn retreat(
     // Phobos `AircraftTypeExt::RetreatToEdge.Get([General] ...)`
     // (`Ext/Aircraft/Body.cpp:88-89`).
     let retreat_to_edge =
-        rules.aircraft_retreat_to_edge_for(sim.interner.object_type(entity.type_ref(), rules));
+        rules.aircraft_retreat_to_edge_for(interner.object_type(entity.type_ref(), rules));
     retreat_visit(
         nav_com,
         house_edge,
@@ -154,7 +159,7 @@ struct WorldRetreat<'a> {
 
 impl RetreatHost for WorldRetreat<'_> {
     fn retreat_edge(&mut self, mode: PhobosEdgeType, owner_edge: Edge) -> Edge {
-        crate::sim::world::edge_cell::edge_for_mode(mode, owner_edge, &mut self.sim.scenario_rng)
+        crate::sim::world::edge_cell::edge_for_mode(mode, owner_edge, self.rng)
     }
 
     fn edge_cell(&mut self, edge: Edge) -> Option<(u16, u16)> {

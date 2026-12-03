@@ -323,6 +323,8 @@ pub(crate) fn dispatch_mission(
                 &mut sim.scenario_rng,
                 &sim.houses,
                 &sim.map,
+                rules,
+                &sim.interner,
                 id,
             );
             sim.apply_call_follow_ups(rules, &mut ctx.effects);

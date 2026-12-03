@@ -105,7 +105,8 @@ fn transport_can_unload_now(sim: &Simulation, rules: &RuleSet, entity: &GameEnti
         .and_then(|terrain| terrain.cell(entity.position.rx(), entity.position.ry()))
         .map(|cell| i32::from(cell.land_type));
     if amphibious_unload {
-        first_passenger_type(sim, rules, entity).is_none_or(|passenger| {
+        first_passenger_type(&sim.substrate.entities, &sim.interner, rules, entity)
+            .is_none_or(|passenger| {
             let (Some(terrain), Some(land)) = (sim.resolved_terrain.as_ref(), transport_land)
             else {
                 return true;
@@ -223,7 +224,8 @@ fn scatter_unload_neighbours(
 
 /// The head passenger's type, as `CargoClass::GetFirstPassenger` resolves it.
 fn first_passenger_type<'a>(
-    sim: &'a Simulation,
+    entities: &'a EntityStore,
+    interner: &'a StringInterner,
     rules: &'a RuleSet,
     transport: &GameEntity,
 ) -> Option<&'a crate::rules::object_type::ObjectType> {
@@ -231,8 +233,8 @@ fn first_passenger_type<'a>(
         .passenger_role()
         .cargo()
         .and_then(|cargo| cargo.passengers().first())
-        .and_then(|&id| sim.substrate.entities.get(id))
-        .and_then(|passenger| sim.object_type(passenger.type_ref(), rules))
+        .and_then(|&id| entities.get(id))
+        .and_then(|passenger| interner.object_type(passenger.type_ref(), rules))
 }
 
 /// Handler states on `unit+0xBC` (`MissionCom::handler_state`).
@@ -410,6 +412,7 @@ fn pick_exit_octant(
     entities: &EntityStore,
     interner: &StringInterner,
     alliances: &HouseAlliances,
+    rules: &RuleSet,
     terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
     binary_frame: u32,
     entity: &GameEntity,
@@ -418,11 +421,12 @@ fn pick_exit_octant(
     // Phobos `AmphibiousUnload` (hook `0x740C9C`,
     // `Ext/Techno/Hooks.Transport.cpp:700-714`): the exit scan's hard-coded
     // Foot speed becomes the head passenger's own SpeedType.
-    let speed_type = if sim
+    let speed_type = if interner
         .object_type(entity.type_ref(), rules)
         .is_some_and(|object| object.amphibious_unload(rules))
     {
-        first_passenger_type(sim, rules, entity).map_or(SpeedType::Foot, |object| object.speed_type)
+        first_passenger_type(entities, interner, rules, entity)
+            .map_or(SpeedType::Foot, |object| object.speed_type)
     } else {
         SpeedType::Foot
     };
@@ -636,13 +640,14 @@ fn eject_head_passenger(
                 // The scan's `+0x1AC` height: the transport's Object
                 // `0x005F5F00` (`0x0073D97B`, `0x0073D9A9`).
                 let height = object_cell_height(sim.map.resolved_terrain.as_ref(), transport);
+                let object = sim.object_type(transport.type_ref(), rules);
                 (
                     (transport.position.rx(), transport.position.ry()),
                     // `0x0073D8E0..D8F4`: the hull's `Current()`, full 16 bits.
                     transport.body_facing_current(now),
                     transport.position.z(),
                     height,
-                    obj.and_then(|o| o.leave_transport_sound.as_deref())
+                    object.and_then(|o| o.leave_transport_sound.as_deref())
                         .map(|sound| rules.sound_name(sound)),
                 )
             };
@@ -1613,6 +1618,11 @@ pub(crate) fn unit_mission_unload(
                     i32::from(entity.position.rx()),
                     i32::from(entity.position.ry()),
                 );
+                // Phobos `AmphibiousUnload` (`Ext/Techno/Hooks.Transport.cpp:671-689`):
+                // only an amphibious transport takes the passenger's row.
+                let amphibious_unload = sim
+                    .object_type(entity.type_ref(), rules)
+                    .is_some_and(|object| object.amphibious_unload(rules));
                 let (speed_type, movement_zone) = if amphibious_unload {
                     first_passenger_type(sim, rules, entity)
                         .map_or((SpeedType::Wheel, MovementZone::Normal), |passenger| {
@@ -1666,6 +1676,7 @@ pub(crate) fn unit_mission_unload(
                 &sim.substrate.entities,
                 &sim.interner,
                 &sim.house_alliances,
+                rules,
                 sim.map.resolved_terrain.as_ref(),
                 sim.session.binary_frame(),
                 entity,

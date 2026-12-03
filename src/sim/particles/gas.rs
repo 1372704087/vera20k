@@ -15,6 +15,7 @@ use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::{
     EntityDamageEvent, RAD_NO_ATTACKER, ReceiverCallFlags, TerrainDamageEvent,
 };
+use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::sim::intern::InternedId;
 use crate::sim::intern::StringInterner;
 use crate::sim::movement::locomotor::MovementLayer;
@@ -157,16 +158,19 @@ pub(super) fn tick_system(
         let Some(mut p) = sim.particle_systems().particle_for_tick(system, index, id) else {
             continue;
         };
-        if rules.particle_type(p.type_id).behaves_like == ParticleBehavesLike::Gas {
-            if let Err(error) = tick_particle(
-                &mut p,
-                sim,
-                rules,
-                owner_house,
-                owner_entity,
-                context.reborrow(),
-            ) {
-                super::system_ai::retire_refused(&mut p, &error);
+        match rules.particle_type(p.type_id).behaves_like {
+            ParticleBehavesLike::Gas => {
+                if let Err(error) = tick_particle(
+                    &mut p,
+                    sim,
+                    rules,
+                    owner_house,
+                    owner_entity,
+                    context.reborrow(),
+                ) {
+                    super::system_ai::retire_refused(&mut p, &error);
+                }
+                super::system_ai::finish_lifetime(&mut p);
             }
             // A web's hits run in this system's frame, as Gas's do.
             ParticleBehavesLike::Web => {
@@ -189,10 +193,11 @@ pub(super) fn tick_system(
             .commit_particle_tick(system, index, p);
     }
     sim.substrate.particle_systems.return_walk(walk);
-    let Some(walk) = sim
-        .substrate
-        .particle_systems
-        .take_reverse_walk(system, |_| true)
+    // The Move and destroy walk takes in the births the AI walk appended.
+    let Some(count) = sim
+        .particle_systems()
+        .get(system)
+        .map(|sys| sys.particles.len())
     else {
         return;
     };
@@ -227,15 +232,9 @@ pub(super) fn tick_system(
             sim.substrate
                 .particle_systems
                 .get_mut(system)
-                .and_then(|sys| sys.remove_expired_child(id));
-            if let Some(parent) = parent {
-                sim.retire_particle(parent, rules);
-            }
-        } else {
-            super::system_ai::move_dispatch(&mut p, sim, rules);
-            sim.substrate
-                .particle_systems
-                .commit_particle_tick(system, index, p);
+                .unwrap()
+                .particles
+                .push(child);
         }
         let parent = sim
             .substrate

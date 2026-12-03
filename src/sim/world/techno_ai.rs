@@ -1481,14 +1481,7 @@ fn techno_ai_shell(
     if rules.phobos() {
         // OnEarlyUpdate runs UpdateShield first, after the leaf's freeze and
         // death returns. A thawed object can reach it with an erase head.
-        crate::sim::shield::tick(
-            &mut sim.substrate.entities,
-            &sim.interner,
-            &sim.power_states,
-            sim.session.binary_frame(),
-            id,
-            rules,
-        );
+        crate::sim::shield::tick(sim, id, rules);
         sim.apply_mind_control_range_limit(id, rules, ctx.overlay_registry, &mut ctx.effects);
     }
     // Techno6F9F6E..9F precedes veterancy promotion, missions and acquisition for every

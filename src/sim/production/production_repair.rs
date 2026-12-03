@@ -335,16 +335,26 @@ pub(crate) fn engineer_repair(
     power_states: &PowerStates,
     alpha_shapes: &mut AlphaShapes,
     rules: &RuleSet,
+    engineer_id: u64,
     id: u64,
 ) -> bool {
-    let Some(strength) = substrate
+    let Some(object) = substrate
         .entities
         .get(id)
         .and_then(|entity| interner.object_type(entity.type_ref(), rules))
-        .map(|object| object.strength)
     else {
         return false;
     };
+    let strength = object.strength;
+    // Phobos `InfantryClass_UpdatePosition_EngineerRepair` (0x519FEC): the
+    // repaired health is the lesser of the building type's and the engineer
+    // type's `EngineerRepairAmount` result; both 0 keep the stock full repair.
+    let building_amount = object.phobos_engineer_repair_amount;
+    let engineer_amount = substrate
+        .entities
+        .get(engineer_id)
+        .and_then(|entity| interner.object_type(entity.type_ref(), rules))
+        .map_or(0, |object| object.phobos_engineer_repair_amount);
     let Some(entity) = substrate.entities.get_mut(id) else {
         return false;
     };

@@ -518,11 +518,13 @@ pub(crate) fn place_tiberium(
     if !ore_growth_config.grows() {
         return Ok(None);
     }
-    let flat = map.resolved_terrain.as_ref().is_none_or(|terrain| {
-        terrain
-            .cell(cell.0, cell.1)
-            .is_some_and(|cell| cell.slope_type == 0)
-    });
+    // Phobos `CanResourceGerminateOnRamp`: slope 0 always admits, and
+    // `AllowRamps=` with ramp art admits cardinal ramps 1..=4.
+    let slope_ok = map
+        .resolved_terrain
+        .as_ref()
+        .and_then(|terrain| terrain.cell(cell.0, cell.1))
+        .is_none_or(|cell| tiberium_slope_admits(registry, ty, i32::from(cell.slope_type)));
     let Some(view) = tiberium_cell_view(grid, registry, &rules.tiberium_types, cell)? else {
         return Ok(None);
     };
@@ -803,6 +805,7 @@ pub(crate) fn spread_tiberium(
             (source.0 as i16).wrapping_add(dx as i16) as u16,
             (source.1 as i16).wrapping_add(dy as i16) as u16,
         );
+        let ramp_type_allows = tiberium_type_allows_ramps(rules, source_type);
         let target = placement_admission(
             &substrate.occupancy,
             &substrate.raw_cell_occupation,
@@ -933,6 +936,7 @@ fn spawner_cell_spread(
             (source.0 as i16).wrapping_add(dx) as u16,
             (source.1 as i16).wrapping_add(dy) as u16,
         );
+        let ramp_type_allows = tiberium_type_allows_ramps(rules, type_id);
         let target = placement_admission(
             &substrate.occupancy,
             &substrate.raw_cell_occupation,

@@ -1001,7 +1001,7 @@ impl Simulation {
         // The walk reads a copy: a member's join or move can change the list.
         let members = self.team_script_vm.copy_members(team_id);
         let mut regrouped = true;
-        for &member in &members {
+        for (position, &member) in members.iter().enumerate() {
             let Some(zone) = self
                 .team_script_vm
                 .teams

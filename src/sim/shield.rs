@@ -1403,18 +1403,9 @@ pub(crate) fn tick_temporal(sim: &mut Simulation, id: u64, rules: &RuleSet) {
     }
 }
 
-/// One `TechnoExt::OnEarlyUpdate -> ShieldClass::AI` visit, in the object's
-/// own AI turn.
-pub(crate) fn tick(
-    entities: &mut EntityStore,
-    interner: &StringInterner,
-    power_states: &PowerStates,
-    binary_frame: u32,
-    id: u64,
-    rules: &RuleSet,
-) {
-    let frame = binary_frame as i32;
-    let Some(entity) = entities.get(id) else {
+pub(crate) fn tick(sim: &mut Simulation, id: u64, rules: &RuleSet) {
+    let frame = sim.session.binary_frame() as i32;
+    let Some(entity) = sim.substrate.entities.get(id) else {
         return;
     };
     let Some(mut state) = entity.seldom.shield.clone() else {
@@ -1433,25 +1424,34 @@ pub(crate) fn tick(
         || !entity.lifecycle.object_alive()
         || entity.sinking.is_active()
     {
-        if let Some(entity) = entities.get_mut(id) {
+        if let Some(entity) = sim.substrate.entities.get_mut(id) {
             entity.seldom.shield = None;
         }
         return;
     }
 
-    // Phobos ShieldClass::AI calls TemporalCheck before OnlineCheck. Its
-    // own flag clears even when an erase head still targets this object.
-    state.temporal = false;
-
-    // `OnlineCheck` for a Powered shield type.
-    if ty.powered() {
-        let active = !entity.deactivated.is_offline()
+    // Capture the online query before any animation write; it is native
+    // `OnlineCheck`'s `IsPowerOnline`/deactivation read.
+    let powered_active = ty.powered().then(|| {
+        !entity.deactivated.is_offline()
             && crate::sim::power_system::is_building_powered(
-                power_states.as_map(),
+                sim.power_states.as_map(),
                 rules,
                 entity,
-                interner,
-            );
+                &sim.interner,
+            )
+    });
+    // Phobos ShieldClass::AI calls TemporalCheck before OnlineCheck. Its
+    // own flag clears even when an erase head still targets this object;
+    // `tick_temporal` owns the separate TemporalClass::AI visit.
+    let was_temporal = state.temporal;
+    state.temporal = false;
+    if was_temporal {
+        resume_idle_anim(sim, &mut state);
+    }
+
+    // `OnlineCheck` for a Powered shield type.
+    if let Some(active) = powered_active {
         if !active {
             if state.online {
                 state.online = false;
@@ -1465,7 +1465,43 @@ pub(crate) fn tick(
             state.online = true;
         }
     }
+    // `OnlineCheck` (`ShieldClass.cpp:529..591`) runs every visit: an active
+    // shield resumes the look, an inactive one re-applies its action, which is
+    // how an offline shield overrides a just-ended temporal freeze.
+    if ty.powered() {
+        if state.online {
+            resume_idle_anim(sim, &mut state);
+        } else {
+            apply_idle_anim_action(sim, rules, &mut state, ty.idle_anim_offline_action());
+        }
+    }
 
+    let mut emissions = ShieldEmissions::default();
+    let context = {
+        let entity = sim
+            .substrate
+            .entities
+            .get(id)
+            .expect("the entity was read above");
+        let location = crate::sim::movement::ground_pose::object_location(
+            entity,
+            sim.resolved_terrain.as_ref(),
+        );
+        let coords = crate::sim::movement::ground_pose::object_get_coords(
+            entity,
+            sim.resolved_terrain.as_ref(),
+        );
+        ShieldObjectContext {
+            owner_house: entity.owner(),
+            owner_object: id,
+            location: crate::sim::anim_class::AnimWorldCoord {
+                x: location.x,
+                y: location.y,
+                z: location.z,
+            },
+            coords: [coords.x, coords.y, coords.z],
+        }
+    };
     if state.online && state.self_healing_enabled {
         // Resume the recovery timer when it is paused; Resume on a never
         // started timer leaves it due immediately, and the bodies below start
@@ -1473,16 +1509,25 @@ pub(crate) fn tick(
         if state.hp <= 0 {
             state.timers.respawn.resume_if_paused(frame);
             respawn(&mut state, ty, frame, &context, &mut emissions);
-            self_healing(&mut state, ty, frame);
+            self_healing(&mut state, ty, frame, &context, &mut emissions);
         } else {
             state.timers.self_healing.resume_if_paused(frame);
-            self_healing(&mut state, ty, frame);
+            self_healing(&mut state, ty, frame, &context, &mut emissions);
         }
     }
 
-    if let Some(entity) = entities.get_mut(id) {
+    // `SelfHealing`/`RespawnShield` construct their animations inside the
+    // AI, before the create tail (`ShieldClass.cpp:481`), so the staged
+    // receipt commits first.
+    emissions.spawn_anims(sim, rules);
+    update_idle_anim(sim, rules, id, ty, &mut state);
+    if let Some(entity) = sim.substrate.entities.get_mut(id) {
         entity.seldom.shield = Some(state);
     }
+    // `AnimExt::CreateRandomAnim`'s owner house is the shield object's own,
+    // `WeaponTypeExt::DetonateAt(weapon, pThis, pThis)` the break/respawn
+    // weapon; a plain AI visit commits through a fresh receiver run.
+    emissions.commit_shots(sim, rules);
 }
 
 /// `ShieldClass::SelfHealing` (`ShieldClass.cpp:766..834`): the warhead

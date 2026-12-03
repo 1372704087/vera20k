@@ -2384,7 +2384,7 @@ pub(crate) fn slave_deposit(
     let mut paid = false;
     while let Some((slot, bales)) = crate::sim::miner::drain_first_slot(&mut cargo) {
         crate::sim::miner::pay_refinery_owner(
-            &substrate.entities,
+            &mut substrate.entities,
             interner,
             session,
             &mut *houses,
@@ -2503,6 +2503,7 @@ impl Simulation {
         let killer_house = killer
             .and_then(|id| self.substrate.entities.get(id))
             .map(|entity| entity.owner());
+        let neutral = self.neutral_house();
         let default_new_house = killer_house.or(neutral);
         let mut first_freed = None;
         // 6B0B3C retains the initial count; 6B0B4C..56 rereads each live

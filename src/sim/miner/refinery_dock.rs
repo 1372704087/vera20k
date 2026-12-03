@@ -436,7 +436,7 @@ fn unload_dumping(
             .flatten();
         if let Some((slot, bales)) = drained {
             pay_refinery_owner(
-                &substrate.entities,
+                &mut substrate.entities,
                 &*interner,
                 session,
                 &mut *houses,
@@ -1029,7 +1029,7 @@ pub(crate) fn drain_first_slot(
 /// and `0x522D75`, which zero the stock amounts so the stock calls pay
 /// nothing): [`Simulation::ares_deposit_tiberium`].
 pub(crate) fn pay_refinery_owner(
-    entities: &EntityStore,
+    entities: &mut EntityStore,
     interner: &StringInterner,
     session: &ScenarioSession,
     houses: &mut Houses,
@@ -1049,6 +1049,11 @@ pub(crate) fn pay_refinery_owner(
     //73E42B..73E441 /522DCD..522DE3: count * bonus * amount,
     //stored to float BEFORE the base payment and positive-bonus test.
     let bonus = purifier_bonus_amount(amount, purifiers, rules.general.purifier_bonus);
+    // `Ext/Building/Body.cpp:12-36` reads the dock's credited cash, so the
+    // sample is taken with the stock Ares branch as well.
+    let money_before = rules
+        .phobos()
+        .then(|| crate::sim::credit_income::available_money(houses, owner));
     if rules.ares_form() {
         ares_deposit_tiberium(
             entities, interner, session, houses, building, slot, amount, bonus, rules,
@@ -1068,10 +1073,10 @@ pub(crate) fn pay_refinery_owner(
     // The dock accumulates the cash the deposit actually credited; the
     // periodic `DisplayIncome` label reads it (`Ext/Building/Body.cpp:12-36`).
     if let Some(money_before) = money_before {
-        let credited = crate::sim::credit_income::available_money(&sim.houses, owner)
+        let credited = crate::sim::credit_income::available_money(&*houses, owner)
             .wrapping_sub(money_before);
         if credited != 0
-            && let Some(dock) = sim.substrate.entities.get_mut(building)
+            && let Some(dock) = entities.get_mut(building)
         {
             let income = dock.phobos_accumulated_income().wrapping_add(credited);
             dock.set_phobos_accumulated_income(income);

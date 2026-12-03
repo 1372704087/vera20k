@@ -909,7 +909,7 @@ fn emp_shot<'r>(
         rules,
         &FireSource::of_entity(entity),
         object,
-        weapon_index,
+        0,
         0,
         Flh::default(),
     )

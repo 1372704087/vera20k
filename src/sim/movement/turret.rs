@@ -73,6 +73,9 @@ pub fn facing_toward_target(
 ) -> Option<u16> {
     let (trx, try_, tsx, tsy) =
         crate::sim::combat::resolve_target_coords(target, entities, terrain_objects, terrain)?;
+    // 0x005F3DB0 calls GetCoords (vtable +0x48) on both objects; a Building
+    // answers its foundation centre, not the position anchor.
+    let (frx, fry, fsx, fsy) = crate::sim::combat::target_coords(entity);
     Some(facing_toward_lepton(
         frx, fry, fsx, fsy, trx, try_, tsx, tsy,
     ))

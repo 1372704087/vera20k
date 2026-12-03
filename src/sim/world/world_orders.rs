@@ -3303,6 +3303,7 @@ impl Simulation {
                     &self.power_states,
                     &mut self.alpha_shapes,
                     rules,
+                    engineer_id,
                     building_id,
                 );
             } else if capturable {

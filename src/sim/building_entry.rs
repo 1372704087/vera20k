@@ -319,6 +319,7 @@ impl Simulation {
             return false;
         }
         let unit = foot.category() == crate::map::entities::EntityCategory::Unit;
+        let infantry = foot.category() == crate::map::entities::EntityCategory::Infantry;
         let coordinate = object_get_coords(foot, self.map.resolved_terrain.as_ref());
         let entry_world = crate::sim::anim_class::AnimWorldCoord {
             x: coordinate.x,

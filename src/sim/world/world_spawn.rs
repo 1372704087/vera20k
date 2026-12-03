@@ -2197,17 +2197,36 @@ impl Simulation {
         };
         let at = terrain.native_cell_coord(cell);
         loop {
-            let member = match cell {
-                NativeCellIdentity::Real(_) => cell_objects(
+            let mut next_entity = None;
+            if let NativeCellIdentity::Real(_) = cell {
+                for member in cell_objects(
                     &self.substrate.occupancy,
                     &self.terrain_objects,
                     (at.0 as u16, at.1 as u16),
                     MovementLayer::Ground,
-                )
-                .next(),
-                NativeCellIdentity::Dummy => None,
-            };
-            let Some(member) = member else {
+                ) {
+                    match member {
+                        CellObjectMember::Entity(id) => {
+                            next_entity = Some(id);
+                            break;
+                        }
+                        // Phobos `CanBeBuiltOn`: a buildable Terrain does not
+                        // block the foundation clear — PlaceDown removes it
+                        // once the placement succeeds. Any other Terrain still
+                        // refuses the cell.
+                        CellObjectMember::Terrain(id) => {
+                            if !self
+                                .terrain_objects
+                                .get(id)
+                                .is_some_and(|terrain| terrain.can_be_built_on())
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            let Some(id) = next_entity else {
                 return true;
             };
             let movable = self

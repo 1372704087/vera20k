@@ -109,16 +109,31 @@ pub(super) fn emit_projectile_shrapnel(
             .ok()
             .zip(u16::try_from(center_ry).ok()),
     };
+    let affects_ground = parent_projectile
+        .shrapnel_affects_ground
+        .unwrap_or(rules.phobos_globals.shrapnel_affects_ground);
+    let affects_buildings = parent_projectile
+        .shrapnel_affects_buildings
+        .unwrap_or(rules.phobos_globals.shrapnel_affects_buildings);
+    // `Hooks.cpp:262-279`: a building head is admitted only under
+    // `Shrapnel.AffectsBuildings` and becomes the emission's
+    // `InitialTargetBuilding`, which the ring never targets again.
+    let mut initial_target_building = None;
     let admitted = match ground_head(
         &world.substrate.occupancy,
         &world.terrain_objects,
         bullet_cell,
     ) {
-        Some(crate::sim::occupancy::CellObjectMember::Entity(id)) => world
-            .substrate
-            .entities
-            .get(id)
-            .is_some_and(|object| object.category() != EntityCategory::Structure),
+        Some(crate::sim::occupancy::CellObjectMember::Entity(id)) => {
+            match world.substrate.entities.get(id) {
+                Some(object) if object.category() == EntityCategory::Structure => {
+                    initial_target_building = affects_buildings.then_some(id);
+                    affects_buildings
+                }
+                Some(_) => true,
+                None => false,
+            }
+        }
         Some(crate::sim::occupancy::CellObjectMember::Terrain(_)) => true,
         None => affects_ground,
     };

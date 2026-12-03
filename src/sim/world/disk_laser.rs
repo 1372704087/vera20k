@@ -475,6 +475,10 @@ impl Simulation {
             };
             let first = point(a);
             if a == b && shot.step != 0 {
+                let effect_target = target.projectile_target(
+                    &self.terrain_objects,
+                    self.map.resolved_terrain.as_ref(),
+                );
                 let impact = effect_target_coordinate(
                     &self.substrate.entities,
                     &self.interner,
@@ -482,13 +486,33 @@ impl Simulation {
                     self.map.resolved_terrain.as_ref(),
                     &self.map.shared_cell_dummy,
                     rules,
-                    target.projectile_target(
-                        &self.terrain_objects,
-                        self.map.resolved_terrain.as_ref(),
-                    ),
+                    effect_target,
                 )
                 .expect("Disk effect target");
-                construct(
+                // ActivateMainBeam4A7696 skips a zero-length beam; every other
+                // disk laser (the ring animation) carries no tracking data.
+                let track = (first != impact)
+                    .then(|| {
+                        crate::sim::combat::laser::build_track(
+                            &self.substrate.entities,
+                            &self.interner,
+                            &self.terrain_objects,
+                            &self.session,
+                            self.map.resolved_terrain.as_ref(),
+                            rules,
+                            source_id,
+                            effect_target,
+                            0,
+                            weapon.laser_position_update,
+                            weapon
+                                .laser_position_update_stop_on_firer_convert
+                                .unwrap_or(rules.phobos_laser_tracking.stop_on_firer_convert),
+                            first,
+                            false,
+                        )
+                    })
+                    .flatten();
+                let birth = construct(
                     &self.session,
                     &mut self.lifecycle_outputs,
                     first,

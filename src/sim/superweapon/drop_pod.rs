@@ -554,6 +554,14 @@ impl Simulation {
             return;
         }
         let locomotor = &rules.ares_drop_pod().locomotor;
+        let settings = phobos_drop_pod_settings(self, id, rules).cloned();
+        let (entry_height, entry_angle) = match settings.as_ref() {
+            Some(settings) => (
+                settings.height.unwrap_or(locomotor.height),
+                settings.angle.unwrap_or(locomotor.angle),
+            ),
+            None => (locomotor.height, locomotor.angle),
+        };
         let ground = self.map.resolved_terrain.as_ref().map_or(0, |terrain| {
             crate::sim::movement::ground_pose::query_ground_height(
                 &NativeCellQuery::canonical(terrain),
@@ -789,6 +797,7 @@ impl Simulation {
         );
         let frame = self.session.binary_frame();
         if frame % 6 == 0 {
+            let trailer = phobos_trailer(settings.as_ref(), &rules.ares_drop_pod().trailer, rules);
             // An unset trailer takes AnimTypeClass::Find("SMOKEY"), null
             // when no such type exists.
             if let Some(trailer) = trailer {

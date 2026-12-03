@@ -22,6 +22,7 @@ use crate::sim::{movement::locomotor::MovementLayer, occupancy::CellObjectMember
 
 #[path = "entry_facts.rs"]
 mod entry_facts;
+use entry_facts::Blocker;
 use crate::sim::ares_firestorm::FirestormHouses;
 use crate::sim::entity_store::EntityStore;
 use crate::sim::house_diplomacy::HouseAlliances;

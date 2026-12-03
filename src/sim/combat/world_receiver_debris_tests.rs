@@ -57,14 +57,16 @@ fn warhead_detonation(rules: &RuleSet) -> (Simulation, ProjectileDetonation) {
 /// Beach index 6.
 fn set_impact_land(sim: &mut Simulation, land: u8) {
     let identity = sim
-        .map.resolved_terrain
+        .map
+        .resolved_terrain
         .as_ref()
         .expect("fixture terrain")
         .native_cell_identity((5, 5));
     let crate::map::cell_index::NativeCellIdentity::Real(index) = identity else {
         panic!("fixture impact cell is real");
     };
-    sim.map.resolved_terrain
+    sim.map
+        .resolved_terrain
         .as_mut()
         .expect("fixture terrain")
         .cells_mut_for_test()[index]
@@ -78,7 +80,7 @@ fn emit(
 ) -> (Vec<String>, usize) {
     let warhead = rules.warhead("WH").expect("fixture warhead").clone();
     let mut out = CombatEmit::default();
-    emit_warhead_debris(sim, rules, detonation, &warhead, &mut out);
+    sim.emit_warhead_debris(rules, detonation, &warhead, &mut out);
     let names = out
         .effects
         .explosion_effects

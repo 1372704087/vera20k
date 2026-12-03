@@ -4312,11 +4312,7 @@ fn emit_detonation_receivers<'r>(
             warhead,
             detonation.payload.warhead,
             detonation.source_id,
-            detonation_source_house(
-                &world.substrate.entities,
-                &world.projectiles,
-                detonation,
-            ),
+            detonation_source_house(&world.substrate.entities, &world.projectiles, detonation),
             detonation.impact,
             match detonation.target {
                 ProjectileTarget::Entity(id) => Some(id),
@@ -5774,6 +5770,46 @@ mod prevent_scatter_tests {
         assert!(
             warhead_prevents_scatter(&rules, "NO-SUCH-WARHEAD"),
             "an unknown name keeps the global"
+        );
+    }
+}
+
+#[cfg(test)]
+impl crate::sim::world::Simulation {
+    pub(crate) fn emit_warhead_debris(
+        &mut self,
+        rules: &RuleSet,
+        detonation: &ProjectileDetonation,
+        warhead: &WarheadType,
+        out: &mut CombatEmit,
+    ) {
+        emit_warhead_debris(
+            self.object_placement_scope_depth(),
+            &mut self.substrate,
+            &mut self.interner,
+            &mut self.terrain_objects,
+            &self.ore_growth_config,
+            &mut self.ore_growth_state,
+            &self.session,
+            &mut self.scenario_rng,
+            &mut self.native_unique_ids,
+            &mut self.lifecycle_test_events,
+            &self.receiver_fixture,
+            &mut self.sound_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            &mut self.houses,
+            &self.effect_anims,
+            &mut self.map.resolved_terrain,
+            &self.map.shared_cell_dummy,
+            &mut self.map.overlay_grid,
+            &mut self.map.smudge_grid,
+            &mut self.dirty_cells,
+            &mut self.alpha_shapes,
+            rules,
+            detonation,
+            warhead,
+            out,
         );
     }
 }

@@ -147,8 +147,7 @@ fn attack_move_reaches_unarmed_buildings_and_replaces_a_useless_target() {
             .seldom
             .mega_mission =
             MegaMission::for_test(true, Some(TargetKind::Cell(20, 10)), None, false);
-        let pick = crate::sim::world::direct_greatest_threat(
-            &mut sim,
+        let pick = sim.direct_greatest_threat_for_test(
             &rules,
             None,
             firer,

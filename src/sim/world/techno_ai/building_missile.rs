@@ -1721,7 +1721,7 @@ mod arcing {
     /// launch origin.
     fn shot(rules: &RuleSet, target: (u16, u16)) -> ([u64; 3], ProjectileCoord) {
         let (mut sim, cannon) = world(rules, target);
-        emp_shot(&mut sim, rules, cannon, target);
+        emp_shot(&mut sim.substrate, &mut sim.interner, &sim.terrain_objects, &sim.session, &mut sim.native_unique_ids, &sim.houses, sim.map.resolved_terrain.as_ref(), &sim.map.shared_cell_dummy, rules, cannon, target);
         let (_, bullet) = sim.projectiles.iter().next().expect("one shell");
         let velocity = bullet.velocity().native().map(|bits| bits.bits());
         let origin = bullet.launch_origin();

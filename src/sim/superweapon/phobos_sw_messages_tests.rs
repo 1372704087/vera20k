@@ -237,7 +237,7 @@ DisplayIncome=yes
     let id = sim
         .spawn_object_at_height("E1", OWNER, 20, 20, 0, 0, &rules)
         .expect("the unit spawns");
-    let refund = crate::sim::production::techno_refund(&sim, &rules, id).expect("refund");
+    let refund = crate::sim::production::techno_refund(&sim.substrate.entities, &sim.interner, &sim.session, &sim.houses, &rules, id).expect("refund");
     assert!(refund > 0, "the type has a cost and the refund percent");
     let texts = std::cell::RefCell::new(Vec::new());
     let mut observe = |_: &Simulation, _: &crate::rules::ruleset::RuleSet, text: BountyText| {

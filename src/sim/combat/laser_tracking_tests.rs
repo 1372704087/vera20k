@@ -467,7 +467,11 @@ fn an_expired_firer_still_tracks_the_target() {
     );
     sim.substrate.entities.remove(1);
     let track = super::laser::build_track(
-        &sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        sim.map.resolved_terrain.as_ref(),
         &rules,
         1,
         ProjectileTarget::Entity(2),
@@ -482,7 +486,8 @@ fn an_expired_firer_still_tracks_the_target() {
         "SimulatedFiringLaser tracks the target after the owner expired"
     );
     let mut birth = *super::laser::create_effect(
-        &mut sim,
+        &sim.session,
+        &mut sim.lifecycle_outputs,
         Some(house),
         from,
         to,

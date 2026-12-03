@@ -35,7 +35,7 @@ fn scene(rules: &RuleSet) -> (Simulation, InternedId, InternedId) {
         .map_mut_for_test()
         .entry(owner)
         .or_default();
-    grant_provided_supers(&mut sim, rules, owner);
+    grant_provided_supers(&mut sim.substrate, &sim.interner, &sim.session, &sim.houses, &sim.power_states, &mut sim.super_weapons, rules, owner);
     sim.session.set_binary_frame_for_test(100);
     (sim, owner, type_id)
 }

@@ -2476,7 +2476,7 @@ fn stock_sniper_damage_retaliation_uses_wall_context_before_sight_fallback() {
         if blocked {
             overlays.place_overlay(13, 12, wall, 0);
         }
-        sim.map.overlay_grid = Some(overlays);
+        sim.map.overlay_grid = Some(overlays).into();
         assert!(
             combat_targeting::should_retaliate(&sim, rules, victim, source, None),
             "the non-range refusal gates must admit this source"
@@ -2485,7 +2485,18 @@ fn stock_sniper_damage_retaliation_uses_wall_context_before_sight_fallback() {
         assert_eq!(actor.mission.current().known(), Some(MissionType::Guard));
         assert!(actor.attack_target.target().is_none());
         let subject = super::fire_error_world::FireSubject {
-            world: &sim,
+            occupancy: &sim.substrate.occupancy,
+            entities: &sim.substrate.entities,
+            voxel_anims: sim.voxel_anims(),
+            interner: &sim.interner,
+            terrain_objects: &sim.terrain_objects,
+            session: &sim.session,
+            alliances: &sim.house_alliances,
+            active_wave_links: &sim.active_wave_links,
+            houses: &sim.houses,
+            terrain: sim.map.resolved_terrain.as_ref(),
+            overlays: sim.map.overlay_grid.as_ref(),
+            power_states: &sim.power_states,
             rules,
             fog: Some(sim.fog.fire_view(&sim.house_alliances)),
             firer: actor,
@@ -4043,7 +4054,10 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
                 )
                 .expect("spawn manager"),
             );
-            assert!(victim.spawn_manager().is_some(), "live SpawnManager fixture");
+            assert!(
+                victim.spawn_manager().is_some(),
+                "live SpawnManager fixture"
+            );
         } else {
             let slave_type = rules
                 .object("SLAVEMASTER")
@@ -4512,7 +4526,11 @@ fn gsi_04_07_damage_postmortem_stock_barrel_delay_and_nested_order() {
         )));
     sim.map.overlay_grid = Some(OverlayGrid::new(20, 12));
     sim.map.resolved_terrain = Some(crate::sim::tiberium::test_support::flat_terrain(20, 12));
-    sim.map.overlay_grid.as_mut().unwrap().place_overlay(8, 5, 0, 0);
+    sim.map
+        .overlay_grid
+        .as_mut()
+        .unwrap()
+        .place_overlay(8, 5, 0, 0);
     let oil_wh = sim.interner.intern("OilExplosionWH");
 
     sim.commit_noncombat_aoe_hits(
@@ -6809,7 +6827,8 @@ fn wall_warhead_damages_and_destroys_wall_overlay() {
     sim.apply_wall_damage(WallPointerTarget::Real(5, 5), -1, &registry);
     // Overlay cleared.
     let grid = sim
-        .map.overlay_grid
+        .map
+        .overlay_grid
         .as_ref()
         .expect("grid should still be present");
     assert!(
@@ -6909,7 +6928,8 @@ fn crusher_driveover_destroys_wall_but_noncrusher_does_not() {
     };
 
     let wall_present = |sim: &Simulation| -> bool {
-        sim.map.overlay_grid
+        sim.map
+            .overlay_grid
             .as_ref()
             .unwrap()
             .cell(5, 5)
@@ -7004,7 +7024,8 @@ fn crushable_fence_falls_to_any_crusher_and_plays_its_crush_sound() {
 
     let build = |veh_type: &str, overlay_id: u8| vehicle_on_overlay(&rules, veh_type, overlay_id);
     let wall_present = |sim: &Simulation| -> bool {
-        sim.map.overlay_grid
+        sim.map
+            .overlay_grid
             .as_ref()
             .unwrap()
             .cell(5, 5)
@@ -7762,11 +7783,22 @@ fn an_illegal_shot_is_still_in_range() {
         })
         .collect();
     sim.map.resolved_terrain =
-        Some(crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells));
+        Some(crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells)).into();
     let target = TargetKind::Entity(2);
     let tank = sim.substrate.entities.get(1).unwrap();
     let code = crate::sim::combat::fire_error_world::FireSubject {
-        world: &sim,
+        occupancy: &sim.substrate.occupancy,
+        entities: &sim.substrate.entities,
+        voxel_anims: sim.voxel_anims(),
+        interner: &sim.interner,
+        terrain_objects: &sim.terrain_objects,
+        session: &sim.session,
+        alliances: &sim.house_alliances,
+        active_wave_links: &sim.active_wave_links,
+        houses: &sim.houses,
+        terrain: sim.map.resolved_terrain.as_ref(),
+        overlays: sim.map.overlay_grid.as_ref(),
+        power_states: &sim.power_states,
         rules: &rules,
         fog: None,
         firer: tank,
@@ -9139,7 +9171,12 @@ fn radiation_skips_only_objects_in_the_air() {
     }
     sim.substrate.entities.get_mut(hover).unwrap().locomotor =
         Some(LocomotorState::for_test_kind(LocomotorKind::Hover));
-    Simulation::set_object_height_unmarked(&mut sim.substrate, &sim.map.resolved_terrain, hover, 120);
+    Simulation::set_object_height_unmarked(
+        &mut sim.substrate,
+        &sim.map.resolved_terrain,
+        hover,
+        120,
+    );
     irradiate(&mut sim, &rules, (5, 5), 500, 2);
 
     rad_frame(&mut sim, &rules, 16);
@@ -12362,7 +12399,6 @@ fn flat_level_zero_terrain(
         }
     })
 }
-
 
 /// NPatch #2968 (NPExt bug-fix changelog item 65): damage landing exactly on
 /// `strength >> 1` classifies as the yellow crossing, so the global

@@ -318,7 +318,7 @@ fn virtual_purifier_wrap_and_saved_payment_use_native_inputs() {
     let bales = row["input"]["bales"].as_i64().unwrap() as i32;
     for sim in [&mut scene.sim, &mut restored] {
         crate::sim::miner::pay_refinery_owner(
-            &sim.substrate.entities,
+            &mut sim.substrate.entities,
             &sim.interner,
             &sim.session,
             &mut sim.houses,

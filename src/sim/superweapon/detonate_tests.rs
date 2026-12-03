@@ -65,7 +65,7 @@ fn detonate_warhead_hits_the_target_cell() {
     let far = spawn_unit(&mut sim, &rules, (33, 30));
     let sw_type = sim.interner.get(ROOT).expect("interned root");
     assert!(
-        super::is_charged(&sim, owner, sw_type),
+        super::is_charged(&sim.super_weapons, owner, sw_type),
         "the super is charged"
     );
     assert!(

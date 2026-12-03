@@ -1709,7 +1709,7 @@ mod arcing {
         sim.map.resolved_terrain = Some(test_grid(80, 220, |x, y| ResolvedTerrainCell {
             level: if (x, y) == target { 2 } else { 0 },
             ..test_flat_cell(x, y)
-        }));
+        })).into();
         crate::sim::arena_fixture::supply_native_map_keyed(&mut sim, (target, 2));
         let cannon = sim
             .spawn_object_at_height("EMP", "Russians", 20, 30, 0, 0, rules)

@@ -1119,7 +1119,7 @@ mod tests {
                     .expect("constructed spawner cell");
                 self.sim.terrain_objects.seed_animation(id, state.clone());
                 tick_terrain_object_ai(
-                    self.sim,
+                    &mut self.sim,
                     id,
                     &self.rules,
                     None,

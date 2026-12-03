@@ -45,7 +45,7 @@ fn passenger_skip_gates_the_unload_deploy_path() {
     assert_eq!(entity.passenger_role().passenger_count(), 1);
     assert!(super::phobos_unload_skips_passengers(&sim.interner, entity, &rules));
     assert!(
-        super::unit_fires_on_deploy(&sim, entity, &rules),
+        super::unit_fires_on_deploy(&sim.interner, entity, &rules),
         "a loaded transport that skips unload takes the deploy-fire arm"
     );
 
@@ -62,7 +62,7 @@ fn passenger_skip_gates_the_unload_deploy_path() {
         .set_handler_state(1);
     assert!(
         !super::phobos_unload_skips_passengers(
-            &sim,
+            &sim.interner,
             sim.substrate.entities.get(id).unwrap(),
             &rules,
         ),
@@ -89,7 +89,7 @@ fn passenger_skip_gates_the_unload_deploy_path() {
         .board_forced_chain(&[(999, 1.0)]);
     assert!(
         !super::phobos_unload_skips_passengers(
-            &sim,
+            &sim.interner,
             sim.substrate.entities.get(id).unwrap(),
             &rules,
         ),

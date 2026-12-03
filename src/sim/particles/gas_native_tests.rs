@@ -291,7 +291,7 @@ fn the_gas_drift_clamp_uses_the_particle_types_max_speed() {
             32,
             32,
             test_flat_cell,
-        ));
+        )).into();
         sim.session.set_binary_frame_for_test(2);
         let mut p = Particle::new(
             kind,

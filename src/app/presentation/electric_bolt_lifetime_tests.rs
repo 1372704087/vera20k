@@ -477,6 +477,7 @@ fn an_owned_bolt_follows_the_committed_muzzle_beside_a_lent_tick() {
     let owner = ElectricBoltOwner {
         unit,
         weapon_index: 0,
+        unit_slot: false,
     };
     let (mut birth, _, _) = lifetime_bolt();
     birth.owner = Some(owner);

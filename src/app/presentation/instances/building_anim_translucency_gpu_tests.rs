@@ -407,6 +407,7 @@ impl SlotScene {
                     sim.entities(),
                 )),
             },
+            Some(sim),
         );
         // Observe the unchanged placement before the command: Approach's
         // in-range return also requires the stored height-aware membership.

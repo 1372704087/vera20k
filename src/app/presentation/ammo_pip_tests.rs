@@ -308,7 +308,7 @@ fn draws(sim: &Simulation, rules: &RuleSet, id: u64) -> Vec<super::ui_overlays::
     let entity = crate::app::presentation::frame::ObjectRecord::of_test_sim(sim, rules, id);
     let result =
         super::ui_overlays::scale_pip_draws(sim, &entity, None, Some(entity.owner()), rules)
-            .to_vec();
+            .collect::<Vec<_>>();
     assert_eq!(before, sim.state_hash(), "display cannot spend Ammo");
     result
 }

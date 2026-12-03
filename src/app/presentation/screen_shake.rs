@@ -296,10 +296,16 @@ mod npatch_reset_tests {
     #[test]
     fn npatch_the_scenario_reset_clears_a_mid_shake_offset() {
         let mut shake = ScreenShakeState::default();
-        shake.apply_updates(&[ScreenShakeUpdate {
-            x: Some(10),
-            y: Some(-4),
-        }]);
+        shake.apply_updates_with_hide(
+            &[ScreenShakeUpdate {
+                x: Some(10),
+                y: Some(-4),
+                local_only: false,
+                coord: crate::sim::projectile::ProjectileCoord { x: 0, y: 0, z: 0 },
+            }],
+            false,
+            |_| true,
+        );
         shake.record_presented([10, -4]);
         shake.reset_for_scenario();
         assert_eq!(shake.offset_px, [0, 0]);

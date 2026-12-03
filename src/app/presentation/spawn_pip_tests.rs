@@ -388,8 +388,7 @@ fn spawn_pips(type_keys: &str) -> Vec<(usize, [i32; 2])> {
             .entities_mut_for_test()
             .get_mut_for_test(id)
             .expect("aircraft")
-            .spawn_manager
-            .as_mut()
+            .spawn_manager_mut_for_test()
             .expect("SpawnsNumber creates the manager");
         for (slot, state) in manager.slots_mut_for_test().iter_mut().zip([
             SpawnSlotState::ReadyDocked,

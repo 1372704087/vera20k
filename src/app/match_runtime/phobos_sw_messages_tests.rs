@@ -74,7 +74,7 @@ fn dispatch(world: &World, event: SimSoundEvent) -> (Vec<GameSoundEvent>, Vec<Hu
     let mut hud = Vec::new();
     dispatch_sim_sound_events(
         [event],
-        &world.sim,
+        world.sim.client_world(),
         &world.rules,
         Some("Americans"),
         &mut |_| true,

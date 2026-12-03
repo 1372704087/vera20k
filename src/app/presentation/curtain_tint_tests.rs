@@ -9,6 +9,7 @@ use crate::map::entities::EntityCategory;
 use crate::render::palette_light::PaletteLight;
 use crate::render::tactical_draw_plan::{BlitPolicy, SpriteEncoding};
 use crate::sim::game_entity::GameEntity;
+use crate::rules::ini_parser::IniFile;
 use crate::sim::superweapon::invulnerability::{InvulnKind, InvulnerabilityState};
 use crate::sim::timer::CdTimer;
 use serde_json::Value;

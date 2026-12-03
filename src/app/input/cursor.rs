@@ -2980,6 +2980,7 @@ Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
             sim.interner(),
             sim.entities(),
             sim.terrain_objects(),
+            None,
             terrain,
             &LineOfFireInputs::terrain_only(),
         ));

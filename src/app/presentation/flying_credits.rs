@@ -325,13 +325,13 @@ Sight=0
             pixel_offset: [5, -3],
         };
         let mut credits = FlyingCredits::default();
-        credits.admit(&sim, &rules, event);
+        credits.admit(sim.client_world(), &rules, event);
         assert!(
             credits.live.is_empty(),
             "the paying House is the viewer, not an enemy"
         );
         credits.admit(
-            &sim,
+            sim.client_world(),
             &rules,
             BountyText {
                 display_to: Some(AffectedHouse::OWNER),
@@ -383,13 +383,13 @@ Sight=0
             pixel_offset: [0, 0],
         };
         let mut credits = FlyingCredits::default();
-        credits.admit(&sim, &rules, event);
+        credits.admit(sim.client_world(), &rules, event);
         assert!(
             credits.live.is_empty(),
             "the drainer's House is not the viewer even though the anchor is"
         );
         credits.admit(
-            &sim,
+            sim.client_world(),
             &rules,
             BountyText {
                 display_to: Some(AffectedHouse::ENEMIES),
@@ -440,10 +440,10 @@ Sight=0
             pixel_offset: [0, 0],
         };
         let mut credits = FlyingCredits::default();
-        credits.admit(&sim, &rules, event);
+        credits.admit(sim.client_world(), &rules, event);
         assert_eq!(credits.live[0].text, "+$9");
         credits.admit(
-            &sim,
+            sim.client_world(),
             &rules,
             BountyText {
                 display_to: Some(AffectedHouse::ENEMIES),

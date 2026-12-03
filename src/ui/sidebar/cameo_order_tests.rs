@@ -120,6 +120,7 @@ impl Fixture {
                 factory_plant: context
                     .get("plant")
                     .map_or([NativeF32Bits::ONE; 5], factor_bits),
+                restricted_plant: NativeF32Bits::ONE,
             },
         }
     }
@@ -136,6 +137,8 @@ impl Fixture {
                         available: true,
                         key: CameoKey::SuperWeapon {
                             recharge_frames: item.recharge_frames,
+                            internal_name: item.id.clone(),
+                            sort_by_internal_name: false,
                             name: item.ui_name.clone(),
                         },
                     }
@@ -159,6 +162,8 @@ impl Fixture {
                             cost: self
                                 .rules
                                 .cost_of(self.rules.object(&item.id).unwrap(), Some(&self.factors)),
+                            internal_name: item.id.clone(),
+                            sort_by_internal_name: false,
                             name: item.ui_name.clone(),
                         },
                     }
@@ -402,6 +407,8 @@ fn native_tab_transitions_follow_add_cameo_and_recalculate() {
         tab,
         available: true,
         key: CameoKey::Techno {
+            internal_name: String::new(),
+            sort_by_internal_name: false,
             own_side: true,
             considered_aircraft: false,
             naval: false,
@@ -568,6 +575,8 @@ fn eleven_vehicle_strips() -> CameoStrips {
             tab: SidebarTab::Vehicle,
             available: true,
             key: CameoKey::Techno {
+                internal_name: String::new(),
+                sort_by_internal_name: false,
                 own_side: true,
                 considered_aircraft: false,
                 naval: false,
@@ -664,6 +673,8 @@ fn costed_vehicle_cameos(count: usize) -> Vec<Cameo> {
             tab: SidebarTab::Vehicle,
             available: true,
             key: CameoKey::Techno {
+                internal_name: String::new(),
+                sort_by_internal_name: false,
                 own_side: true,
                 considered_aircraft: false,
                 naval: false,
@@ -703,6 +714,8 @@ fn priced_vehicle_cameo(id: crate::sim::intern::InternedId, cost: i32) -> Cameo 
         tab: SidebarTab::Vehicle,
         available: true,
         key: CameoKey::Techno {
+            internal_name: String::new(),
+            sort_by_internal_name: false,
             own_side: true,
             considered_aircraft: false,
             naval: false,

@@ -392,6 +392,7 @@ fn npatch_an_industrial_plant_does_not_discount_organic_vehicles() {
     let factors = HouseCostFactors {
         country: [NativeF32Bits::ONE; 5],
         factory_plant: [NativeF32Bits::from_bits(0.75_f32.to_bits()); 5],
+        restricted_plant: NativeF32Bits::ONE,
     };
     let cost =
         |rules: &RuleSet, name: &str| rules.cost_of(rules.object(name).unwrap(), Some(&factors));

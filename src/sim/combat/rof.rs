@@ -481,6 +481,7 @@ mod tests {
                 bunkered: false,
                 occupy_rof_multiplier: 1.0,
                 bunker_rof_multiplier: 1.0,
+                npatch: false,
             }
         }
         let rof = |weapon: &WeaponType, burst_index: i32, unit_burst_delays: Option<[i32; 4]>| {
@@ -548,6 +549,7 @@ mod tests {
             bunkered: false,
             occupy_rof_multiplier: 1.0,
             bunker_rof_multiplier: 1.0,
+            npatch: false,
         };
         let mut rng = SimRng::new(9);
         let value = get_rof(&query, &mut rng);
@@ -591,6 +593,8 @@ mod npatch_tests {
             bunkered: false,
             occupy_rof_multiplier: 1.0,
             bunker_rof_multiplier: 1.0,
+            force_full_rearm: false,
+            phobos: true,
         };
         let mut rng = SimRng::new(31);
         assert_eq!(

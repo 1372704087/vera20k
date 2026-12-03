@@ -3006,7 +3006,7 @@ fn gsi_04_07_should_retaliate_world_refusals() {
     // `0x00708A2C..0x00708A54`: a member of a `Suicide=` team.
     for suicide in [false, true] {
         let (mut sim, rules) = tank(false);
-        crate::sim::team_script_vm::join_team_for_test(&mut sim, &[GATE_VICTIM], suicide, false);
+        crate::sim::team_script_vm::join_team_for_test(&sim.substrate.entities, &mut sim.interner, &mut sim.team_script_vm, &[GATE_VICTIM], suicide, false);
         assert_eq!(
             should_retaliate(&sim, &rules, GATE_VICTIM, GATE_SOURCE),
             !suicide,
@@ -7936,7 +7936,10 @@ fn an_illegal_shot_is_still_in_range() {
     assert_eq!(code, crate::sim::combat::fire_error::FireError::Illegal);
 
     assert!(can_fire_at_target(
-        &sim,
+        &sim.substrate.entities,
+        &sim.terrain_objects,
+        sim.map.overlay_grid.as_ref(),
+        sim.session.binary_frame(),
         &rules,
         &sim.interner,
         1,

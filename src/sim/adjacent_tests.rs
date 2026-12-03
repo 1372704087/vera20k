@@ -25,8 +25,7 @@ fn spawn(sim: &mut Simulation, rules: &RuleSet, kind: &str, x: u16, y: u16) -> u
 }
 
 fn place_ok(sim: &Simulation, rules: &RuleSet, x: u16, y: u16) -> bool {
-    crate::sim::production::is_within_build_area(
-        sim,
+    sim.is_within_build_area(
         rules,
         "Americans",
         rules.object("PLACER").unwrap(),

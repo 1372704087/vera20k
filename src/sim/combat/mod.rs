@@ -46,7 +46,7 @@ mod damage_incoming;
 mod death_plan;
 pub(crate) mod destruction_effects;
 pub(crate) mod detonation_anim;
-mod effects;
+pub(crate) mod effects;
 pub mod electric_bolt;
 pub(crate) mod extra_range;
 pub(crate) mod extra_threat;

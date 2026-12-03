@@ -1643,7 +1643,7 @@ fn full_foot_entry<'a>(
         let (b, blocker) = live
             .blocker(blocker_id)
             .ok_or_else(|| format!("repair list has retired blocker {blocker_id} at cell {p:?}"))?;
-        if victim_cell.is_some_and(|cell| cell == crate::sim::movement::coord_cell(b.position)) {
+        if victim_cell.is_some_and(|cell| cell == crate::sim::movement::coord_cell(b.position())) {
             return Ok(0);
         }
         // Native blocker GetTechnoType: its concrete class's type.
@@ -1664,7 +1664,7 @@ fn full_foot_entry<'a>(
                 continue;
             }
         }
-        let allied = mover.allied_with(live, b.owner);
+        let allied = mover.allied_with(live, b.owner());
         // Both classes ask Get_Mission (vt+0x184, 0x005B3040): current, else
         // the queued mission.
         let mission = e.mission.effective().known();
@@ -1719,11 +1719,11 @@ fn full_foot_entry<'a>(
                     checked_building_id: blocker_id,
                     candidate_building_id: first_building(),
                     candidate_x: p.0 as u16,
-                    building_origin_x: b.rx,
+                    building_origin_x: b.rx(),
                     number_impassable_rows: bt.number_impassable_rows,
                     is_unit_repair: bt.unit_repair,
                     is_bunker: bt.bunker,
-                    bunker_occupied: b.bunker_occupied,
+                    bunker_occupied: b.bunker_occupied(),
                 }) == BuildingOccupantEntryDecision::SkipBlocker
                 {
                     continue;
@@ -1744,7 +1744,7 @@ fn full_foot_entry<'a>(
                 if object_target_is(e, blocker_id)
                     && ((mission == Some(MissionType::Enter) && absorber)
                         || (mission == Some(MissionType::Eaten) && refund_eater))
-                    && !b.warped_out
+                    && !b.warped_out()
                 {
                     return Ok(0);
                 }
@@ -1785,10 +1785,10 @@ fn full_foot_entry<'a>(
                 continue;
             }
             if bt.gate {
-                if b.open_gate {
+                if b.open_gate() {
                     continue;
                 }
-                let allied = mover.is_ally_of(live, b.owner);
+                let allied = mover.is_ally_of(live, b.owner());
                 if !allied
                     && !combat_weapon::is_armed(e, obj, live.entities, live.rules, live.interner)
                 {
@@ -1805,11 +1805,11 @@ fn full_foot_entry<'a>(
                         checked_building_id: blocker_id,
                         candidate_building_id: first_building(),
                         candidate_x: p.0 as u16,
-                        building_origin_x: b.rx,
+                        building_origin_x: b.rx(),
                         number_impassable_rows: bt.number_impassable_rows,
                         is_unit_repair: bt.unit_repair,
                         is_bunker: bt.bunker,
-                        bunker_occupied: b.bunker_occupied,
+                        bunker_occupied: b.bunker_occupied(),
                     }) == BuildingOccupantEntryDecision::SkipBlocker
                 {
                     continue;
@@ -1888,13 +1888,13 @@ fn full_foot_entry<'a>(
         let allied = allied
             || (infantry && object_placement_scope_active(live.object_placement_scope_depth));
         if !allied {
-            if b.fully_cloaked {
+            if b.fully_cloaked() {
                 entry_result = entry_result.max(1);
                 continue;
             }
             if !infantry
                 && crusher
-                && bump_crush::can_crush(capability, b.crush, |owner| {
+                && bump_crush::can_crush(capability, b.crush(), |owner| {
                     mover.allied_with(live, owner)
                 })
             {
@@ -1915,7 +1915,7 @@ fn full_foot_entry<'a>(
             }
             if infantry {
                 if b.category() == EntityCategory::Infantry {
-                    if b.disguised && infantry_disguised_to(live, blocker, e.owner())? {
+                    if b.disguised() && infantry_disguised_to(live, blocker, e.owner())? {
                         //51C61F is an assignment, not a boolean soft latch.
                         entry_result = 6;
                     }
@@ -1931,8 +1931,8 @@ fn full_foot_entry<'a>(
                 if head_on(e, &b, live.session.binary_frame()) {
                     return Ok(7);
                 }
-                if (b.foot_occupation && b.category() != EntityCategory::Infantry)
-                    || b.occupant_slot_a4
+                if (b.foot_occupation() && b.category() != EntityCategory::Infantry)
+                    || b.occupant_slot_a4()
                 {
                     entry_result = entry_result.max(2);
                 }
@@ -1943,14 +1943,14 @@ fn full_foot_entry<'a>(
             match b.category() {
                 EntityCategory::Aircraft | EntityCategory::Structure => return Ok(7),
                 EntityCategory::Unit => {
-                    if b.moving != Some(true) && !b.nav_com {
+                    if b.moving() != Some(true) && !b.nav_com() {
                         entry_result = entry_result.max(6);
-                    } else if b.foot_occupation || b.occupant_slot_a4 {
+                    } else if b.foot_occupation() || b.occupant_slot_a4() {
                         entry_result = entry_result.max(2);
                     }
                 }
                 EntityCategory::Infantry => {
-                    if b.moving != Some(true) {
+                    if b.moving() != Some(true) {
                         stationary_infantry = stationary_infantry.wrapping_add(1);
                     }
                 }
@@ -2141,7 +2141,7 @@ fn unit_post_walk_tail(
                     // The caller's latch stands for the Crusher test.
                     bump_crush::object_is_crushable_by(
                         mover.obj.omni_crusher,
-                        unit.crush,
+                        unit.crush(),
                         |owner| mover.allied_with(live, owner),
                     )
                 })

@@ -16,7 +16,7 @@ use crate::rules::attach_effect::{AttachEffectType, AttachedAnimFlag};
 use crate::rules::phobos_shields::AffectedHouse;
 use crate::sim::world::Simulation;
 
-mod combat;
+pub(crate) mod combat;
 mod stats;
 mod update;
 

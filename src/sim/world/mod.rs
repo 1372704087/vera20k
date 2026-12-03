@@ -38,7 +38,7 @@ mod building_scatter;
 mod building_upgrade_art;
 mod camera_home;
 mod cell_content;
-mod crash;
+pub(crate) mod crash;
 mod death_frames;
 mod disk_laser;
 pub use disk_laser::DiskLaserObservation;
@@ -98,7 +98,7 @@ pub(crate) use gap_generator::LastOperational;
 mod house_base;
 #[cfg(all(test, tests_sim_world_c_o))]
 mod house_cheer_tests;
-mod house_defeat;
+pub(crate) mod house_defeat;
 pub(crate) use house_defeat::{HouseBlowupSubset, PlayerOutcomeRequest};
 mod alpha_shape;
 pub(crate) mod ion_blast;
@@ -219,7 +219,7 @@ mod world_hash;
 #[cfg(all(test, tests_sim_world_c_o))]
 mod custom_foundation_tests;
 pub(crate) mod world_orders;
-mod world_spawn;
+pub(crate) mod world_spawn;
 
 #[cfg(all(test, tests_sim_world_a_b))]
 mod aegis_distributed_fire_tests;
@@ -560,7 +560,7 @@ pub(crate) enum HouseAiActivationOrderTestEvent {
     DefeatProcessed,
 }
 
-mod sim_combat_commit;
+pub(crate) mod sim_combat_commit;
 mod sim_construction;
 mod sim_events;
 mod sim_frame_upkeep;

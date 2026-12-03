@@ -103,7 +103,7 @@ pub(crate) use path_markers::fixture_path_replay;
 mod per_cell;
 pub(crate) use per_cell::PerCellReason;
 pub(crate) mod ready_producer;
-mod scatter;
+pub(crate) mod scatter;
 #[cfg(test)]
 pub(crate) use infantry_scatter::answered_process;
 pub(crate) use scatter::{DamageRetaliation, ScatterFlags};

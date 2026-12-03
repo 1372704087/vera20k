@@ -144,7 +144,7 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
         lepton_to_cell(coords_target.x) as i16,
         lepton_to_cell(coords_target.y) as i16,
     );
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = world.resolved_terrain();
     let allow_repeat = ext.allow_repeat_targets(globals);
     let use_weapon_targeting = ext.use_weapon_targeting(globals);
     let mut cluster_count = parent_type.cluster;
@@ -223,7 +223,7 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
                 let rx = center.0.wrapping_add(dx as i16) as u16;
                 let ry = center.1.wrapping_add(dy as i16) as u16;
                 targets.push(ProjectileTarget::looked_up_cell(
-                    world.resolved_terrain.as_ref(),
+                    world.resolved_terrain(),
                     rx,
                     ry,
                 ));
@@ -712,7 +712,7 @@ pub(crate) fn cell_spread_technos_with_air(
         lepton_to_cell(coords.y) as i16,
     );
     let range = (spread_cells + 0.99).max(0.0) as usize;
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = world.resolved_terrain();
     let cells = terrain.map(NativeCellQuery::canonical);
 
     for (dx, dy) in crate::sim::cell_rect::cell_spread_offsets(range) {
@@ -851,7 +851,7 @@ pub(crate) fn cell_spread_technos_with_air(
 /// Entity/Terrain/Cell arms to the shared navcom owner; the shared Dummy and
 /// a null target are this caller's own cases.
 fn target_get_coords(world: &Simulation, target: ProjectileTarget) -> Option<ProjectileCoord> {
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = world.resolved_terrain();
     let cells = terrain.map(NativeCellQuery::canonical);
     let coord = match target {
         ProjectileTarget::Entity(id) | ProjectileTarget::Terrain(id) => {
@@ -882,7 +882,7 @@ pub(super) fn target_coord(
     world: &Simulation,
     target: ProjectileTarget,
 ) -> Option<ProjectileCoord> {
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = world.resolved_terrain();
     let coord = match target {
         ProjectileTarget::Entity(id) | ProjectileTarget::Terrain(id) => {
             crate::sim::movement::ground_pose::target_get_target_coords(
@@ -911,7 +911,7 @@ pub(super) fn target_coord(
 /// `AbstractClass::GetTargetDirection @ 0x005F3DB0` from the bullet to the
 /// cell holding `coords`, quantized to the retail facing word.
 fn target_direction(world: &Simulation, from: ProjectileCoord, coords: ProjectileCoord) -> u16 {
-    let center = match world.resolved_terrain.as_ref() {
+    let center = match world.resolved_terrain() {
         Some(terrain) => {
             let rx = lepton_to_cell(coords.x) as i16;
             let ry = lepton_to_cell(coords.y) as i16;
@@ -943,7 +943,7 @@ fn splits_projectile_check(
     let in_air = world.substrate.entities.get(target).is_some_and(|entity| {
         crate::sim::movement::air_movement::is_high_flying(
             entity,
-            world.resolved_terrain.as_ref(),
+            world.resolved_terrain(),
             Some((rules, &world.interner)),
         )
     });

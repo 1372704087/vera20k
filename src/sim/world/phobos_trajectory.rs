@@ -368,7 +368,7 @@ impl Simulation {
         speed: f64,
         inaccurate: bool,
     ) {
-        let terrain = self.resolved_terrain.as_ref();
+        let terrain = self.resolved_terrain();
         let Some(projectile) = self.projectiles.get(bullet_id) else {
             return;
         };
@@ -721,7 +721,7 @@ impl Simulation {
                 {
                     let coords = crate::sim::movement::ground_pose::object_get_coords(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                     );
                     if let Some(state) = self
                         .projectiles

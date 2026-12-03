@@ -1236,7 +1236,7 @@ fn emit_drain_money_text(
 
     if settings.display.unwrap_or(globals.drain_money_display) {
         // `pSource->Location`: the drainer's own Location, not GetCoords.
-        let location = ground_pose::object_location(drainer, sim.resolved_terrain.as_ref());
+        let location = ground_pose::object_location(drainer, sim.resolved_terrain());
         effects.emit_bounty_text(
             sim,
             rules,
@@ -1267,7 +1267,7 @@ fn emit_drain_money_text(
     };
     // `pThis->GetRenderCoords()`: ObjectClass::GetRenderCoords delegates to
     // virtual GetCoords, the building's foundation centre.
-    let coords = ground_pose::object_get_coords(victim, sim.resolved_terrain.as_ref());
+    let coords = ground_pose::object_get_coords(victim, sim.resolved_terrain());
     let use_display_income = settings
         .on_target_use_display_income
         .unwrap_or(globals.drain_money_display_on_target_use_display_income);

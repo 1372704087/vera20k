@@ -616,7 +616,7 @@ pub(crate) fn depleted_ammo_actions(sim: &mut Simulation, id: u64, rules: &RuleS
         return;
     }
     let live_passengers = entity
-        .passenger_role
+        .passenger_role()
         .cargo()
         .map_or(0, |cargo| cargo.passengers().len());
     if !object.is_simple_deployer
@@ -636,7 +636,7 @@ pub(crate) fn depleted_ammo_actions(sim: &mut Simulation, id: u64, rules: &RuleS
     let simple_deployer = object.is_simple_deployer;
     let height = crate::sim::movement::air_movement::current_fly_height(
         entity,
-        sim.resolved_terrain.as_ref(),
+        sim.resolved_terrain(),
     );
     let now = sim.session.binary_frame();
     let provider = LiveReadyInputProvider { rules };

@@ -124,7 +124,7 @@ impl Simulation {
             .wrapping_add(refund);
         let impact = crate::sim::movement::ground_pose::object_get_coords(
             building,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
         );
         let fire = weapon.as_ref().is_some_and(|weapon| {
             building
@@ -202,7 +202,7 @@ impl Simulation {
         };
         let coordinate = crate::sim::movement::ground_pose::object_get_coords(
             victim,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
         );
         self.sound_events
             .emit(crate::sim::world::SimSoundEvent::voc_at_world_coord(

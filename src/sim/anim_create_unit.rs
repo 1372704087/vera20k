@@ -65,7 +65,7 @@ impl Simulation {
         // `UnmarkAllOccupationBits(GetCell()->GetCoordsWithBridge())`.
         Self::anim_unmark_all_occupation_bits(
             &mut self.substrate,
-            &self.resolved_terrain,
+            &self.resolved_terrain(),
             location,
         );
 
@@ -117,7 +117,7 @@ impl Simulation {
         let in_air = base_height >= crate::util::lepton::BRIDGE_DECK_HEIGHT_LEPTONS.wrapping_mul(2);
 
         let Some((mut placement, mut bridge)) =
-            Self::create_unit_placement(&self.resolved_terrain, object, rx, ry, location, settings)
+            Self::create_unit_placement(&self.resolved_terrain(), object, rx, ry, location, settings)
         else {
             return false;
         };
@@ -141,7 +141,7 @@ impl Simulation {
             // constructed limbo Techno's own type facts.
             let (speed_type, movement_zone) = Self::create_unit_speed_zone(object);
             let cell = crate::sim::cell_rect::get_cellclass_fallback(
-                self.resolved_terrain.as_ref(),
+                self.resolved_terrain(),
                 i32::from(rx),
                 i32::from(ry),
             );
@@ -166,7 +166,7 @@ impl Simulation {
                 rx = nx as u16;
                 ry = ny as u16;
                 let Some(moved) = Self::create_unit_placement(
-                    &self.resolved_terrain,
+                    &self.resolved_terrain(),
                     object,
                     rx,
                     ry,
@@ -290,7 +290,7 @@ impl Simulation {
                     jumpjet,
                     crate::sim::movement::air_movement::is_high_flying(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                         Some((rules, &self.interner)),
                     ),
                 )
@@ -302,7 +302,7 @@ impl Simulation {
                 // cell has a structural bridge, the ground list otherwise. The
                 // spawned object itself is never content here — neither arm
                 // places it on the cell list before this call.
-                let content = self.native_cell_content((rx, ry)).any(|member| {
+                let content = crate::sim::world::native_cell_content(&self.occupancy, &self.terrain_objects, self.resolved_terrain(), (rx, ry)).any(|member| {
                     !matches!(
                         member,
                         crate::sim::occupancy::CellObjectMember::Entity(id) if id == unit
@@ -316,8 +316,7 @@ impl Simulation {
                     // one (`NativeCellQuery::canonical` answers the same plane
                     // `GetCoordsWithBridge` does).
                     let cells = self
-                        .resolved_terrain
-                        .as_ref()
+                        .resolved_terrain()
                         .map(crate::map::resolved_terrain::NativeCellQuery::canonical);
                     let target = crate::sim::movement::target_cell_coord(rx, ry, cells.as_ref());
                     Self::move_air_coordinate(
@@ -325,7 +324,7 @@ impl Simulation {
                         &self.session,
                         &mut self.substrate,
                         &mut self.sound_events,
-                        &self.resolved_terrain,
+                        &self.resolved_terrain(),
                         unit,
                         target,
                         None,

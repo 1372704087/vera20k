@@ -769,7 +769,7 @@ fn phobos_empulse_weapon_index(
         Some(&target),
         world,
         &world.interner,
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
         Some(&world.house_alliances),
     );
     picked.map_or(0, |(slot, _)| slot.max(0))

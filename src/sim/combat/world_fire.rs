@@ -296,7 +296,7 @@ fn phobos_omni_fire_turn(
         Some(target),
         world,
         &world.interner,
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
         fog_enabled.then_some(&world.house_alliances),
     )
     .unwrap_or((0, None));
@@ -730,7 +730,7 @@ fn phobos_delayed_fire_step(
         .substrate
         .entities
         .get(id)
-        .is_some_and(|firer| firer.passenger_role.inside_transport_id().is_some());
+        .is_some_and(|firer| firer.passenger_role().inside_transport_id().is_some());
     if in_transport && weapon.phobos_delayed_fire_skip_in_transport {
         return false;
     }
@@ -1921,7 +1921,7 @@ pub(crate) fn open_topped_decloak_carrier(
         if !kind.phobos_open_topped().decloak_to_fire(rules) {
             return;
         }
-        passenger.passenger_role.inside_transport_id()
+        passenger.passenger_role().inside_transport_id()
     };
     let Some(carrier_id) = carrier else {
         return;
@@ -4586,7 +4586,7 @@ fn phobos_area_fire_random_cell(
         ((leptons as f64) / 256.0 + 0.99) as usize
     };
     let base = object_get_coords(world, firer)
-        .and_then(|coord| world.packed_map_cell(coord.x, coord.y))?;
+        .and_then(|coord| crate::sim::deploy::packed_map_cell(world.resolved_terrain(), coord.x, coord.y))?;
     let offsets: Vec<_> = crate::sim::cell_rect::cell_spread_offsets(spread).collect();
     if offsets.is_empty() {
         return None;
@@ -4653,8 +4653,7 @@ fn phobos_area_fire_cell_gate(
         return true;
     }
     if world
-        .resolved_terrain
-        .as_ref()
+        .resolved_terrain()
         .and_then(|terrain| terrain.cell(cell.0, cell.1))
         .is_none()
     {
@@ -4663,19 +4662,18 @@ fn phobos_area_fire_cell_gate(
     // `CellClass::BridgeLevels` = 4. The hook's `allowBridges` needs the
     // candidate's bridge head AND (firer on a bridge or the level match).
     const BRIDGE_LEVELS: i32 = 4;
-    let allow_bridges = world.cell_has_bridge_head(cell)
+    let allow_bridges = crate::sim::world::cell_has_bridge_head(world.resolved_terrain(), cell)
         && (on_bridge
-            || i32::from(world.terrain_cell_level(cell.0, cell.1).unwrap_or(0)) + BRIDGE_LEVELS
+            || i32::from(crate::sim::world::terrain_cell_level(world.resolved_terrain(), cell.0, cell.1).unwrap_or(0)) + BRIDGE_LEVELS
                 == firer_level);
     let targeting = weapon.weapon_targeting();
     let land = world
-        .resolved_terrain
-        .as_ref()
+        .resolved_terrain()
         .and_then(|terrain| terrain.cell(cell.0, cell.1))
         .and_then(|cell| crate::rules::terrain_rules::LandType::from_index(cell.land_type));
     let techno_content = explicit_empty.then(|| {
         matches!(
-            world.native_cell_content(cell).next(),
+            crate::sim::world::native_cell_content(&world.occupancy, &world.terrain_objects, world.resolved_terrain(), cell).next(),
             Some(crate::sim::occupancy::CellObjectMember::Entity(_))
         )
     });
@@ -4687,7 +4685,7 @@ fn phobos_area_fire_cell_gate(
     ) {
         return false;
     }
-    for member in world.native_cell_content(cell) {
+    for member in crate::sim::world::native_cell_content(&world.occupancy, &world.terrain_objects, world.resolved_terrain(), cell) {
         let crate::sim::occupancy::CellObjectMember::Entity(id) = member else {
             continue;
         };
@@ -6331,7 +6329,7 @@ fn phobos_unit_fire_up_skips(
         Some(&snap.target),
         world,
         &world.interner,
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
         fog_enabled.then_some(&world.house_alliances),
     )
     .unwrap_or((0, None));

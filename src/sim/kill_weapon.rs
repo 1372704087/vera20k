@@ -44,7 +44,7 @@ impl Simulation {
         let suppression = victim_type.phobos_kill_weapon_suppress.clone();
         let victim_coords = crate::sim::movement::ground_pose::object_get_coords(
             victim,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
         );
         let source = (event.attacker_id != crate::sim::combat::RAD_NO_ATTACKER)
             .then(|| self.substrate.entities.get(event.attacker_id))
@@ -52,7 +52,7 @@ impl Simulation {
             .map(|source| {
                 let coords = crate::sim::movement::ground_pose::object_get_coords(
                     source,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                 );
                 (source.stable_id(), source.owner(), coords)
             });

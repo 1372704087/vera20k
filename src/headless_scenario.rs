@@ -1716,7 +1716,7 @@ mod retail_construction_tests {
             .map(|type_name| {
                 free.by_ref()
                     .find_map(|(rx, ry)| {
-                        let z = sim.terrain_cell_level(rx, ry).unwrap_or(0);
+                        let z = crate::sim::world::terrain_cell_level(sim.resolved_terrain(), rx, ry).unwrap_or(0);
                         sim.spawn_object_at_height(type_name, &owner, rx, ry, 0, z, rules)
                     })
                     .expect("a free cell")
@@ -2221,7 +2221,7 @@ mod retail_construction_tests {
             .find(|&(rx, ry)| open(&*sim, rx, ry))
             .and_then(|(rx, ry)| Some((u16::try_from(rx).ok()?, u16::try_from(ry).ok()?)))
             .expect("open ground beside the base");
-        let z = sim.terrain_cell_level(rx, ry).unwrap_or(0);
+        let z = crate::sim::world::terrain_cell_level(sim.resolved_terrain(), rx, ry).unwrap_or(0);
         let owner = sim.interner.resolve(yuri).to_string();
         let bunker = sim
             .spawn_object_at_height("NATBNK", &owner, rx, ry, 0, z, &resources.rules)
@@ -2299,7 +2299,7 @@ mod retail_construction_tests {
             .find(|&(rx, ry)| open(&*sim, rx, ry))
             .and_then(|(rx, ry)| Some((u16::try_from(rx).ok()?, u16::try_from(ry).ok()?)))
             .expect("more open ground beside the base");
-        let z = sim.terrain_cell_level(fx, fy).unwrap_or(0);
+        let z = crate::sim::world::terrain_cell_level(sim.resolved_terrain(), fx, fy).unwrap_or(0);
         let free = sim
             .spawn_object_at_height("NATBNK", &owner, fx, fy, 0, z, &resources.rules)
             .expect("the second bunker spawns");
@@ -2709,7 +2709,7 @@ mod retail_construction_tests {
             })
             .and_then(|(rx, ry)| Some((u16::try_from(rx).ok()?, u16::try_from(ry).ok()?)))
             .expect("room for a yard near the base");
-        let z = sim.terrain_cell_level(rx, ry).unwrap_or(0);
+        let z = crate::sim::world::terrain_cell_level(sim.resolved_terrain(), rx, ry).unwrap_or(0);
         let owner = sim.interner.resolve(soviet).to_string();
         let mcv = sim
             .spawn_object_at_height("SMCV", &owner, rx, ry, 0, z, &resources.rules)

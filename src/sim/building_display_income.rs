@@ -48,7 +48,7 @@ pub(crate) fn display_income_string(
         .unwrap_or(rules.phobos_globals.display_income);
     let coords = crate::sim::movement::ground_pose::object_get_coords(
         building,
-        sim.resolved_terrain.as_ref(),
+        sim.resolved_terrain(),
     );
     // Phobos clears the accumulator before the filters can reject the label
     // (`Ext/Building/Body.cpp:34`).

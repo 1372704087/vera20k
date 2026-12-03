@@ -586,7 +586,7 @@ impl Simulation {
             .substrate
             .entities
             .get(target)
-            .and_then(|actor| self.entity_object_type(actor, rules))
+            .and_then(|actor| crate::sim::world::entity_object_type(&self.interner, actor, rules))
             .map_or((false, false), |kind| {
                 let settings = &kind.phobos_driver_killed;
                 (

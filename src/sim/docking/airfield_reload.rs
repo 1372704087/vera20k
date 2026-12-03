@@ -310,7 +310,7 @@ fn separate_repair_pass(
                     .is_some_and(|object| entity.health.current() < object.strength);
                 let grounded = !crate::sim::movement::air_movement::is_high_flying(
                     entity,
-                    host.sim.resolved_terrain.as_ref(),
+                    host.sim.resolved_terrain(),
                     Some((host.rules, &host.sim.interner)),
                 );
                 damaged && grounded

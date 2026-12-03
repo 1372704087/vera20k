@@ -67,7 +67,7 @@ pub(crate) fn eat_passengers(
         .substrate
         .entities
         .get(id)
-        .and_then(|entity| entity.passenger_role.cargo())
+        .and_then(|entity| entity.passenger_role().cargo())
     else {
         return;
     };
@@ -190,19 +190,19 @@ fn delete_passenger(
         .substrate
         .entities
         .get_mut(transport)
-        .and_then(|entity| entity.passenger_role.cargo_mut())
+        .and_then(|entity| entity.passenger_role().cargo_mut())
     {
         cargo.disembark(poor_guy);
     }
     // Native uses `GetCoords` for the sound and `Location` for the anim; a
     // building's GetCoords is its foundation centre while Location is not.
     let coords = sim.substrate.entities.get(transport).map(|entity| {
-        crate::sim::movement::ground_pose::object_get_coords(entity, sim.resolved_terrain.as_ref())
+        crate::sim::movement::ground_pose::object_get_coords(entity, sim.resolved_terrain())
     });
     let location = sim.substrate.entities.get(transport).map(|entity| {
         let location = crate::sim::movement::ground_pose::object_location(
             entity,
-            sim.resolved_terrain.as_ref(),
+            sim.resolved_terrain(),
         );
         crate::sim::anim_class::AnimWorldCoord {
             x: location.x,
@@ -275,7 +275,7 @@ fn delete_passenger(
             .substrate
             .entities
             .get(poor_guy)
-            .and_then(|passenger| passenger.passenger_role.cargo())
+            .and_then(|passenger| passenger.passenger_role().cargo())
             .map(|cargo| cargo.passengers().to_vec())
             .unwrap_or_default();
         for passenger in nested {
@@ -353,7 +353,7 @@ fn delete_passenger(
             .substrate
             .entities
             .get(transport)
-            .and_then(|entity| entity.passenger_role.cargo())
+            .and_then(|entity| entity.passenger_role().cargo())
             .and_then(|cargo| cargo.passengers().last().copied());
         if let Some(last) = last {
             crate::sim::passenger::receive_gunner(
@@ -450,7 +450,7 @@ fn emit_soylent_text(
         return;
     };
     let coord =
-        crate::sim::movement::ground_pose::object_get_coords(entity, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_get_coords(entity, sim.resolved_terrain());
     // The client applies `DisplaySoylentToHouses` and the transport's
     // visibility; the event carries both the filter and the pixel offset.
     effects.emit_bounty_text(

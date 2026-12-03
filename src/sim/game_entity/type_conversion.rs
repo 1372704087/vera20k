@@ -378,7 +378,7 @@ impl Simulation {
         // held body is not flying on its own and must not be dropped.
         let in_air = crate::sim::movement::air_movement::is_high_flying(
             actor,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
             Some((rules, &self.interner)),
         ) && !actor.is_attacked_by_locomotor();
         let frame = self.session.binary_frame();
@@ -388,7 +388,7 @@ impl Simulation {
             crate::sim::movement::SpeedRules::new(rules, &self.interner, &self.houses),
             frame,
         );
-        let coords = ground_pose::object_get_coords(actor, self.resolved_terrain.as_ref());
+        let coords = ground_pose::object_get_coords(actor, self.resolved_terrain());
         if destination.locomotor == LocomotorKind::Jumpjet {
             // `:733-746`: the instance keeps its state, destination and moving
             // byte and takes the new type's `Jumpjet*` block and facing rate.
@@ -490,7 +490,7 @@ impl Simulation {
     ) {
         let Some((target_name, above, below, health, strength)) =
             self.substrate.entities.get(id).and_then(|actor| {
-                let object = self.entity_object_type(actor, rules)?;
+                let object = crate::sim::world::entity_object_type(&self.interner, actor, rules)?;
                 let settings = &object.phobos_convert_health;
                 if !settings.enabled() {
                     return None;
@@ -532,7 +532,7 @@ impl Simulation {
     ) {
         let Some((target_name, min, max, type_ammo, ammo)) =
             self.substrate.entities.get(id).and_then(|actor| {
-                let object = self.entity_object_type(actor, rules)?;
+                let object = crate::sim::world::entity_object_type(&self.interner, actor, rules)?;
                 let convert = &object.phobos_convert;
                 let target = convert.ammo_target.clone()?;
                 Some((
@@ -599,7 +599,7 @@ impl Simulation {
         if old_human == new_human {
             return;
         }
-        let Some(object) = self.entity_object_type(entity, rules) else {
+        let Some(object) = crate::sim::world::entity_object_type(&self.interner, entity, rules) else {
             return;
         };
         let target_name = if old_human {

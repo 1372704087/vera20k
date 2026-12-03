@@ -43,13 +43,13 @@ fn in_range_with(
     let Some(obj) = sim.interner.object_type(entity.type_ref(), rules) else {
         return false;
     };
-    let Some(terrain) = sim.resolved_terrain.as_ref() else {
+    let Some(terrain) = sim.resolved_terrain() else {
         return false;
     };
     let cells = crate::map::resolved_terrain::NativeCellQuery::canonical(terrain);
     let _ = obj;
     let los = LineOfFireInputs {
-        overlay_grid: sim.overlay_grid.as_ref(),
+        overlay_grid: sim.overlay_grid(),
         overlay_registry: registry,
         alliances: Some(&sim.house_alliances),
         buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(sim)),

@@ -535,7 +535,7 @@ pub(crate) fn place_production_with_overlays<'k>(
                     .substrate
                     .entities
                     .get(entity_id)
-                    .and_then(|entity| sim.entity_object_type(entity, rules))
+                    .and_then(|entity| crate::sim::world::entity_object_type(&sim.interner, entity, rules))
                     .and_then(|object| object.phobos_techno_extras.voice_created.clone())
             {
                 if rules.phobos_globals.is_voice_created_global {
@@ -548,7 +548,7 @@ pub(crate) fn place_production_with_overlays<'k>(
                     let location = sim.substrate.entities.get(entity_id).map(|entity| {
                         let coords = crate::sim::movement::ground_pose::object_get_coords(
                             entity,
-                            sim.resolved_terrain.as_ref(),
+                            sim.resolved_terrain(),
                         );
                         crate::sim::anim_class::AnimWorldCoord {
                             x: coords.x,

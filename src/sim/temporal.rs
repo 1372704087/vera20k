@@ -1050,7 +1050,7 @@ impl Simulation {
                 .entities
                 .get(target)
                 .and_then(|entity| {
-                    self.entity_object_type(entity, rules)
+                    crate::sim::world::entity_object_type(&self.interner, entity, rules)
                         .map(|object| (entity.owner(), object.phobos_warp_away.clone()))
                 })
                 .filter(|(_, list)| !list.is_empty())

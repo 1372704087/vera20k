@@ -73,13 +73,13 @@ impl Simulation {
             {
                 let coords = crate::sim::movement::ground_pose::object_get_coords(
                     entity,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                 );
                 if self.parabola_cell_exists(ProjectileCoord::new(coords.x, coords.y, coords.z)) {
                     let rx = (coords.x / 256) as u16;
                     let ry = (coords.y / 256) as u16;
                     let cell_coords = crate::sim::projectile::cell_ground_coord(
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                         rx,
                         ry,
                     );
@@ -138,7 +138,7 @@ impl Simulation {
                 {
                     let coords = crate::sim::movement::ground_pose::object_get_coords(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                     );
                     if let Some(projectile) = self.projectiles.get_mut(bullet_id) {
                         projectile.set_last_target_position(ProjectileCoord::new(
@@ -230,12 +230,12 @@ impl Simulation {
                 .map(|entity| {
                     crate::sim::movement::ground_pose::object_get_coords(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                     )
                 })
                 .map(|coords| ProjectileCoord::new(coords.x, coords.y, coords.z)),
             ProjectileTarget::Cell { rx, ry } => Some(crate::sim::projectile::cell_ground_coord(
-                self.resolved_terrain.as_ref(),
+                self.resolved_terrain(),
                 rx,
                 ry,
             )),
@@ -256,7 +256,7 @@ impl Simulation {
         {
             let owner_coords = crate::sim::movement::ground_pose::object_get_coords(
                 owner,
-                self.resolved_terrain.as_ref(),
+                self.resolved_terrain(),
             );
             atan2(
                 the_target.y.wrapping_sub(owner_coords.y),
@@ -506,12 +506,12 @@ impl Simulation {
                 };
                 let coords = crate::sim::movement::ground_pose::object_get_coords(
                     target,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                 );
                 ProjectileCoord::new(coords.x, coords.y, coords.z)
             }
             ProjectileTarget::Cell { rx, ry } => {
-                crate::sim::projectile::cell_ground_coord(self.resolved_terrain.as_ref(), rx, ry)
+                crate::sim::projectile::cell_ground_coord(self.resolved_terrain(), rx, ry)
             }
             _ => return,
         };
@@ -857,7 +857,7 @@ impl Simulation {
         };
         let position = projectile.position();
         let cell = crate::sim::cell_rect::get_cellclass_fallback(
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
             position.x / 256,
             position.y / 256,
         );
@@ -928,7 +928,7 @@ impl Simulation {
         };
         let position = projectile.position();
         let cell = crate::sim::cell_rect::get_cellclass_fallback(
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
             position.x / 256,
             position.y / 256,
         );
@@ -1077,7 +1077,7 @@ impl Simulation {
     fn parabola_cell_exists(&self, coord: ProjectileCoord) -> bool {
         matches!(
             crate::sim::cell_rect::get_cellclass_fallback(
-                self.resolved_terrain.as_ref(),
+                self.resolved_terrain(),
                 coord.x / 256,
                 coord.y / 256,
             ),
@@ -1094,7 +1094,7 @@ impl Simulation {
         last_cell_height: i32,
     ) -> bool {
         let cell =
-            crate::sim::cell_rect::get_cellclass_fallback(self.resolved_terrain.as_ref(), x, y);
+            crate::sim::cell_rect::get_cellclass_fallback(self.resolved_terrain(), x, y);
         if matches!(cell, crate::sim::cell_rect::CellRef::Dummy { .. }) {
             return false;
         }
@@ -1238,7 +1238,7 @@ impl Simulation {
                 ProjectileTarget::Entity(id) => self.substrate.entities.get(id).map(|entity| {
                     crate::sim::movement::ground_pose::object_get_coords(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                     )
                 }),
                 _ => None,

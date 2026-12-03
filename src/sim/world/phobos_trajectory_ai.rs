@@ -53,7 +53,7 @@ impl Simulation {
     /// `MapClass::GetCellFloorHeight` through the projectile ground owner.
     pub(super) fn trajectory_floor_height(&self, coord: ProjectileCoord) -> i32 {
         let dummy = self.effective_shared_cell_dummy();
-        crate::sim::projectile::projectile_ground_z(self.resolved_terrain.as_ref(), &dummy, coord)
+        crate::sim::projectile::projectile_ground_z(self.resolved_terrain(), &dummy, coord)
     }
 
     pub(super) fn trajectory_inside_map(&self, coord: ProjectileCoord) -> bool {
@@ -383,7 +383,7 @@ impl Simulation {
             .entities
             .get(source_id)
             .map(|entity| entity.owner());
-        let cells = proximity_cells(projectile, radius, self.resolved_terrain.as_ref());
+        let cells = proximity_cells(projectile, radius, self.resolved_terrain());
         let mut valid: Vec<u64> = Vec::new();
         let mut seen: Vec<u64> = Vec::new();
         for cell in &cells {
@@ -918,7 +918,7 @@ pub(super) fn trajectory_target_coords(
             let entity = sim.substrate.entities.get(id)?;
             let coords = crate::sim::movement::ground_pose::object_get_coords(
                 entity,
-                sim.resolved_terrain.as_ref(),
+                sim.resolved_terrain(),
             );
             Some(ProjectileCoord::new(coords.x, coords.y, coords.z))
         }
@@ -1015,7 +1015,7 @@ pub(super) fn scale_velocity_f(velocity: ProjectileVelocity, scale: f64) -> Proj
 /// `P.  pCell->GetContent()`'s object list at a coordinate (ground layer).
 fn cell_has_bridge(sim: &Simulation, coord: ProjectileCoord) -> bool {
     let cell = crate::sim::cell_rect::get_cellclass_fallback(
-        sim.resolved_terrain.as_ref(),
+        sim.resolved_terrain(),
         coord.x / 256,
         coord.y / 256,
     );
@@ -1267,7 +1267,7 @@ fn proximity_candidate(
         return false;
     }
     let coords =
-        crate::sim::movement::ground_pose::object_get_coords(entity, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_get_coords(entity, sim.resolved_terrain());
     let coords = ProjectileCoord::new(coords.x, coords.y, coords.z);
     if entity.category() == EntityCategory::Structure
         && sim

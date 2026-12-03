@@ -1135,7 +1135,7 @@ impl Simulation {
             return Ok(None);
         }
         let actor = self.substrate.entities.get(id).unwrap();
-        let terrain = self.resolved_terrain.as_ref().unwrap();
+        let terrain = self.resolved_terrain().unwrap();
         let cells = NativeCellQuery::canonical(terrain);
         //4D5A4D..5ABB: the first queued destination (+0x58C, a Cell or an
         // object) is taken (vt+0x480 with 0), leaves the queue and is the

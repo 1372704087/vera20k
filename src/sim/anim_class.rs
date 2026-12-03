@@ -614,7 +614,7 @@ impl Simulation {
             return;
         };
         let source = crate::sim::combat::fire_coord::FireSource::of_entity(owner);
-        let owner_coords = object::anim_owner_world_coords(owner, self.resolved_terrain.as_ref());
+        let owner_coords = object::anim_owner_world_coords(owner, self.resolved_terrain());
         let fire = crate::sim::combat::fire_coord::fire_coordinate(
             self,
             rules,

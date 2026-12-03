@@ -288,7 +288,7 @@ pub(crate) fn foot_on_sold(
         && let Some(location) = sim.substrate.entities.get(id).map(|entity| {
             crate::sim::movement::ground_pose::object_location(
                 entity,
-                sim.resolved_terrain.as_ref(),
+                sim.resolved_terrain(),
             )
         })
     {

@@ -876,7 +876,7 @@ impl Simulation {
             matches!(arm, InfantryDeathArm::Table(_))
                 && crate::sim::movement::air_movement::current_fly_height(
                     entity,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                 ) < 10
         });
         let ares_anim = if rules.ares() {

@@ -545,7 +545,7 @@ fn apply_transact_money(
             .map_or(impact, |firer| {
                 let location = crate::sim::movement::ground_pose::object_location(
                     firer,
-                    world.resolved_terrain.as_ref(),
+                    world.resolved_terrain(),
                 );
                 ProjectileCoord::new(location.x, location.y, location.z)
             })

@@ -2150,7 +2150,7 @@ fn aircraft_unlandable_damage_step(
     if entity.health.current() <= 0 || entity.airstrike_link().is_some() {
         return;
     }
-    let Some(object) = sim.entity_object_type(entity, rules) else {
+    let Some(object) = crate::sim::world::entity_object_type(&sim.interner, entity, rules) else {
         return;
     };
     // `pType->AirportBound`, and `!pThis->IsALoaner` (VERA has no IsALoaner
@@ -2172,7 +2172,7 @@ fn aircraft_unlandable_damage_step(
     }
     if !crate::sim::movement::air_movement::is_high_flying(
         entity,
-        sim.resolved_terrain.as_ref(),
+        sim.resolved_terrain(),
         Some((rules, &sim.interner)),
     ) {
         return;
@@ -2362,7 +2362,7 @@ fn show_promote_anim(
         };
         let world = crate::sim::movement::ground_pose::object_get_coords(
             entity,
-            sim.resolved_terrain.as_ref(),
+            sim.resolved_terrain(),
         );
         (chosen.to_vec(), world)
     };

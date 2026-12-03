@@ -48,14 +48,14 @@ impl Simulation {
         overlay_registry: Option<&'a crate::rules::overlay_types::OverlayTypeRegistry>,
     ) -> ProjectileCollisionWorld<'a> {
         ProjectileCollisionWorld {
-            terrain: self.resolved_terrain.as_ref(),
+            terrain: self.resolved_terrain(),
             dummy: self.effective_shared_cell_dummy(),
             occupancy: &self.substrate.occupancy,
             entities: &self.substrate.entities,
             terrain_objects: self.terrain_objects.objects(),
             interner: &self.interner,
             alliances: &self.house_alliances,
-            overlays: self.overlay_grid.as_ref(),
+            overlays: self.overlay_grid(),
             rules,
             map_size: self.map_size_diamond(),
             ares_firestorm: &self.ares_firestorm,

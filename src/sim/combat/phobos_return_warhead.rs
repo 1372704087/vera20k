@@ -78,7 +78,7 @@ pub(super) fn apply(
     {
         return;
     }
-    let land = world.resolved_terrain.as_ref().and_then(|terrain| {
+    let land = world.resolved_terrain().and_then(|terrain| {
         terrain
             .cell(target.position.rx(), target.position.ry())
             .and_then(|cell| LandType::from_index(cell.land_type))
@@ -109,7 +109,7 @@ pub(super) fn apply(
         };
         let location = crate::sim::movement::ground_pose::object_get_coords(
             source,
-            world.resolved_terrain.as_ref(),
+            world.resolved_terrain(),
         );
         let packet = ProjectileDetonation {
             projectile_id: u64::MAX,

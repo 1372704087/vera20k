@@ -173,7 +173,7 @@ impl<'a> EntryReadContext<'a> {
             Some(facts) => Blocker::Kept(facts.blocker(slot, || BlockerFacts::of(entity, frame))),
             None => Blocker::Live(entity, frame),
         };
-        Some((facts, entity))
+        Some((blocker, entity))
     }
 
     fn coord(&self, cell: Cell) -> (i16, i16) {

@@ -58,7 +58,7 @@ pub(crate) fn raise_combat_alert(
     // `pThis->GetCoords()` (`:109`), read once for `Coord2Cell`.
     let coords = crate::sim::movement::ground_pose::object_get_coords(
         target,
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
     );
     // `pTargetHouse` (`:90,95,121`).
     let Some(house) = world.houses.get(&owner) else {

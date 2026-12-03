@@ -152,7 +152,7 @@ pub(super) fn relocation_cell(
             target.owner(),
             target.type_ref(),
             (target.position.rx(), target.position.ry()),
-            object_get_coords(target, world.resolved_terrain.as_ref()),
+            object_get_coords(target, world.resolved_terrain()),
         )
     };
     let object = world.object_type(type_ref, rules)?;
@@ -220,9 +220,8 @@ pub(super) fn relocation_cell(
     let undeploy_type = rules.object(object.undeploys_into.as_deref()?)?;
     let seed = (i32::from(offset.0), i32::from(offset.1));
     let zone = world
-        .zone_grid
-        .as_ref()
-        .zip(world.resolved_terrain.as_ref())
+        .zone_grid()
+        .zip(world.resolved_terrain())
         .and_then(|(zones, terrain)| {
             zones.get_zone_id_native(
                 terrain,

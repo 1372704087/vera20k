@@ -269,7 +269,7 @@ fn native_death_plan(
     // `Ext/Techno/Hooks.ReceiveDamage.cpp:242-258`). These are pure reads; the
     // death arm keeps the effects and their RNG after the module decision.
     if rules.phobos() {
-        if entity.passenger_role.transporter().is_some() {
+        if entity.passenger_role().transporter().is_some() {
             plan.debris = false;
         }
         if object.is_some_and(|object| {

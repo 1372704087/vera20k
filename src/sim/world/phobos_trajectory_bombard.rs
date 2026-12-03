@@ -121,7 +121,7 @@ impl Simulation {
                 {
                     let coords = crate::sim::movement::ground_pose::object_get_coords(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                     );
                     if let Some(projectile) = self.projectiles.get_mut(bullet_id) {
                         projectile.set_last_target_position(ProjectileCoord::new(
@@ -345,7 +345,7 @@ impl Simulation {
         {
             let owner_coords = crate::sim::movement::ground_pose::object_get_coords(
                 owner,
-                self.resolved_terrain.as_ref(),
+                self.resolved_terrain(),
             );
             atan2(
                 target_coords.y.wrapping_sub(owner_coords.y),
@@ -453,12 +453,12 @@ impl Simulation {
                 };
                 let coords = crate::sim::movement::ground_pose::object_get_coords(
                     target,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                 );
                 ProjectileCoord::new(coords.x, coords.y, coords.z)
             }
             ProjectileTarget::Cell { rx, ry } => {
-                crate::sim::projectile::cell_ground_coord(self.resolved_terrain.as_ref(), rx, ry)
+                crate::sim::projectile::cell_ground_coord(self.resolved_terrain(), rx, ry)
             }
             _ => return coords,
         };
@@ -590,7 +590,7 @@ impl Simulation {
                         {
                             let coords = crate::sim::movement::ground_pose::object_get_coords(
                                 target,
-                                self.resolved_terrain.as_ref(),
+                                self.resolved_terrain(),
                             );
                             let target_coords = ProjectileCoord::new(coords.x, coords.y, coords.z);
                             let lead =
@@ -635,7 +635,7 @@ impl Simulation {
                         {
                             let coords = crate::sim::movement::ground_pose::object_get_coords(
                                 target,
-                                self.resolved_terrain.as_ref(),
+                                self.resolved_terrain(),
                             );
                             let target_coords = ProjectileCoord::new(coords.x, coords.y, coords.z);
                             let lead =
@@ -673,7 +673,7 @@ impl Simulation {
                     {
                         let coords = crate::sim::movement::ground_pose::object_get_coords(
                             target,
-                            self.resolved_terrain.as_ref(),
+                            self.resolved_terrain(),
                         );
                         if let Some(projectile) = self.projectiles.get_mut(bullet_id) {
                             projectile.set_last_target_position(ProjectileCoord::new(
@@ -761,7 +761,7 @@ impl Simulation {
                 .map(|entity| {
                     crate::sim::movement::ground_pose::object_get_coords(
                         entity,
-                        self.resolved_terrain.as_ref(),
+                        self.resolved_terrain(),
                     )
                 })
                 .map(|coords| ProjectileCoord::new(coords.x, coords.y, coords.z)),

@@ -94,7 +94,7 @@ impl Simulation {
             .substrate
             .entities
             .get_mut(id)
-            .and_then(|entity| entity.cloak.as_mut())
+            .and_then(|entity| entity.cloak().as_mut())
             .and_then(|runtime| runtime.take_pending_anim())
         else {
             return;
@@ -130,7 +130,7 @@ impl Simulation {
         let type_id = self.interner.intern(&type_name);
         let coord = crate::sim::movement::ground_pose::object_get_coords(
             entity,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
         );
         let world = crate::sim::anim_class::AnimWorldCoord {
             x: coord.x,

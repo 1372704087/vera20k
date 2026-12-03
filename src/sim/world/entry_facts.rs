@@ -453,66 +453,29 @@ impl PlainCell {
     }
 }
 
-/// What Can_Enter_Cell reads of one blocker in a cell's object list, at one
-/// frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct BlockerFacts {
-    pub(super) owner: InternedId,
-    pub(super) type_ref: InternedId,
-    /// Its crush inputs, with its category and Iron Curtain.
-    pub(super) crush: CrushTarget,
-    /// Its world coordinate, its cell's x and its body facing.
-    pub(super) position: DriveCoord,
-    pub(super) rx: u16,
-    pub(super) facing: u16,
-    /// `motion_query::is_moving`, and whether it has a NavCom or turns.
-    pub(super) moving: Option<bool>,
-    pub(super) nav_com: bool,
-    pub(super) rotating: bool,
-    pub(super) warped_out: bool,
-    pub(super) fully_cloaked: bool,
-    pub(super) disguised: bool,
-    pub(super) open_gate: bool,
-    pub(super) bunker_occupied: bool,
-    pub(super) foot_occupation: bool,
-    pub(super) occupant_slot_a4: bool,
+/// One blocker in a cell's object list as Can_Enter_Cell reads it: a path
+/// search's kept [`BlockerFacts`], or the entity itself at a frame. An ask
+/// outside a search reads each fact only where its branch tests it, with the
+/// read [`BlockerFacts::of`] makes, so it answers as the copy would
+/// (VERA-only; every read is of the blocker's own record and stamps no
+/// Dummy).
+#[derive(Clone, Copy)]
+pub(super) enum Blocker<'a> {
+    Kept(BlockerFacts),
+    Live(&'a GameEntity, u32),
 }
 
-impl BlockerFacts {
-    /// VERA-only: a per-batch read-only copy of each blocker's category,
-    /// owner, type, cloak, crush target, motion, facing and position, with
-    /// its warp, disguise, gate, bunker, occupation and track-slot bits, for
-    /// classify_foot_entry (Infantry `0x0051BF90` / Unit `0x0073F0A0`); the
-    /// entity records are the source of truth, rebuilt every batch. An ask
-    /// outside a batch reads it fresh.
-    pub(super) fn of(b: &GameEntity, frame: u32) -> Self {
-        Self {
-            owner: b.owner(),
-            type_ref: b.type_ref(),
-            crush: CrushTarget::from_entity(b, frame),
-            position: crate::sim::movement::ground_pose::position_world_coord(&b.position),
-            rx: b.position.rx(),
-            facing: b.body_facing_current(frame),
-            moving: crate::sim::movement::motion_query::is_moving(b),
-            nav_com: b.navigation.nav_com().is_some(),
-            rotating: b.body_facing.is_rotating(frame),
-            warped_out: b.is_warped_out(),
-            fully_cloaked: b.cloak.as_ref().is_some_and(|s| s.is_fully_cloaked()),
-            disguised: b.seldom.disguise.as_ref().is_some_and(|s| s.is_disguised()),
-            open_gate: b.is_open_gate(),
-            bunker_occupied: b.bunker.occupant().is_some(),
-            foot_occupation: b.foot_occupation_enabled(),
-            occupant_slot_a4: crate::sim::movement::drive_track::occupant_slot_a4_answers_true(b),
-        }
-    }
-
+impl Blocker<'_> {
     pub(super) fn category(&self) -> EntityCategory {
-        self.crush.category
+        match *self {
+            Self::Kept(facts) => facts.crush.category,
+            Self::Live(b, _) => b.category(),
+        }
     }
 
     /// Iron Curtain or Force Shield at that frame.
     pub(super) fn invulnerable(&self) -> bool {
-        self.crush.iron_curtained
+        self.crush().iron_curtained
     }
 }
 

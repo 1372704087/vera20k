@@ -47,7 +47,7 @@ pub(super) fn apply(
     if settings.level <= target_rules.level(global_level) {
         return;
     }
-    let Some(cargo) = target.passenger_role.cargo() else {
+    let Some(cargo) = target.passenger_role().cargo() else {
         return;
     };
     // `passengers.GetFirstPassenger()` walks the cargo list head first.
@@ -78,7 +78,7 @@ pub(super) fn apply(
     // delay-kill interpolation read it.
     let transport_coord = crate::sim::movement::ground_pose::object_get_coords(
         target,
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
     );
     let distance = crate::util::native_x87::distance_3d_leptons(
         [impact.x, impact.y, impact.z],
@@ -163,7 +163,7 @@ pub(super) fn apply(
             .substrate
             .entities
             .get(target_id)
-            .and_then(|target| target.passenger_role.cargo())
+            .and_then(|target| target.passenger_role().cargo())
             .and_then(|cargo| cargo.passengers().first().copied());
         if let Some(pax_id) = new_head {
             crate::sim::passenger::receive_gunner(
@@ -185,7 +185,7 @@ pub(super) fn apply(
         .substrate
         .entities
         .get(target_id)
-        .and_then(|target| target.passenger_role.cargo())
+        .and_then(|target| target.passenger_role().cargo())
         .map_or(0, |cargo| cargo.passengers().len());
     if remaining == 0
         && let Some(sound) = &settings.clean_sound
@@ -195,7 +195,7 @@ pub(super) fn apply(
             SimSoundEvent::voc_at_location(
                 rules.sound_name(sound),
                 target,
-                world.resolved_terrain.as_ref(),
+                world.resolved_terrain(),
             );
         world.sound_events.emit(event);
     }

@@ -248,7 +248,7 @@ impl crate::sim::world::Simulation {
             };
             (
                 object.phobos_warp_in_weapon.clone(),
-                super::ground_pose::object_get_coords(entity, self.resolved_terrain.as_ref()),
+                super::ground_pose::object_get_coords(entity, self.resolved_terrain()),
             )
         };
         // `TeleportLocomotionClass_ILocomotion_Process_WarpInAnim @ 0x719742`
@@ -310,7 +310,7 @@ impl crate::sim::world::Simulation {
             };
             (
                 object.phobos_warp_in_weapon.warp_out_weapon.clone(),
-                super::ground_pose::object_get_coords(entity, self.resolved_terrain.as_ref()),
+                super::ground_pose::object_get_coords(entity, self.resolved_terrain()),
             )
         };
         let Some(weapon) = name.as_deref().and_then(|name| rules.weapon(name)) else {

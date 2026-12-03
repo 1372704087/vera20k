@@ -1644,7 +1644,7 @@ fn cloak_check_idle_anim(sim: &mut Simulation, rules: &RuleSet, id: u64, state: 
         .substrate
         .entities
         .get(id)
-        .and_then(|entity| entity.cloak.as_ref())
+        .and_then(|entity| entity.cloak().as_ref())
         .is_some_and(|cloak| matches!(cloak.state(), 1 | 2));
     if !cloaked {
         return;
@@ -1942,12 +1942,12 @@ fn update_idle_anim(
         return;
     };
     let cloaked = entity
-        .cloak
+        .cloak()
         .as_ref()
         .is_some_and(|cloak| matches!(cloak.state(), 1 | 2));
     let owner_house = entity.owner();
     let location =
-        crate::sim::movement::ground_pose::object_location(entity, sim.resolved_terrain.as_ref());
+        crate::sim::movement::ground_pose::object_location(entity, sim.resolved_terrain());
     let location = crate::sim::anim_class::AnimWorldCoord {
         x: location.x,
         y: location.y,
@@ -2246,7 +2246,7 @@ pub(crate) fn apply_shield_modifiers(
                 .map(|target| {
                     let location = crate::sim::movement::ground_pose::object_location(
                         target,
-                        sim.resolved_terrain.as_ref(),
+                        sim.resolved_terrain(),
                     );
                     crate::sim::anim_class::AnimWorldCoord {
                         x: location.x,
@@ -2284,7 +2284,7 @@ pub(crate) fn apply_shield_modifiers(
                     .map(|target| {
                         let coords = crate::sim::movement::ground_pose::object_get_coords(
                             target,
-                            sim.resolved_terrain.as_ref(),
+                            sim.resolved_terrain(),
                         );
                         [coords.x, coords.y, coords.z]
                     })

@@ -100,14 +100,13 @@ fn transport_can_unload_now(sim: &Simulation, rules: &RuleSet, entity: &GameEnti
         .object_type(entity.type_ref(), rules)
         .is_some_and(|object| object.amphibious_unload(rules));
     let transport_land = sim
-        .resolved_terrain
-        .as_ref()
+        .resolved_terrain()
         .and_then(|terrain| terrain.cell(entity.position.rx(), entity.position.ry()))
         .map(|cell| i32::from(cell.land_type));
     if amphibious_unload {
         first_passenger_type(&sim.substrate.entities, &sim.interner, rules, entity)
             .is_none_or(|passenger| {
-            let (Some(terrain), Some(land)) = (sim.resolved_terrain.as_ref(), transport_land)
+            let (Some(terrain), Some(land)) = (sim.resolved_terrain(), transport_land)
             else {
                 return true;
             };
@@ -151,7 +150,7 @@ fn emit_leave_transport_sound(sim: &mut Simulation, rules: &RuleSet, transport_i
             let sound = rules.sound_name(&sound);
             let world = crate::sim::movement::ground_pose::object_location(
                 transport,
-                sim.resolved_terrain.as_ref(),
+                sim.resolved_terrain(),
             );
             Some((sound, world))
         })
@@ -190,7 +189,7 @@ fn scatter_unload_neighbours(
                 },
                 crate::sim::movement::ground_pose::object_get_coords(
                     transport,
-                    sim.resolved_terrain.as_ref(),
+                    sim.resolved_terrain(),
                 ),
             )
         })

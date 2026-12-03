@@ -57,7 +57,7 @@ pub(super) fn apply(
                 let [x, y] = crate::sim::movement::ground_pose::object_center_xy(entity);
                 let location = crate::sim::movement::ground_pose::object_get_coords(
                     entity,
-                    sim.resolved_terrain.as_ref(),
+                    sim.resolved_terrain(),
                 );
                 Some(ProjectileCoord::new(x, y, location.z))
             })
@@ -209,7 +209,7 @@ fn detonation_firer(
             };
             let location = crate::sim::movement::ground_pose::object_get_coords(
                 entity,
-                sim.resolved_terrain.as_ref(),
+                sim.resolved_terrain(),
             );
             let center = (location.x / 256, location.y / 256);
             let dx = f64::from(center.0 - i32::from(cell.0));
@@ -237,7 +237,6 @@ fn coordinates_legal(sim: &Simulation, coords: ProjectileCoord) -> bool {
         crate::util::lepton::lepton_to_cell(coords.x).clamp(0, i32::from(u16::MAX)) as u16,
         crate::util::lepton::lepton_to_cell(coords.y).clamp(0, i32::from(u16::MAX)) as u16,
     );
-    sim.resolved_terrain
-        .as_ref()
+    sim.resolved_terrain()
         .is_some_and(|terrain| terrain.cell(cell.0, cell.1).is_some())
 }

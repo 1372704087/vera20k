@@ -550,7 +550,7 @@ fn apply_underground_area_damage(
     }
     let spread = warhead.cell_spread_f64 * 256.0;
     let frame = world.session.binary_frame();
-    let terrain = world.resolved_terrain.as_ref();
+    let terrain = world.resolved_terrain();
     let victims: Vec<(u64, i32)> = world
         .substrate
         .entities
@@ -3938,7 +3938,7 @@ fn detonate_on_all_map_objects(
             }
             let coord = crate::sim::movement::ground_pose::object_get_coords(
                 entity,
-                world.resolved_terrain.as_ref(),
+                world.resolved_terrain(),
             );
             let impact = ProjectileCoord::new(coord.x, coord.y, coord.z);
             if rules_ext.full {

@@ -64,7 +64,7 @@ fn update_shared_ammo(
         return;
     }
     let Some(passengers) = transport
-        .passenger_role
+        .passenger_role()
         .cargo()
         .map(|cargo| cargo.passengers().to_vec())
     else {

@@ -494,7 +494,7 @@ impl move_mission::MoveHost for WorldMove<'_> {
             {
                 return SmoothArrival::Stock;
             }
-            let Some(object) = self.sim.entity_object_type(entity, self.rules) else {
+            let Some(object) = self.crate::sim::world::entity_object_type(&sim.interner, entity, self.rules) else {
                 return SmoothArrival::Stock;
             };
             if !object.airport_bound {
@@ -512,13 +512,13 @@ impl move_mission::MoveHost for WorldMove<'_> {
                 nav,
                 Some(self.id),
                 self.sim,
-                self.sim.resolved_terrain.as_ref(),
+                self.sim.resolved_terrain(),
                 Some((self.rules, &self.sim.interner)),
             )
             .expect("live SmoothMoving NavCom coordinate");
             let location = ground_pose::object_location(
                 self.sim.substrate.entities.get(self.id).unwrap(),
-                self.sim.resolved_terrain.as_ref(),
+                self.sim.resolved_terrain(),
             );
             let distance = crate::sim::cell_kernel::native_xy_distance(
                 coord.x.wrapping_sub(location.x),

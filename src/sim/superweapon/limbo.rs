@@ -121,7 +121,7 @@ fn limbo_create(
     }
     let owner_name = sim.interner.resolve(owner).to_owned();
     // `BuildingClass::CreateObject(owner)` at the constructor's cell (0, 0).
-    let z = sim.terrain_cell_level(0, 0).unwrap_or(0);
+    let z = crate::sim::world::terrain_cell_level(sim.resolved_terrain(), 0, 0).unwrap_or(0);
     let Some(id) = sim.spawn_object_at_height_with_overlay_context(
         &building.id,
         &owner_name,

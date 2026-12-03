@@ -1113,12 +1113,6 @@ pub fn capture_effective_count(
     })
 }
 
-impl Simulation {
-    /// Non-Phobos builds keep the stock node count for shared callers.
-}
-
-/// Non-Phobos builds keep the stock node count for shared callers.
-
 /// `IsFull`/`CannotControlAnyMore` over the effective count.
 pub(crate) fn capture_manager_is_full(
     entities: &EntityStore,
@@ -1286,14 +1280,14 @@ impl Simulation {
                 .substrate
                 .entities
                 .get(controller_id)
-                .and_then(|controller| controller.capture_manager.as_ref())
+                .and_then(|controller| controller.capture_manager().as_ref())
                 .is_some_and(|manager| manager.max_control() == 1 && manager.count() == 1);
             if replace {
                 let Some(victim) = self
                     .substrate
                     .entities
                     .get(controller_id)
-                    .and_then(|controller| controller.capture_manager.as_ref())
+                    .and_then(|controller| controller.capture_manager().as_ref())
                     .and_then(|manager| manager.victims().next())
                 else {
                     return false;
@@ -2965,26 +2959,25 @@ impl Simulation {
         }
         // 0x00471B48..0x00471C23: five `DefaultSparkSystem=` systems, each at
         // the controller's Location offset by (second draw, first draw, +100).
-        let spark_type = rules
-            .combat_damage
-            .default_spark_system
-            .as_deref()
-            .and_then(|name| rules.ps_type_id_by_name(name));
-        for _ in 0..5 {
-            let dy = self.scenario_rng.next_range_i32_inclusive(-200, 200);
-            let dx = self.scenario_rng.next_range_i32_inclusive(-200, 200);
-            if let Some(system_type) = spark_type {
-                spawn_particle_system(
-                    &mut self.substrate,
-                    &self.interner,
-                    &mut self.terrain_objects,
-                    &mut self.native_unique_ids,
-                    &mut self.lifecycle_test_events,
-                    &mut self.projectiles,
-                    &mut self.waves,
-                    self.map.resolved_terrain.as_ref(),
-                    self.map.smudge_grid.as_ref(),
-                    &mut self.alpha_shapes,
+        if phobos {
+            let spark_type = particle_sys
+                .as_deref()
+                .and_then(|name| rules.ps_type_id_by_name(name))
+                .or_else(|| {
+                    rules
+                        .combat_damage
+                        .default_spark_system
+                        .as_deref()
+                        .and_then(|name| rules.ps_type_id_by_name(name))
+                });
+            // Phobos draws the two offsets only inside `if (pParticle)`.
+            for _ in 0..particle_count.max(0) {
+                let Some(system_type) = spark_type else {
+                    continue;
+                };
+                let dy = self.scenario_rng.next_range_i32_inclusive(-200, 200);
+                let dx = self.scenario_rng.next_range_i32_inclusive(-200, 200);
+                self.spawn_particle_system(
                     system_type,
                     glam::IVec3::new(
                         location.x.wrapping_add(dx),

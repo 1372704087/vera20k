@@ -324,7 +324,7 @@ fn cannot_move(
         return false;
     };
     let cell = crate::sim::cell_rect::get_cellclass_fallback(
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
         i32::from(entity.position.rx()),
         i32::from(entity.position.ry()),
     );

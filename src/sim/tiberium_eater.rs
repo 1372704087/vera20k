@@ -72,7 +72,7 @@ impl Simulation {
         let anim_facing = if facing8 >= 7 { 0 } else { facing8 + 1 };
         let location = crate::sim::movement::ground_pose::object_location(
             entity,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
         );
         let purifiers =
             crate::sim::miner::miner_system::count_purifiers_for_owner(self, rules, owner);
@@ -88,7 +88,7 @@ impl Simulation {
             let (Ok(rx), Ok(ry)) = (u16::try_from(rx), u16::try_from(ry)) else {
                 continue;
             };
-            let Some(terrain) = self.resolved_terrain.as_ref() else {
+            let Some(terrain) = self.resolved_terrain() else {
                 continue;
             };
             if terrain.cell(rx, ry).is_none() {
@@ -97,7 +97,7 @@ impl Simulation {
             let Some(overlay_registry) = overlay_registry else {
                 continue;
             };
-            let overlay = self.overlay_grid.as_ref().map(|grid| grid.cell(rx, ry));
+            let overlay = self.overlay_grid().map(|grid| grid.cell(rx, ry));
             let Some(cell_overlay) = overlay.and_then(|cell| cell.overlay_id) else {
                 continue;
             };
@@ -143,8 +143,8 @@ impl Simulation {
                 &self.session,
                 &mut self.scenario_rng,
                 &self.substrate,
-                &mut self.resolved_terrain,
-                &mut self.overlay_grid,
+                &mut self.resolved_terrain(),
+                &mut self.overlay_grid(),
                 &mut self.dirty_cells,
                 (rx, ry),
                 amount,

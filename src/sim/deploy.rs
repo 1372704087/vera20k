@@ -234,14 +234,14 @@ pub(crate) fn phobos_unload_skips_passengers(
             || ((object.harvester || object.weeder)
                 && (!entity.seldom.radio_contacts.is_empty()
                     || entity
-                        .miner
+                        .miner()
                         .as_ref()
                         .is_some_and(|miner| miner.unload_active())))
         {
             return false;
         }
         let live = entity
-            .passenger_role
+            .passenger_role()
             .cargo()
             .map_or(0, |cargo| cargo.passengers().len());
         object
@@ -573,7 +573,9 @@ pub fn can_deploy_slash_unload(
         }
         EntityCategory::Aircraft => object.passengers != 0,
     }
+}
 
+impl Simulation {
     /// Phobos `UnitExt::SimpleDeployerAllowedToDeploy(pThis, true, false)`
     /// (`Ext/Unit/Body.cpp:258-316`), the `CanShowDeployCursor` hook 0x7010C1
     /// caller (`Ext/Techno/Hooks.cpp:1471-1473`). `defaultValue` is true and
@@ -599,7 +601,7 @@ pub fn can_deploy_slash_unload(
         if !object.is_simple_deployer || !object.phobos_deploy.consider_pathfinding {
             return true;
         }
-        let Some(terrain) = self.resolved_terrain.as_ref() else {
+        let Some(terrain) = self.resolved_terrain() else {
             return true;
         };
         let Some((x, y)) = self.own_map_cell(id) else {
@@ -664,14 +666,12 @@ pub fn can_deploy_slash_unload(
         let Some(object) = self.object_type(entity.type_ref(), rules) else {
             return false;
         };
-        let Some(miner) = entity.miner.as_ref() else {
+        let Some(miner) = entity.miner().as_ref() else {
             return false;
         };
         !miner.unload_active() && (!object.phobos_deploy.no_tiberium || miner.cargo_value() == 0)
     }
-}
 
-impl Simulation {
     /// Shared DeploySound/UndeploySound receiver. Infantry Do_Action51D939
     /// requests it for an admitted changed action; Unit739AC0/739CD0 request
     /// it on each admitted updater visit. Every site plays at the actor's own

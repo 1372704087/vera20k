@@ -255,7 +255,7 @@ pub(crate) fn open_topped_range_bonus_leptons(
     entities: Option<&crate::sim::entity_store::EntityStore>,
     interner: &StringInterner,
 ) -> i64 {
-    if !attacker.passenger_role.in_open_transport() {
+    if !attacker.passenger_role().in_open_transport() {
         return 0;
     }
 
@@ -429,7 +429,7 @@ pub(crate) fn keep_range_overrides(
     target_entity: Option<u64>,
 ) -> (Option<i32>, Option<i32>) {
     let keep = weapon.phobos_keep_range;
-    if keep == 0 || attacker.passenger_role.transporter().is_some() {
+    if keep == 0 || attacker.passenger_role().transporter().is_some() {
         return (None, None);
     }
     if !matches!(
@@ -874,7 +874,7 @@ fn phobos_spawner_obstacle(
 ) -> bool {
     // The two cheap gates come first: `entity_layer` and the bridge probe both
     // read cells, and this arm must stay inert for ordinary shooters.
-    if attacker.spawn_manager.is_none() || !attacker.category().is_foot() {
+    if attacker.spawn_manager().is_none() || !attacker.category().is_foot() {
         return false;
     }
     let in_air =
@@ -947,7 +947,7 @@ fn phobos_scan_input(
         RangeTarget::Techno(entity) => air(entity),
         _ => false,
     };
-    if air(attacker) || target_in_air || attacker.passenger_role.transporter().is_some() {
+    if air(attacker) || target_in_air || attacker.passenger_role().transporter().is_some() {
         return Some(line_of_fire::PhobosScanInput {
             source: src,
             subject_to_ground: false,

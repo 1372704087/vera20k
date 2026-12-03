@@ -216,7 +216,7 @@ pub(super) fn overfly(
             .substrate
             .entities
             .get(id)
-            .and_then(|entity| entity.passenger_role.cargo())
+            .and_then(|entity| entity.passenger_role().cargo())
             .is_some_and(|cargo| cargo.count() > 0);
         if let Some(plane) = plane {
             return overfly_delay(rules, plane, carrying);

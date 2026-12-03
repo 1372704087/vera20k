@@ -1038,7 +1038,7 @@ pub(crate) fn open_topped_transport_type<'r>(
     rules: &'r crate::rules::ruleset::RuleSet,
     interner: &crate::sim::intern::StringInterner,
 ) -> Option<&'r crate::rules::object_type::ObjectType> {
-    let id = entity.passenger_role.inside_transport_id()?;
+    let id = entity.passenger_role().inside_transport_id()?;
     let transport = entities.get(id)?;
     let kind = interner.object_type(transport.type_ref(), rules)?;
     kind.open_topped.then_some(kind)
@@ -1269,18 +1269,18 @@ impl Simulation {
         };
         if entity.phobos_attach_effects().is_empty()
             || entity.lifecycle.in_limbo()
-            || entity.passenger_role.inside_transport_id().is_some()
+            || entity.passenger_role().inside_transport_id().is_some()
             || entity.chrono_warp_latch()
         {
             return;
         }
         let location = crate::sim::movement::ground_pose::object_get_coords(
             entity,
-            self.resolved_terrain.as_ref(),
+            self.resolved_terrain(),
         );
         let current = [location.x, location.y, location.z];
         let owner = entity.owner();
-        let cloak_state = entity.cloak.as_ref().map_or(0, |cloak| cloak.state());
+        let cloak_state = entity.cloak().as_ref().map_or(0, |cloak| cloak.state());
         let effects = rules.attach_effect_types().types();
         let art = rules.art();
         let mut list = std::mem::take(

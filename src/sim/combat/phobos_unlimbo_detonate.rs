@@ -236,7 +236,7 @@ pub(super) fn emit(
     let on_bridge = if warhead.unlimbo_detonate_force_location {
         // `TryGetCellAt(location)` only feeds OnBridge (`:540-545`).
         let cell = crate::sim::cell_rect::get_cellclass_fallback(
-            world.resolved_terrain.as_ref(),
+            world.resolved_terrain(),
             impact.x / 256,
             impact.y / 256,
         );
@@ -248,7 +248,7 @@ pub(super) fn emit(
         let seed = ((impact.x / 256) as i16, (impact.y / 256) as i16);
         let cell = search_landing_cell(world, seed, speed_type, movement_zone).unwrap_or((0, 0));
         let cell = crate::sim::cell_rect::get_cellclass_fallback(
-            world.resolved_terrain.as_ref(),
+            world.resolved_terrain(),
             i32::from(cell.0),
             i32::from(cell.1),
         );
@@ -386,9 +386,8 @@ fn search_landing_cell(
     movement_zone: MovementZone,
 ) -> Option<(u16, u16)> {
     let zone = world
-        .zone_grid
-        .as_ref()
-        .zip(world.resolved_terrain.as_ref())
+        .zone_grid()
+        .zip(world.resolved_terrain())
         .and_then(|(zones, terrain)| {
             zones.get_zone_id_native(
                 terrain,
@@ -436,7 +435,7 @@ fn target_high_flying(world: &Simulation, rules: &RuleSet, id: u64) -> bool {
     }
     crate::sim::movement::air_movement::is_high_flying(
         target,
-        world.resolved_terrain.as_ref(),
+        world.resolved_terrain(),
         Some((rules, &world.interner)),
     )
 }

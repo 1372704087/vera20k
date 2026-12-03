@@ -256,7 +256,9 @@ pub(crate) fn phobos_tracking_change_owner(
         houses.request_house_tech_tree_recheck(old_owner);
         houses.request_house_tech_tree_recheck(new_owner);
     }
+}
 
+impl Simulation {
     /// Phobos `HouseExt::ActiveHarvesterCount` and `TotalHarvesterCount`
     /// (`Ext/House/Body.cpp:278-303`), the two numbers the sidebar harvester
     /// counter draws. Native walks a house vector of every Techno whose type is
@@ -310,7 +312,7 @@ pub(crate) fn phobos_tracking_change_owner(
         }
         // A slave manager that is scanning, travelling or returning is out
         // gathering, which Phobos counts as working (Body.cpp:83-86).
-        if entity.slave_manager.as_ref().is_some_and(|manager| {
+        if entity.slave_manager().as_ref().is_some_and(|manager| {
             manager.state() != crate::sim::slave_manager::ManagerState::Ready
         }) {
             return true;

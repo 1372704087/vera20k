@@ -295,7 +295,7 @@ impl Simulation {
                 settings.on_owner_change_ignore_revert_on_exit,
                 settings.allow_limboed,
                 entity.owner(),
-                entity.passenger_role.transporter().is_some(),
+                entity.passenger_role().transporter().is_some(),
                 entity.phobos_revert_on_exit_latch(),
             )
         };
@@ -556,7 +556,7 @@ impl Simulation {
                 object.phobos_auto_death.vanish_animation.clone(),
                 crate::sim::movement::ground_pose::object_get_coords(
                     entity,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                 ),
                 entity.category() == crate::map::entities::EntityCategory::Structure
                     && entity.bunker.occupant().is_some(),
@@ -622,7 +622,7 @@ impl Simulation {
                     &self.interner,
                     &mut self.sound_events,
                     &self.houses,
-                    self.resolved_terrain.as_ref(),
+                    self.resolved_terrain(),
                     self.session.binary_frame(),
                     rules,
                     id,
@@ -677,7 +677,7 @@ impl Simulation {
         };
         let owner = entity.owner();
         let category = entity.category();
-        let transport = entity.passenger_role.transporter();
+        let transport = entity.passenger_role().transporter();
         // `Absorbed` is Techno `+0x439` (`set_infantry_absorber_entry`).
         let absorbed = entity.house_tracking_latches().is_absorbed();
         let type_ref = entity.type_ref();
@@ -754,7 +754,7 @@ impl Simulation {
             .substrate
             .entities
             .get(transport)
-            .and_then(|entity| entity.passenger_role.cargo())
+            .and_then(|entity| entity.passenger_role().cargo())
             .and_then(|cargo| cargo.passengers().last().copied());
         if let Some(pax_id) = last {
             crate::sim::passenger::receive_gunner(

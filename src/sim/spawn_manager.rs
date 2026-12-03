@@ -829,7 +829,7 @@ impl Simulation {
         if !obj.phobos_spawner.limit_range {
             return;
         }
-        let Some(manager) = entity.spawn_manager.as_ref() else {
+        let Some(manager) = entity.spawn_manager().as_ref() else {
             return;
         };
         let Some(target) = manager.current_target() else {
@@ -872,7 +872,7 @@ impl Simulation {
             };
             (
                 object.phobos_powered_kill_spawns,
-                entity.spawn_manager.is_some(),
+                entity.spawn_manager().is_some(),
             )
         };
         if !enabled || !has_manager {
@@ -884,7 +884,7 @@ impl Simulation {
             .substrate
             .entities
             .get(id)
-            .and_then(|entity| entity.spawn_manager.as_ref())
+            .and_then(|entity| entity.spawn_manager().as_ref())
             .map(|manager| {
                 manager
                     .slots()
@@ -2014,7 +2014,7 @@ impl SpawnHost for WorldSpawn<'_, '_> {
             return false;
         };
         let spawner = &obj.phobos_spawner;
-        let terrain = self.sim.resolved_terrain.as_ref();
+        let terrain = self.sim.resolved_terrain();
         let on_turret = spawner.recycle_on_turret(rules.phobos_globals.spawner_recycle_on_turret);
         let recycle = if spawner.recycle_coord != [0; 3] {
             self.recycle_flh(owner, obj, spawner.recycle_coord, on_turret)
@@ -2102,7 +2102,7 @@ impl SpawnHost for WorldSpawn<'_, '_> {
         let Some(owner_coords) = self.sim.substrate.entities.get(self.owner_id).map(|owner| {
             crate::sim::movement::ground_pose::object_get_coords(
                 owner,
-                self.sim.resolved_terrain.as_ref(),
+                self.sim.resolved_terrain(),
             )
         }) else {
             return;

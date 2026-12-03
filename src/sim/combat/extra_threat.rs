@@ -156,7 +156,7 @@ mod implementation {
     ) -> bool {
         let world = context.world;
         let target = TargetKind::Entity(candidate.stable_id());
-        let Some(terrain) = world.resolved_terrain.as_ref() else {
+        let Some(terrain) = world.resolved_terrain() else {
             let entities = &world.substrate.entities;
             let Some(weapon) = crate::sim::combat::combat_weapon::current_weapon(
                 scorer,
@@ -177,7 +177,7 @@ mod implementation {
             );
         };
         let los = crate::sim::combat::line_of_fire::LineOfFireInputs {
-            overlay_grid: world.overlay_grid.as_ref(),
+            overlay_grid: world.overlay_grid(),
             overlay_registry: context.overlay_registry,
             alliances: Some(&world.house_alliances),
             buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(world)),
@@ -213,7 +213,7 @@ mod implementation {
             return score;
         }
         let world = context.world;
-        let terrain = world.resolved_terrain.as_ref();
+        let terrain = world.resolved_terrain();
         let mut total = spilled(score);
 
         // 1. `ApplyIsThreatBonus` (`Hooks.TargetEvaluation.cpp:441-453`).
@@ -313,8 +313,7 @@ mod implementation {
             if let Some(target) = target {
                 let Some(coords) = ({
                     let cells = self
-                        .resolved_terrain
-                        .as_ref()
+                        .resolved_terrain()
                         .map(crate::map::resolved_terrain::NativeCellQuery::canonical);
                     target_get_coords(target, self, cells.as_ref())
                 }) else {

@@ -334,7 +334,7 @@ impl Simulation {
                 self.substrate
                     .entities
                     .get(id)
-                    .and_then(|entity| self.entity_object_type(entity, rules))
+                    .and_then(|entity| crate::sim::world::entity_object_type(&self.interner, entity, rules))
                     .and_then(|object| {
                         object
                             .phobos_wake_sinking

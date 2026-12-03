@@ -374,7 +374,7 @@ pub(crate) fn controlled_transport_house(
     interner: &StringInterner,
     rider: &GameEntity,
 ) -> Option<InternedId> {
-    let transport = entities.get(rider.passenger_role.transporter()?)?;
+    let transport = entities.get(rider.passenger_role().transporter()?)?;
     let object = interner.object_type(transport.type_ref(), rules)?;
     // Phobos `TechnoClass_ThreatEvals_OpenToppedOwner`
     // (`Ext/Techno/Hooks.Transport.cpp:6-42`, sites `0x6F8FD7`, `0x6F7EC2`,
@@ -1757,7 +1757,7 @@ fn phobos_force_weapon_index(
     };
     let mut force = -1;
     if let (Some(entity), Some(obj)) = (target_entity, target_obj) {
-        let cloak_state = entity.cloak.as_ref().map_or(0, |cloak| cloak.state());
+        let cloak_state = entity.cloak().as_ref().map_or(0, |cloak| cloak.state());
         if settings.naval_decloaked >= 0 && obj.cloakable && obj.naval && cloak_state == 0 {
             force = settings.naval_decloaked;
         } else if settings.cloaked >= 0 && cloak_state == 2 {
@@ -2533,7 +2533,7 @@ fn multi_weapon_can_fire(
     if weapon.never_use {
         return false;
     }
-    if attacker_entity.passenger_role.in_open_transport() && !weapon.fire_in_transport {
+    if attacker_entity.passenger_role().in_open_transport() && !weapon.fire_in_transport {
         return false;
     }
 
@@ -2641,7 +2641,7 @@ fn multi_weapon_can_fire(
         return false;
     }
     // `WeaponHelpers.cpp:436-485`, in native order.
-    let attached_bomb_gate = if target_entity.bomb.is_some() {
+    let attached_bomb_gate = if target_entity.bomb().is_some() {
         warhead.ivan_bomb
     } else {
         warhead.bomb_disarm

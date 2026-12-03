@@ -217,6 +217,7 @@ fn ra2_ammo_zero_hospital_accepts_wounded_infantry() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             hospital,
             gi,
             &rules
@@ -232,6 +233,7 @@ fn ra2_ammo_zero_hospital_accepts_wounded_infantry() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             hospital,
             gi,
             &rules

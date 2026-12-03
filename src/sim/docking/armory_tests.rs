@@ -109,6 +109,7 @@ fn armory_promotes_trainee_to_elite_and_spends_one_ammo() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             armory,
             trainee,
             &rules
@@ -160,6 +161,7 @@ fn armory_without_ammo_key_promotes_exactly_one_trainee() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             armory,
             first,
             &rules
@@ -192,6 +194,7 @@ fn armory_without_ammo_key_promotes_exactly_one_trainee() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             armory,
             second,
             &rules
@@ -216,6 +219,7 @@ fn armory_with_zero_ammo_refuses_trainees() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             armory,
             trainee,
             &rules

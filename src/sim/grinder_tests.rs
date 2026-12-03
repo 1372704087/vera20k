@@ -301,6 +301,7 @@ fn ra2_cloning_vat_accepts_foot_via_can_load() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             vat,
             gi,
             &rules
@@ -316,6 +317,7 @@ fn ra2_cloning_vat_accepts_foot_via_can_load() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             vat,
             gi,
             &rules
@@ -366,6 +368,7 @@ fn ra2_cloning_vat_refuses_a_vehicle_while_a_grinder_eats_it() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             vat,
             gi,
             &rules
@@ -380,6 +383,7 @@ fn ra2_cloning_vat_refuses_a_vehicle_while_a_grinder_eats_it() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             vat,
             tank,
             &rules
@@ -394,6 +398,7 @@ fn ra2_cloning_vat_refuses_a_vehicle_while_a_grinder_eats_it() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             grinder,
             tank,
             &rules
@@ -410,6 +415,7 @@ fn ra2_cloning_vat_refuses_a_vehicle_while_a_grinder_eats_it() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             vat,
             tank,
             &rules
@@ -424,6 +430,7 @@ fn ra2_cloning_vat_refuses_a_vehicle_while_a_grinder_eats_it() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             grinder,
             tank,
             &rules

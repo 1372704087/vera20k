@@ -718,6 +718,7 @@ fn ares_aircraft_transport_refuses_a_disallowed_passenger() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             1,
             2,
             &rules
@@ -731,6 +732,7 @@ fn ares_aircraft_transport_refuses_a_disallowed_passenger() {
             &sim.interner,
             &sim.house_alliances,
             &sim.ares_tunnels,
+            sim.map.resolved_terrain.as_ref(),
             1,
             3,
             &rules

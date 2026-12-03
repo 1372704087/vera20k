@@ -10,6 +10,41 @@ use crate::sim::anim_class::anim_absolute_coord;
 use crate::sim::command::Command;
 use crate::sim::snapshot::GameSnapshot;
 use crate::sim::stage::StageClass;
+
+impl crate::sim::world::Simulation {
+    fn update_unit_simple_deploy_for_test(
+        &mut self,
+        id: u64,
+        deploying: bool,
+        rules: &RuleSet,
+    ) -> Result<(), String> {
+        update_unit_simple_deploy(
+            self.playfield_bounds(),
+            self.playfield_size_height(),
+            &mut self.substrate,
+            &mut self.interner,
+            &mut self.terrain_objects,
+            &self.ore_growth_config,
+            &mut self.ore_growth_state,
+            &self.session,
+            &self.object_placement_scope,
+            &mut self.scenario_rng,
+            &mut self.native_unique_ids,
+            &self.house_alliances,
+            &mut self.lifecycle_test_events,
+            &mut self.sound_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            &self.houses,
+            &mut self.map,
+            &mut self.dirty_cells,
+            &mut self.alpha_shapes,
+            id,
+            deploying,
+            rules,
+        )
+    }
+}
 use crate::sim::timer::CdTimer;
 use crate::sim::world::rng_state;
 use serde_json::{Value, json};
@@ -781,11 +816,11 @@ fn phobos_add_on_deploy_rewrites_ammo_on_both_transitions() {
             .current()
     };
     assert_eq!(ammo(&sim), 8);
-    sim.update_unit_simple_deploy(id, true, &rules, &mut FrameEffects::empty())
+    sim.update_unit_simple_deploy_for_test(id, true, &rules)
         .unwrap();
     assert!(sim.substrate.entities.get(id).unwrap().is_fully_deployed());
     assert_eq!(ammo(&sim), 5, "deploy completion adds -3");
-    sim.update_unit_simple_deploy(id, false, &rules, &mut FrameEffects::empty())
+    sim.update_unit_simple_deploy_for_test(id, false, &rules)
         .unwrap();
     assert!(!sim.substrate.entities.get(id).unwrap().is_fully_deployed());
     assert_eq!(ammo(&sim), 2, "undeploy completion adds -3 again");

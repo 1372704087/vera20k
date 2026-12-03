@@ -1913,6 +1913,7 @@ impl SpawnHost for WorldSpawn<'_, '_> {
                     &sim.substrate.entities,
                 )),
             },
+            Some(sim),
         )
     }
 

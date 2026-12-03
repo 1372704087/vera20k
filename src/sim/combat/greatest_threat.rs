@@ -956,6 +956,7 @@ impl<'a> ScanWorld<'a> {
             terrain,
             alliances,
             los,
+            None,
         )
     }
 

@@ -109,6 +109,7 @@ pub(super) fn foot_per_cell_range_stop(
                 buildings: Some(combat::line_of_fire::CellBuildings::of(occupancy, entities)),
             },
             Some(entities),
+            None,
         )
     })()
     .unwrap_or(false);

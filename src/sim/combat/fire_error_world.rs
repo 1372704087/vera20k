@@ -886,6 +886,7 @@ impl FireQuery for WorldQuery<'_, '_> {
                         )),
                     },
                     Some(subject.entities),
+                    None,
                 )
                 .unwrap_or(false)
             }
@@ -908,6 +909,7 @@ impl FireQuery for WorldQuery<'_, '_> {
                     subject.interner,
                     subject.entities,
                     subject.terrain_objects,
+                    None,
                     terrain,
                     &line_of_fire::LineOfFireInputs {
                         overlay_grid: subject.overlays,

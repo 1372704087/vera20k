@@ -201,8 +201,28 @@ fn retaliation_reads_the_sources_shield_armor() {
     let _ares = crate::rules::ares_switch::read_ares_way(true);
     let rules = shield_rules("Reach");
     let (mut sim, victim, source) = arena(&rules, "SHIELDED", 35);
-    let retaliates =
-        |sim: &Simulation| combat_targeting::should_retaliate(sim, &rules, victim, source, None);
+    let retaliates = |sim: &Simulation| {
+        combat_targeting::should_retaliate(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            sim.voxel_anims(),
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &sim.fog,
+            &sim.house_alliances,
+            &sim.active_wave_links,
+            &sim.team_script_vm,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &sim.power_states,
+            &rules,
+            victim,
+            source,
+            None,
+        )
+    };
     assert!(
         !retaliates(&sim),
         "the live shield's 1% column misses the 0.01 threshold"

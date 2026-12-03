@@ -34,10 +34,14 @@ fn a_particle_type_alpha_image_glows_and_a_missing_one_does_not() {
         IVec3::new(256, 256, 0),
         IVec3::ZERO,
         &rules,
-        &mut sim,
+        &mut sim.substrate,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.alpha_shapes,
     );
     assert_eq!(
-        sim.alpha_shapes()
+        sim.alpha_shapes_for_test()
             .map(|(_, image, light_flash)| (image, light_flash))
             .collect::<Vec<_>>(),
         [("GLOW", false)],
@@ -49,10 +53,14 @@ fn a_particle_type_alpha_image_glows_and_a_missing_one_does_not() {
         IVec3::new(512, 256, 0),
         IVec3::ZERO,
         &rules,
-        &mut sim,
+        &mut sim.substrate,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.alpha_shapes,
     );
     assert_eq!(
-        sim.alpha_shapes().count(),
+        sim.alpha_shapes_for_test().count(),
         1,
         "a type without AlphaImage adds no shape"
     );
@@ -64,8 +72,18 @@ fn an_unloaded_alpha_image_adds_no_shape() {
     let rules = rules("MISSING");
     let id = rules.p_type_id_by_name("GLOWP").unwrap();
     let mut sim = Simulation::with_seed(7);
-    let _particle = Particle::new(id, IVec3::new(256, 256, 0), IVec3::ZERO, &rules, &mut sim);
-    assert_eq!(sim.alpha_shapes().count(), 0);
+    let _particle = Particle::new(
+        id,
+        IVec3::new(256, 256, 0),
+        IVec3::ZERO,
+        &rules,
+        &mut sim.substrate,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.alpha_shapes,
+    );
+    assert_eq!(sim.alpha_shapes_for_test().count(), 0);
 }
 
 #[test]
@@ -76,17 +94,37 @@ fn the_light_flash_window_marks_the_glow_it_reveals() {
     let id = rules.p_type_id_by_name("GLOWP").unwrap();
     let mut sim = Simulation::with_seed(7);
     sim.set_particle_light_flash(true);
-    let _glow = Particle::new(id, IVec3::new(256, 256, 0), IVec3::ZERO, &rules, &mut sim);
+    let _glow = Particle::new(
+        id,
+        IVec3::new(256, 256, 0),
+        IVec3::ZERO,
+        &rules,
+        &mut sim.substrate,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.alpha_shapes,
+    );
     assert_eq!(
-        sim.alpha_shapes()
+        sim.alpha_shapes_for_test()
             .map(|(_, image, light_flash)| (image, light_flash))
             .collect::<Vec<_>>(),
         [("GLOW", true)]
     );
     sim.set_particle_light_flash(false);
-    let _after = Particle::new(id, IVec3::new(512, 256, 0), IVec3::ZERO, &rules, &mut sim);
+    let _after = Particle::new(
+        id,
+        IVec3::new(512, 256, 0),
+        IVec3::ZERO,
+        &rules,
+        &mut sim.substrate,
+        &mut sim.scenario_rng,
+        &mut sim.native_unique_ids,
+        sim.map.resolved_terrain.as_ref(),
+        &mut sim.alpha_shapes,
+    );
     assert_eq!(
-        sim.alpha_shapes()
+        sim.alpha_shapes_for_test()
             .map(|(_, _, light_flash)| light_flash)
             .collect::<Vec<_>>(),
         [true, false],

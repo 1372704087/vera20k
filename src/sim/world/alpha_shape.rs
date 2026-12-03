@@ -687,6 +687,14 @@ impl Simulation {
     /// AlphaImage, `[TSTLAMP]`'s `ALPHATST`, is on a visible lamp.
     ///
     /// [`AlphaImage::facing_frame`]: crate::rules::alpha_image_assets::AlphaImage::facing_frame
+    #[cfg(test)]
+    pub(crate) fn alpha_shapes_for_test(&self) -> impl Iterator<Item = ([i32; 2], &str, bool)> {
+        self.alpha_shapes
+            .shapes
+            .iter()
+            .map(|shape| (shape.origin, shape.image.as_str(), shape.light_flash))
+    }
+
     pub fn alpha_shape_draws<'a>(
         &'a self,
         rules: &'a RuleSet,

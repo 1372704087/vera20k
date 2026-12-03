@@ -173,13 +173,7 @@ fn liberating_a_considered_member_frees_its_slot() {
         let state = sim.team_script_vm.team(team).expect("team");
         assert_eq!(state.slot_counts[0], 1, "the add matched the HTNK slot");
     }
-    sim.team_remove_member(
-        team,
-        tank,
-        true,
-        &rules,
-        &mut crate::sim::world::FrameEffects::default(),
-    );
+    sim.team_remove_member_for_test(team, tank, true, &rules);
     let state = sim.team_script_vm.team(team).expect("team");
     assert_eq!(state.members().collect::<Vec<_>>(), Vec::<u64>::new());
     assert_eq!(

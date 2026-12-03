@@ -1934,7 +1934,7 @@ pub(crate) fn open_topped_decloak_carrier(
     else {
         return;
     };
-    let sound_enabled = sound_enabled(world);
+    let sound_enabled = sound_enabled_in(&world.receiver_fixture);
     uncloak_to_fire(
         &world.session,
         &mut world.substrate,
@@ -2254,17 +2254,18 @@ fn fire_damage_stages(
     houses: &Houses,
     rules: &RuleSet,
     snap: &AttackerSnapshot,
+    interner: &StringInterner,
     obj: &ObjectType,
     is_garrison: bool,
 ) -> damage::attacker::FireDamageStages {
-    let firer = world.substrate.entities.get(snap.stable_id);
+    let firer = entities.get(snap.stable_id);
     // Phobos `TechnoClass_FireAt_OpenToppedDmgMult @ 0x6FE43B`
     // (`Ext/Techno/Hooks.Firing.cpp:714-741`) and the separate
     // `GetCurrentFirepowerMultiplier` (`Ext/Techno/Body.cpp:228-232`): the
     // carrier's `OpenTopped.DamageMultiplier` (else the YR global) times the
     // passenger's `OpenTransport.DamageMultiplier` (else `[CombatDamage]`).
     let open_topped_multiplier =
-        open_topped_damage_multiplier(firer, rules, &world.substrate.entities, &world.interner);
+        open_topped_damage_multiplier(firer, rules, entities, interner);
     firepower_stages(
         entities.get(snap.stable_id),
         houses,
@@ -2329,13 +2330,14 @@ fn firepower_stages(
 fn fireat_damage(
     entities: &EntityStore,
     houses: &Houses,
+    interner: &StringInterner,
     rules: &RuleSet,
     snap: &AttackerSnapshot,
     obj: &ObjectType,
     weapon: &crate::rules::weapon_type::WeaponType,
     is_garrison: bool,
 ) -> i32 {
-    let stages = fire_damage_stages(entities, houses, rules, snap, obj, is_garrison);
+    let stages = fire_damage_stages(entities, houses, rules, interner, snap, obj, is_garrison);
     damage::attacker::fire_damage(weapon.damage, weapon.fire_damage_zeroed(), &stages)
 }
 
@@ -3114,34 +3116,86 @@ pub(super) fn emit_admitted_fire(
         return None;
     }
 
-    // `0x006FE095..0x006FE245`: the target argument and its coordinate. A
-    // `SprayAttack=` type (TechnoType `+0x691`) aims at one of eight fixed
-    // offsets around itself instead, the first picked by a Scenario draw;
-    // retail sets the key on no type, so that branch is dormant and not
-    // ported. Otherwise an `AreaFire=` weapon (`+0x150`,
-    // `0x006FE140..0x006FE1D8`) fires at the cell under the firer: GetCoords
-    // (vt+0x48) XY /256 toward zero, packed to 16 bits, Map `0x005657A0`.
-    // That cell's own GetCoords (`0x00486840`: centre XY and ground height,
-    // not vt+0x58's bridge deck) becomes the target coordinate, and Map
-    // `0x00565730` looks the same cell up again as the new target. Every later
-    // step reads these: CreateBullet, the Inviso placement, the beams and
-    // RevealOnFire, which a Cell skips (`0x006FF6D4`). TarCom, which GetFLH and
-    // the estimate debit read, keeps the victim. Infantry GetFireError refuses
-    // an AreaFire shot off its own cell (`0x0051CB08`); a Unit fires it from
-    // range, so a Chaos Drone's gas rises around the drone, not the victim. A
-    // fixture without terrain has no cell and keeps the victim.
-    let area_fire_cell = (weapon.area_fire && combat_weapon::is_not_spray_attack(obj))
-        .then(|| {
-            object_get_coords(
-                &world.substrate.entities,
-                &world.substrate.voxel_anims,
-                &world.terrain_objects,
-                world.map.resolved_terrain.as_ref(),
-                snap.stable_id,
-            )
-        })
-        .flatten()
-        .and_then(|coord| packed_map_cell(world.map.resolved_terrain.as_ref(), coord.x, coord.y));
+    // Phobos `TechnoClass_FireAt_AreaFire` (`0x6FE19A`,
+    // `Ext/Techno/Hooks.Firing.cpp:743-798`) replaces the stock cell under
+    // the firer with `AreaFire.Target=`'s answer: `random` draws an eligible
+    // adjacent cell, `self` aims at the firer itself, and `base` keeps the
+    // stock cell after the weapon's cell gate.
+    let mut area_fire_cell = None;
+    let mut area_fire_firer = false;
+    if weapon.area_fire && combat_weapon::is_not_spray_attack(obj) {
+        // `pThis->OnBridge` and `pThis->GetCell()->Level` feed the
+        // hook's `allowBridges` for every arm.
+        let firer = world.substrate.entities.get(snap.stable_id);
+        let on_bridge = firer.is_some_and(|entity| entity.on_bridge());
+        let firer_level = firer
+            .map(|entity| {
+                i32::from(
+                    world
+                        .terrain_cell_level(entity.position.rx(), entity.position.ry())
+                        .unwrap_or(0),
+                )
+            })
+            .unwrap_or(0);
+        match weapon.phobos_area_fire_target() {
+            crate::rules::phobos_weapon_extras::AreaFireTarget::Random => {
+                match phobos_area_fire_random_cell(
+                    world,
+                    snap.stable_id,
+                    weapon,
+                    rules,
+                    on_bridge,
+                    firer_level,
+                ) {
+                    Some(cell) => area_fire_cell = Some(cell),
+                    // `0x6FE4E7`: `xor eax,eax; ret 8` — no shot and no
+                    // rearm when every candidate is refused.
+                    None => return None,
+                }
+            }
+            crate::rules::phobos_weapon_extras::AreaFireTarget::Firer
+            | crate::rules::phobos_weapon_extras::AreaFireTarget::Base => {
+                // Both arms gate the cell under the firer: the hook's
+                // base arm passes `nullptr` as owner and
+                // `explicitEmptyCells=false`, and `self` reads
+                // `pThis->GetCell()`.
+                let Some(entity) = firer else {
+                    return None;
+                };
+                let cell = (entity.position.rx(), entity.position.ry());
+                if !phobos_area_fire_cell_gate(
+                    world,
+                    rules,
+                    weapon,
+                    cell,
+                    None,
+                    on_bridge,
+                    firer_level,
+                    false,
+                ) {
+                    return None;
+                }
+                if matches!(
+                    weapon.phobos_area_fire_target(),
+                    crate::rules::phobos_weapon_extras::AreaFireTarget::Firer
+                ) {
+                    area_fire_firer = true;
+                } else {
+                    area_fire_cell = object_get_coords(
+                        &world.substrate.entities,
+                        &world.substrate.voxel_anims,
+                        &world.terrain_objects,
+                        world.map.resolved_terrain.as_ref(),
+                        snap.stable_id,
+                    )
+                    .and_then(|coord| {
+                        packed_map_cell(world.map.resolved_terrain.as_ref(), coord.x, coord.y)
+                    });
+                }
+            }
+        }
+    }
+
     // The Object local FireAt took at entry (`0x006FDD88..0x006FDDA1`),
     // which the retarget leaves alone; the Inviso OnBridge copy reads it.
     let entry_target = snap.target;
@@ -3226,6 +3280,7 @@ pub(super) fn emit_admitted_fire(
         &world.substrate.entities,
         &world.houses,
         rules,
+        &world.interner,
         snap,
         obj,
         is_garrison,

@@ -329,7 +329,7 @@ pub(super) fn update_animation(
     let has_turret = entity
         .building_upgrades()
         .has_turret(object, rules, &*interner);
-    let archive_less_sale =
+    let undeploy_stage =
         crate::sim::production::archive_less_sale(rules.into(), &object.id, entity);
     let now = session.binary_frame() as i32;
     let options = session.game_options();
@@ -341,8 +341,8 @@ pub(super) fn update_animation(
     }
     // Phobos BuildingClass_AnimationAI_TurretAnim (0x451242): AnimationAI
     // runs once per frame, so GetTurretFrame is called exactly once here.
-    update_turret_anim_frame(sim, id, rules);
-    update_native_turret_anim_frame(sim, id, rules);
+    update_turret_anim_frame(substrate, &*interner, session, power_states, rules, id);
+    update_native_turret_anim_frame(substrate, &*interner, session, rules, id);
     // 450F9E..451145, between the step and the ready admission, which it
     // does not touch.
     update_super_weapon_anims(
@@ -1234,7 +1234,7 @@ fn mission_guard(
             return if range.is_single() {
                 range.low
             } else {
-                sim.scenario_rng
+                rng
                     .next_range_i32_inclusive(range.low, range.high)
             };
         }
@@ -1644,6 +1644,9 @@ fn attack_arm(
                 weapon,
                 ctx,
             );
+            // Phobos BuildingClass_Mission_Attack_TurretAnim (0x44B6C7):
+            // arm the firing block at the firing instant.
+            arm_turret_anim_firing(sim, id, rules);
             sim.apply_call_follow_ups(rules, &mut ctx.effects);
             // The tail every OK arm reaches (`0x0044B6D6..0x0044B724`).
             if !gattling_step(
@@ -1986,14 +1989,20 @@ fn advance_turret_anim(substrate: &mut ObjectSubstrate, id: u64) {
 /// `AnimationAI @ 0x451250..0x451296` without Phobos' hook: the slot-9
 /// animation's current frame is `BodyShape[facing]` from the `0x007F4890`
 /// table (`(28 - i) & 31`), written with the animation step/delay cleared.
-fn update_native_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSet) {
-    let Some(entity) = sim.substrate.entities.get(id) else {
+fn update_native_turret_anim_frame(
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    session: &ScenarioSession,
+    rules: &RuleSet,
+    id: u64,
+) {
+    let Some(entity) = substrate.entities.get(id) else {
         return;
     };
     let Some(anim_id) = entity.building_art.anim_slots()[9] else {
         return;
     };
-    let name = sim.interner.resolve(entity.type_ref());
+    let name = interner.resolve(entity.type_ref());
     let Some(object) = rules.object(name) else {
         return;
     };
@@ -2002,21 +2011,19 @@ fn update_native_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSe
     }
     if !entity
         .building_upgrades()
-        .has_turret(object, rules, &sim.interner)
+        .has_turret(object, rules, interner)
     {
         return;
     }
     let facing = crate::util::direction_tables::step32_from_facing16(
-        entity.body_facing_current(sim.session.binary_frame()),
+        entity.body_facing_current(session.binary_frame()),
     );
     let frame = crate::util::direction_tables::DRAGON_FRAME_TABLE[usize::from(facing)];
-    let z_adjust = sim
-        .substrate
+    let z_adjust = substrate
         .anims
         .get(anim_id)
         .map_or(0, crate::sim::anim_class::AnimObject::z_adjust);
-    sim.substrate
-        .set_anim_frame_and_z_adjust(anim_id, frame, z_adjust);
+    substrate.set_anim_frame_and_z_adjust(anim_id, frame, z_adjust);
 }
 
 /// Phobos `BuildingClass_AnimationAI_TurretAnim` hook `0x451242`
@@ -2026,14 +2033,21 @@ fn update_native_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSe
 /// `BuildingAnimSlot::Turret` (slot 9) animation exists. VERA's SHP slot-9
 /// drawing is unported (retail dormant), so this pins only the CPU frame
 /// selection + state advance on the existing `UpdateAnimation` owner.
-fn update_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSet) {
-    let Some(entity) = sim.substrate.entities.get(id) else {
+fn update_turret_anim_frame(
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    session: &ScenarioSession,
+    power_states: &PowerStates,
+    rules: &RuleSet,
+    id: u64,
+) {
+    let Some(entity) = substrate.entities.get(id) else {
         return;
     };
     let Some(anim_id) = entity.building_art.anim_slots()[9] else {
         return;
     };
-    let name = sim.interner.resolve(entity.type_ref());
+    let name = interner.resolve(entity.type_ref());
     let Some(object) = rules.object(name) else {
         return;
     };
@@ -2045,7 +2059,7 @@ fn update_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSet) {
     // `Turret=no` host never reaches GetTurretFrame.
     if !entity
         .building_upgrades()
-        .has_turret(object, rules, &sim.interner)
+        .has_turret(object, rules, interner)
     {
         return;
     }
@@ -2053,15 +2067,23 @@ fn update_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSet) {
     // `shapeFacing = ObjectClass::BodyShape[facing]` (`Body.cpp:492-493`):
     // the 0x007F4890 table, `(28 - i) & 31`, not the raw bucket.
     let facing = crate::util::direction_tables::step32_from_facing16(
-        entity.body_facing_current(sim.session.binary_frame()),
+        entity.body_facing_current(session.binary_frame()),
     );
     let shape_facing = crate::util::direction_tables::DRAGON_FRAME_TABLE[usize::from(facing)];
     // `isLowPower = !StuffEnabled || !IsPowerOnline()` (`Body.cpp:495`);
     // `IsPowerOnline @ 0x004555D0` includes the house power ratio, EMP, zero
     // health and Construction/Selling, which the Building+660 latch misses.
     let is_low_power = !entity.building_art.stuff_enabled()
-        || !sim.building_operational_state(id, rules).unwrap_or(false);
-    let Some(entity) = sim.substrate.entities.get_mut(id) else {
+        || !crate::sim::world::gap_generator::building_operational_state(
+            &substrate.entities,
+            interner,
+            power_states,
+            session.binary_frame(),
+            id,
+            rules,
+        )
+        .unwrap_or(false);
+    let Some(entity) = substrate.entities.get_mut(id) else {
         return;
     };
     let frame = object.phobos_turret_anim.get_turret_frame(
@@ -2069,13 +2091,11 @@ fn update_turret_anim_frame(sim: &mut Simulation, id: u64, rules: &RuleSet) {
         shape_facing,
         is_low_power,
     );
-    let z_adjust = sim
-        .substrate
+    let z_adjust = substrate
         .anims
         .get(anim_id)
         .map_or(0, crate::sim::anim_class::AnimObject::z_adjust);
-    sim.substrate
-        .set_anim_frame_and_z_adjust(anim_id, frame, z_adjust);
+    substrate.set_anim_frame_and_z_adjust(anim_id, frame, z_adjust);
 }
 
 /// Phobos `BuildingClass_Mission_Attack_TurretAnim` hook `0x44B6C7`
@@ -2108,6 +2128,7 @@ fn arm_turret_anim_firing(sim: &mut Simulation, id: u64, rules: &RuleSet) {
         .phobos_turret_anim
         .arm_firing(&mut entity.seldom.phobos_turret_anim, is_low_power);
 }
+
 
 /// BuildingClass::Update's Gattling block once the Techno AI has returned
 /// with the building alive (`0x0043FE5B`; a dead one returns from the Update),
@@ -2323,8 +2344,7 @@ fn fire_arm(
         );
         return;
     }
-    let burst_index = sim
-        .substrate
+    let burst_index = substrate
         .entities
         .get(id)
         .map_or(0, |entity| entity.seldom.weapon_burst.index());

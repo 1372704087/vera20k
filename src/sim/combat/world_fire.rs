@@ -2375,7 +2375,7 @@ fn fireat_damage(
     weapon: &crate::rules::weapon_type::WeaponType,
     is_garrison: bool,
 ) -> i32 {
-    let stages = fire_damage_stages(entities, houses, rules, interner, snap, obj, is_garrison);
+    let stages = fire_damage_stages(entities, houses, rules, snap, interner, obj, is_garrison);
     damage::attacker::fire_damage(weapon.damage, weapon.fire_damage_zeroed(), &stages)
 }
 

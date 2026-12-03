@@ -1516,3 +1516,74 @@ impl BombClock {
 #[cfg(all(test, tests_sim_a_b))]
 #[path = "bomb_detonate_tests.rs"]
 pub(crate) mod detonate_tests;
+
+impl crate::sim::world::Simulation {
+    pub(crate) fn phobos_ivan_bomb_detonate(
+        &mut self,
+        target: u64,
+        owner: Option<u64>,
+        warhead: &WarheadType,
+    ) {
+        let Some(entity) = self.substrate.entities.get(target) else {
+            return;
+        };
+        let mut carriers = vec![target];
+        if warhead.phobos_ivan_bomb_detonate_penetrates_transport
+            && let Some(cargo) = entity.passenger_role.cargo()
+        {
+            carriers.extend(cargo.passengers().iter().copied());
+        }
+        if warhead.phobos_ivan_bomb_detonate_penetrates_garrison
+            && entity.category() == EntityCategory::Structure
+        {
+            carriers.extend(entity.passenger_role.occupants().ids().iter().copied());
+        }
+        if warhead.phobos_ivan_bomb_detonate_affects_parasite
+            && let Some(parasite) = entity.parasite.eater()
+        {
+            carriers.push(parasite);
+        }
+        let frame = self.session.binary_frame() as i32;
+        let same_invoker_only = warhead.phobos_ivan_bomb_detonate_same_invoker_only;
+        let affect_types = &warhead.phobos_ivan_bomb_detonate_affect_types;
+        let mut cut = Vec::new();
+        for carrier in carriers {
+            let Some(bomb) = self
+                .substrate
+                .entities
+                .get(carrier)
+                .and_then(|entity| entity.bomb.as_ref())
+            else {
+                continue;
+            };
+            if same_invoker_only && owner.is_none_or(|owner| bomb.planter != Some(owner)) {
+                continue;
+            }
+            if !affect_types.is_empty() {
+                let planter_type = bomb
+                    .planter
+                    .and_then(|planter| self.substrate.entities.get(planter))
+                    .map(|planter| self.interner.resolve(planter.type_ref()));
+                let listed = planter_type.is_some_and(|name| {
+                    affect_types
+                        .iter()
+                        .any(|listed| listed.eq_ignore_ascii_case(name))
+                });
+                if !listed {
+                    continue;
+                }
+            }
+            cut.push(carrier);
+        }
+        for carrier in cut {
+            if let Some(bomb) = self
+                .substrate
+                .entities
+                .get_mut(carrier)
+                .and_then(|entity| entity.bomb.as_mut())
+            {
+                bomb.end_frame = frame;
+            }
+        }
+    }
+}

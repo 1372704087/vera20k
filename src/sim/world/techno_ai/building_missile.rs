@@ -983,7 +983,7 @@ fn emp_shot<'r>(
                     .and_then(|kind| kind.phobos_arcing_allow_elevation_inaccuracy)
                     .unwrap_or(rules.phobos_globals.arcing_allow_elevation_inaccuracy);
             if apply {
-                let target = cell_ground_coord(sim.resolved_terrain.as_ref(), cell.0, cell.1);
+                let target = cell_ground_coord(terrain, cell.0, cell.1);
                 let delta = [
                     target.x.wrapping_sub(source.x),
                     target.y.wrapping_sub(source.y),

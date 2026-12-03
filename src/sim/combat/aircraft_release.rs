@@ -145,8 +145,8 @@ pub(super) fn visit(
         state,
         target: crate::sim::combat::target_present(
             entity.attack_target.target(),
-            &world.substrate.entities,
-            &world.terrain_objects,
+            world.substrate.entities,
+            world.terrain_objects,
         ),
         ammo: entity.ammo().map_or(-1, |ammo| ammo.current()),
         strafe: combat_weapon::aircraft_strafes(rules, obj, entity.veterancy.rank()),
@@ -250,20 +250,20 @@ impl CombatStrike<'_, '_, '_> {
             self.obj,
             &combat_weapon::attacker_facts(firer, self.obj),
             Some(&target),
-            &world.substrate.entities,
-            &world.terrain_objects,
+            &self.world.substrate.entities,
+            &self.world.terrain_objects,
             world.map.overlay_grid.as_ref(),
             world.session.binary_frame(),
-            &world.interner,
+            &self.world.interner,
             cells.as_ref(),
             Some(&world.house_alliances),
         )?;
         Some(ask(&fire_error_world::FireSubject {
-            occupancy: &world.substrate.occupancy,
-            entities: &world.substrate.entities,
-            voxel_anims: &world.substrate.voxel_anims,
-            interner: &world.interner,
-            terrain_objects: &world.terrain_objects,
+            occupancy: &self.world.substrate.occupancy,
+            entities: &self.world.substrate.entities,
+            voxel_anims: &self.world.substrate.voxel_anims,
+            interner: &self.world.interner,
+            terrain_objects: &self.world.terrain_objects,
             session: &world.session,
             alliances: &world.house_alliances,
             active_wave_links: &world.active_wave_links,
@@ -558,9 +558,9 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
             .and_then(|target| {
                 crate::sim::movement::ground_pose::target_get_coords(
                     target,
-                    &world.substrate.entities,
-                    &world.substrate.voxel_anims,
-                    &world.terrain_objects,
+                    &self.world.substrate.entities,
+                    &self.world.substrate.voxel_anims,
+                    &self.world.terrain_objects,
                     cells.as_ref(),
                 )
             })
@@ -664,7 +664,7 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
             owner,
             client,
             &config,
-            &world.interner,
+            &self.world.interner,
         ) {
             return;
         }
@@ -728,8 +728,8 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
             crate::sim::movement::turret::facing_toward_target(
                 entity,
                 &target,
-                &world.substrate.entities,
-                &world.terrain_objects,
+                &self.world.substrate.entities,
+                &self.world.terrain_objects,
                 world.map.resolved_terrain.as_ref(),
             )
         }) else {
@@ -871,12 +871,12 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
     fn scatter_at_cell(&mut self, cell: (u16, u16)) {
         let id = self.id();
         if let Err(cause) = crate::sim::movement::scatter::scatter_target_cell_from(
-            &world.substrate.occupancy,
-            &world.substrate.entities,
-            &mut world.substrate.call_follow_ups,
-            &world.substrate.voxel_anims,
-            &world.interner,
-            &world.terrain_objects,
+            &self.world.substrate.occupancy,
+            &self.world.substrate.entities,
+            &mut self.world.substrate.call_follow_ups,
+            &self.world.substrate.voxel_anims,
+            &self.world.interner,
+            &self.world.terrain_objects,
             id,
             TargetKind::Cell(cell.0, cell.1),
             self.rules,

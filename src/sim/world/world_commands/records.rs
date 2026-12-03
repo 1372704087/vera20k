@@ -1115,6 +1115,7 @@ pub fn encode_megamission_record(
             Some(combat::TargetKind::Entity(id)) => MegaMissionTarget::Object {
                 id: i32::try_from(id).ok()?,
             },
+            Some(combat::TargetKind::Bullet(_)) => MegaMissionTarget::Null,
         })
     };
     let (source_id, order) = match *command {
@@ -1848,7 +1849,8 @@ pub fn decode_native_command_record(
                     target_rx,
                     target_ry,
                 },
-                None => return None,
+                // A bullet target has no command encoding.
+                Some(combat::TargetKind::Bullet(_)) | None => return None,
             },
             MegaMissionOrder::AttackMove {
                 target: attack_target,

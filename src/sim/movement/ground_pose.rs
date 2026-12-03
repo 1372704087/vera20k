@@ -998,6 +998,8 @@ pub(crate) fn object_distance_to(
                 (i32::from(width), i32::from(height))
             }),
         crate::sim::combat::TargetKind::Cell(..) => None,
+        // Phobos interceptor bullets have no foundation.
+        crate::sim::combat::TargetKind::Bullet(_) => None,
     };
     Some(crate::util::native_x87::object_distance(
         [from.x, from.y, from.z],

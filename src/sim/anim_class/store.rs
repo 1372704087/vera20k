@@ -317,6 +317,22 @@ impl AnimStore {
     /// before `end`, in the local list's order: a cursor over the list that
     /// skips an anim removed since the walk began. Local ids are never given
     /// out twice, so the walk meets the anims a copy of the list would hold.
+    pub(crate) fn local_ids_after(
+        &self,
+        after: Option<AnimId>,
+        end: AnimId,
+        ids: &mut [AnimId],
+    ) -> usize {
+        let from = after.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded);
+        let stretch = self.local.range((from, std::ops::Bound::Excluded(end)));
+        let mut count = 0;
+        for (slot, (&id, _)) in ids.iter_mut().zip(stretch) {
+            *slot = id;
+            count += 1;
+        }
+        count
+    }
+
     pub(crate) fn next_local_id(&self, after: Option<AnimId>, end: AnimId) -> Option<AnimId> {
         let from = after.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded);
         self.local

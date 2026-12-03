@@ -76,7 +76,6 @@ impl RulesCompatibility {
         self.has_ares() == expected.has_ares()
             && self.has_npatch() == expected.has_npatch()
             && self.has_verax() == expected.has_verax()
-            && self.has_npbug() == expected.has_npbug()
     }
 
     /// Whether this recorded mode includes the Ares capability.

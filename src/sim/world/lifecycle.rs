@@ -1193,12 +1193,27 @@ impl Simulation {
     /// zero, so it lasts exactly one AI visit.
     pub(crate) fn terrain_latch_damaged_frame(&mut self, stable_id: u64) {
         self.terrain_objects.set_crumbling(stable_id, true);
-        self.register_logic_object(stable_id);
+        logic_objects::register_logic_object(
+            &mut self.substrate,
+            &mut self.terrain_objects,
+            &mut self.lifecycle_test_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            self.map.smudge_grid.as_ref(),
+            stable_id,
+        );
     }
 
     /// Phobos `LogicClass::Remove` for the damaged-redraw crumble latch.
     pub(crate) fn terrain_remove_from_logic(&mut self, stable_id: u64) {
-        self.unregister_logic_object(stable_id);
+        logic_objects::unregister_logic_object(
+            &mut self.substrate,
+            &mut self.terrain_objects,
+            &mut self.projectiles,
+            &mut self.waves,
+            self.map.smudge_grid.as_ref(),
+            stable_id,
+        );
     }
 
     /// Phobos `TerrainClass_TakeDamage_NowDead_Add` (`0x71BB2C`,
@@ -1225,7 +1240,15 @@ impl Simulation {
             frames,
             self.session.binary_frame(),
         );
-        self.register_logic_object(stable_id);
+        logic_objects::register_logic_object(
+            &mut self.substrate,
+            &mut self.terrain_objects,
+            &mut self.lifecycle_test_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            self.map.smudge_grid.as_ref(),
+            stable_id,
+        );
         if let Some(sound) = &terrain_type.crumbling_sound {
             self.sound_events.emit(SimSoundEvent::voc_at_world_coord(
                 rules.sound_name(sound),

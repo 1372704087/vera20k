@@ -2977,6 +2977,8 @@ pub(crate) fn balloon_hover_keeps_nav_com(
     let frame = binary_frame;
     let leads_to_target = match (nav_com, target) {
         (_, crate::sim::combat::TargetKind::Cell(rx, ry)) => nav_com == NavTargetRef::cell(rx, ry),
+        // Phobos interceptor bullets keep no NavCom cell relationship.
+        (_, crate::sim::combat::TargetKind::Bullet(_)) => false,
         (NavTargetRef::Cell { rx, ry }, crate::sim::combat::TargetKind::Entity(target)) => {
             substrate
                 .occupancy

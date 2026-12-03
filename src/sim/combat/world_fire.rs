@@ -3595,6 +3595,7 @@ pub(super) fn emit_admitted_fire(
                             .expect("native target cell slope"),
                     ))
                 }
+                TargetKind::Bullet(_) => None,
             }
         };
         let flh_origin_z = fire.coord.z;

@@ -185,7 +185,7 @@ impl Simulation {
             // whose slot-1 weapon, warhead or `ElectricAssault` is missing;
             // the stock body's compare at 0x44011F tests only the target.
             let level = valid_target
-                .then(|| Self::electric_assault_level(interner, substrate, rules, charger))
+                .then(|| electric_assault_level(interner, substrate, rules, charger))
                 .flatten();
             match level {
                 Some(level) => over_power = over_power.wrapping_add(level),
@@ -352,3 +352,25 @@ impl crate::sim::world::ObjectSubstrate {
         building.building.tesla_charge.refresh(source, note);
     }
 }
+
+    fn electric_assault_level(
+        interner: &StringInterner,
+        substrate: &ObjectSubstrate,
+        rules: &RuleSet,
+        charger: u64,
+    ) -> Option<i32> {
+        let entity = substrate.entities.get(charger)?;
+        let object = interner.object_type(entity.type_ref(), rules)?;
+        let weapon = crate::sim::combat::combat_weapon::get_weapon(
+            entity,
+            object,
+            1,
+            &substrate.entities,
+            rules,
+            interner,
+        )?;
+        let warhead = rules.weapon_warhead(weapon)?;
+        warhead
+            .electric_assault
+            .then_some(warhead.electric_assault_level)
+    }

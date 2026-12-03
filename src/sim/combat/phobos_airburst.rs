@@ -375,7 +375,7 @@ fn spawn_child(
             .scenario_rng
             .next_range_i32_inclusive(scatter_min, scatter_max);
         let (x, y) = random_direction_coord(
-            world.cell_grid(),
+            crate::sim::world::sim_map_services::cell_grid(world.playfield_bounds(), world.playfield_size_height(), world.resolved_terrain()),
             &mut world.scenario_rng,
             origin.x,
             origin.y,
@@ -401,7 +401,8 @@ fn spawn_child(
         *radial_fire_counter = (*radial_fire_counter + 1) % radial_segments;
     }
 
-    let native_unique_id = world.next_native_runtime_id();
+    let native_unique_id =
+        crate::sim::native_identity::next_native_runtime_id(&mut world.native_unique_ids);
     let bullet_id = world.substrate.allocate_stable_id();
     let payload = ProjectilePayload::new(
         context.damage,
@@ -730,8 +731,12 @@ pub(crate) fn cell_spread_technos_with_air(
         }
         let cell_center = crate::sim::projectile::cell_target_coord(terrain, rx as u16, ry as u16);
         let is_center = (rx, ry) == center_cell;
-        let members: Vec<u64> = world
-            .native_cell_content((rx as u16, ry as u16))
+        let members: Vec<u64> = crate::sim::world::cell_content::native_cell_content(
+            &world.substrate.occupancy,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
+            (rx as u16, ry as u16),
+        )
             .filter_map(|member| match member {
                 crate::sim::occupancy::CellObjectMember::Entity(id) => Some(id),
                 crate::sim::occupancy::CellObjectMember::Terrain(_) => None,

@@ -150,7 +150,12 @@ impl Simulation {
                 i32::from(ry),
             );
             let clear = {
-                let map = self.cell_passability_map();
+                let map = crate::sim::cell_rect::cell_passability_map(
+                    &self.substrate.raw_cell_occupation,
+                    self.map.zone_grid.as_ref(),
+                    self.resolved_terrain(),
+                    self.map.overlay_grid.as_ref(),
+                );
                 check_cell_passability(
                     &cell,
                     CellPassabilityArgs {
@@ -306,7 +311,7 @@ impl Simulation {
                 // cell has a structural bridge, the ground list otherwise. The
                 // spawned object itself is never content here — neither arm
                 // places it on the cell list before this call.
-                let content = crate::sim::world::native_cell_content(&self.occupancy, &self.terrain_objects, self.resolved_terrain(), (rx, ry)).any(|member| {
+                let content = crate::sim::world::native_cell_content(self.occupancy(), &self.terrain_objects, self.resolved_terrain(), (rx, ry)).any(|member| {
                     !matches!(
                         member,
                         crate::sim::occupancy::CellObjectMember::Entity(id) if id == unit

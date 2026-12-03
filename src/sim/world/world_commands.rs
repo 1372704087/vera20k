@@ -2613,6 +2613,8 @@ pub(crate) fn resolve_event_token(
             crate::sim::cell_rect::get_cellclass_fallback(terrain, i32::from(x), i32::from(y));
             token
         }
+        // A bullet target is already a runtime id; no cell normalisation.
+        combat::TargetKind::Bullet(_) => token,
     }
 }
 

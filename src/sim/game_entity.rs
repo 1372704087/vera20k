@@ -417,7 +417,7 @@ pub struct GameEntity {
     /// `ObjectSubstrate::capture_managers` owns the authoritative record; this
     /// cache preserves the existing save wire layout and is rebuilt on load.
     #[serde(default)]
-    capture_manager: Option<Box<crate::sim::capture_manager::CaptureManagerState>>,
+    pub(crate) capture_manager: Option<Box<crate::sim::capture_manager::CaptureManagerState>>,
     /// Spawn-manager pool carried by a `Spawns=` parent (V3 Launcher,
     /// Dreadnought, Boomer, Aircraft Carrier, Destroyer). Mirrors the native
     /// `TechnoClass+0x2D0` manager pointer: present iff `Spawns=` resolved.

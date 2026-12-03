@@ -158,7 +158,11 @@ impl crate::sim::world::Simulation {
         let mut on_parachuted = false;
         if landed {
             {
-                on_parachuted = self.take_on_parachuted(id);
+                on_parachuted = self
+                    .substrate
+                    .entities
+                    .get_mut(id)
+                    .is_some_and(|entity| entity.take_on_parachuted());
             }
             changed =
                 self.per_cell_process(id, super::PerCellReason::Arrival, rules, registry, effects)?;
@@ -224,7 +228,11 @@ impl crate::sim::world::Simulation {
             let damage = if !rules.phobos() {
                 health
             } else {
-                let took_shutdown = self.take_hover_shutdown(id);
+                let took_shutdown = self
+                    .substrate
+                    .entities
+                    .get_mut(id)
+                    .is_some_and(|entity| entity.take_hover_shutdown());
                 if took_shutdown && self.hover_drowns(id, rules) {
                     // The drowning arm keeps the whole current-Health packet
                     // (`Ext/Techno/Hooks.cpp:1033-1036`).
@@ -1380,5 +1388,104 @@ impl Simulation {
             clear,
             on_bridge: false,
         })
+    }
+}
+
+impl crate::sim::world::Simulation {
+    fn hover_drowns(&self, id: u64, rules: &crate::rules::ruleset::RuleSet) -> bool {
+        self.substrate
+            .entities
+            .get(id)
+            .and_then(|entity| {
+                self.interner.try_resolve(entity.type_ref())?;
+                self.interner.object_type(entity.type_ref(), rules)
+            })
+            .is_none_or(|object| {
+                object
+                    .phobos_hover_drown
+                    .drowns(rules.phobos_globals.hover_drownable)
+            })
+    }
+
+    fn phobos_falling_damage(
+        &self,
+        id: u64,
+        health: i32,
+        rules: &crate::rules::ruleset::RuleSet,
+    ) -> i32 {
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return health;
+        };
+        // A fixture entity may carry an id this interner never produced; it then
+        // has no type keys, which is the pre-existing whole-health packet.
+        if self.interner.try_resolve(entity.type_ref()).is_none() {
+            return health;
+        }
+        let type_rules = self.interner.object_type(entity.type_ref(), rules);
+        let allow_emp = type_rules
+            .as_ref()
+            .and_then(|object| object.phobos_falling_down_damage_allow_emp)
+            .unwrap_or(rules.combat_damage.falling_down_damage_allow_emp);
+        if !allow_emp && entity.emp_remaining() > 0 {
+            return health;
+        }
+        let strength = self.object_strength(id, rules).unwrap_or(health);
+        let ratio = if self.landing_in_water(id) {
+            type_rules
+                .as_ref()
+                .and_then(|object| {
+                    object
+                        .phobos_falling_down_damage_water
+                        .or(object.phobos_falling_down_damage)
+                })
+                .unwrap_or(rules.combat_damage.falling_down_damage)
+        } else {
+            type_rules
+                .as_ref()
+                .and_then(|object| object.phobos_falling_down_damage)
+                .unwrap_or(rules.combat_damage.falling_down_damage)
+        };
+        if ratio < 0.0 {
+            (f64::from(health) * -ratio) as i32
+        } else if ratio <= 1.0 {
+            (f64::from(strength) * ratio) as i32
+        } else {
+            ratio as i32
+        }
+    }
+
+    fn landing_cell_clear(&self, id: u64, rules: &crate::rules::ruleset::RuleSet) -> bool {
+        self.landing_cell_verdict(id, rules)
+            .is_some_and(|verdict| verdict.clear)
+    }
+
+    fn object_strength(&self, id: u64, rules: &crate::rules::ruleset::RuleSet) -> Option<i32> {
+        self.substrate
+            .entities
+            .get(id)
+            .and_then(|entity| {
+                self.interner.try_resolve(entity.type_ref())?;
+                self.interner.object_type(entity.type_ref(), rules)
+            })
+            .map(|object| object.strength)
+    }
+
+    fn landing_in_water(&self, id: u64) -> bool {
+        use crate::map::resolved_terrain::NativeCellQuery;
+        use crate::rules::terrain_rules::LandType;
+
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return false;
+        };
+        let coord = crate::sim::movement::ground_pose::position_world_coord(&entity.position);
+        let Some(terrain) = self.resolved_terrain.as_ref() else {
+            return false;
+        };
+        let cells = NativeCellQuery::canonical(terrain);
+        let cell = cells.lookup_world(coord.x, coord.y);
+        let land = cells.land_type(cell);
+        (land == i32::from(LandType::Water.as_index())
+            || land == i32::from(LandType::Beach.as_index()))
+            && cells.flags(cell) & 0x100 == 0
     }
 }

@@ -1024,3 +1024,35 @@ impl crate::sim::world::ObjectSubstrate {
         self.anims.set_attached_bullet(id, bullet)
     }
 }
+
+impl crate::sim::world::Simulation {
+    pub(crate) fn detach_anim_from_owner(&mut self, id: AnimId, rules: &RuleSet) -> Option<u64> {
+        // A terrain owner's +60 is the Object base, which keeps no anim.
+        if let Some(terrain) = self.substrate.anims.owner_terrain(id) {
+            set_anim_owner_object(
+                &mut self.substrate,
+                &self.interner,
+                &mut self.terrain_objects,
+                self.map.resolved_terrain.as_ref(),
+                id,
+                None,
+                rules,
+            );
+            return Some(terrain);
+        }
+        let owner = self.anim(id)?.owner_entity?;
+        if let Some(entity) = self.substrate.entities.get_mut(owner) {
+            entity.attached_anim_expired(id);
+        }
+        set_anim_owner_object(
+                &mut self.substrate,
+                &self.interner,
+                &mut self.terrain_objects,
+                self.map.resolved_terrain.as_ref(),
+                id,
+                None,
+                rules,
+            );
+        Some(owner)
+    }
+}

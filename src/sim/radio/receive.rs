@@ -667,7 +667,7 @@ pub(crate) fn can_load(
         {
             return CanLoad::Answer(RadioResponse::Negatory);
         }
-        return CanLoad::Answer(if sim.can_grind_techno(building_id, from, rules) {
+        return CanLoad::Answer(if self.can_grind_techno(building_id, from, rules) {
             RadioResponse::Roger
         } else {
             RadioResponse::Negatory
@@ -3855,3 +3855,10 @@ fn radio_hello(
 #[cfg(all(test, tests_sim_p_s))]
 #[path = "receive_tests.rs"]
 mod tests;
+
+fn transport_on_water(sim: &Simulation, transport: &crate::sim::game_entity::GameEntity) -> bool {
+    land_type_at(sim, transport.position.rx(), transport.position.ry())
+        == Some(i32::from(
+            crate::rules::terrain_rules::LandType::Water.as_index(),
+        ))
+}

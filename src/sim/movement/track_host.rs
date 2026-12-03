@@ -299,7 +299,7 @@ impl Simulation {
             entity,
             object,
             rules,
-            interner,
+            &self.interner,
             &self.houses,
             self.map.resolved_terrain.as_ref(),
             current_grid,

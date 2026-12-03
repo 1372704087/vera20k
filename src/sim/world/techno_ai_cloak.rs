@@ -1379,14 +1379,11 @@ impl Simulation {
             .map(|(&id, _)| id)
             .collect();
         for id in ids {
-            crate::sim::anim_class::detach_anim_from_owner(
-                &mut self.substrate,
-                &self.interner,
-                &mut self.terrain_objects,
-                self.map.resolved_terrain.as_ref(),
+            self.detach_anim_from_owner(
                 id,
                 rules,
             );
+
         }
     }
 }

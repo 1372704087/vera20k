@@ -554,6 +554,7 @@ fn resolve_command_subject<'a>(
         | Command::SetGameSpeed { .. }
         | Command::OpenOptions
         | Command::SetLatencyFudge { .. }
+        | Command::TogglePlayerAutoRepair { .. }
         | Command::Cheer
         | Command::ModuleMessage { .. } => CommandSubject::Primary(PrimaryHouse),
         Command::SellBuilding { entity_id }

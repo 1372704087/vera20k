@@ -831,6 +831,8 @@ pub(crate) fn owns_foot_approach(
             TargetKind::Entity(target) => {
                 entities.contains(target) || terrain_objects.objects().contains_key(&target)
             }
+            // Phobos interceptor bullets have no entry cell here.
+            TargetKind::Bullet(_) => false,
         }
         && resolved_terrain.is_some()
         && zone_grid.is_some()
@@ -1783,6 +1785,8 @@ fn approach_close_range_spot(
                 .ok_or("Approach Cell Target")?,
             &cells,
         ),
+        // A bullet target has no cell in this stock approach read.
+        TargetKind::Bullet(_) => return Err("Approach Bullet Target"),
     };
     //4D5DF2..5E80: each centre's Cell again (Map 565730), then the XY
     // distance between their centres through Sqrt_Approx and ftol.

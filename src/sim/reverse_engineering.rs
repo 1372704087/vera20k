@@ -259,3 +259,56 @@ pub(crate) fn refund_ground_hijacker(
         crate::sim::credit_income::add_credits(&mut *houses, receiver, refund);
     }
 }
+
+impl crate::sim::world::Simulation {
+    pub(crate) fn ares_reverse_engineer_house(
+        &mut self,
+        owner: crate::sim::intern::InternedId,
+        victim_type: &ObjectType,
+        rules: &RuleSet,
+    ) -> bool {
+        let (can_be_reversed, reversed_as) = victim_type.techno_combat().reverse_engineering();
+        if !can_be_reversed {
+            return false;
+        }
+        let reversed = reversed_as.cloned().unwrap_or_else(|| TechnoTypeReference {
+            category: victim_type.category,
+            id: victim_type.id.clone(),
+        });
+        if self
+            .houses
+            .get(&owner)
+            .is_none_or(|house| house.has_ares_reverse_engineered(reversed.category, &reversed.id))
+        {
+            return false;
+        }
+        let was_buildable = match rules.object_in_category(reversed.category, &reversed.id) {
+            Some(object) => {
+                crate::sim::production::can_build(self, rules, owner, object, false, true)
+                    == crate::sim::production::CanBuild::Yes
+            }
+            None => false,
+        };
+        let Some(house) = self.houses.get_mut(&owner) else {
+            return false;
+        };
+        house.record_ares_reverse_engineered(&reversed);
+        // 10022360 tests `RequirementsMet(type) >= 2` before House+1FC.
+        let recheck = !was_buildable
+            && rules
+                .object_in_category(reversed.category, &reversed.id)
+                .is_none_or(|object| {
+                    crate::sim::production::requirements_met(
+                        self,
+                        rules,
+                        owner,
+                        &self.houses[&owner],
+                        object,
+                    ) >= crate::sim::production::RequirementStatus::Incomplete
+                });
+        if recheck && let Some(house) = self.houses.get_mut(&owner) {
+            house.request_tech_recheck();
+        }
+        true
+    }
+}

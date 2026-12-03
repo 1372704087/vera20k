@@ -252,6 +252,8 @@ impl Simulation {
             civilian_house_memo: Default::default(),
             expiry_listeners: Default::default(),
             path_batch: Forked::new(None),
+            phobos_falling_down: Forked::new(Vec::new()),
+            auto_death_objects: Forked::new(Vec::new()),
             idle_sleep: Default::default(),
             scan_batch: Forked::new(None),
             effect_anims: Default::default(),

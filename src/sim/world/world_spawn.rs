@@ -6,7 +6,7 @@
 //! Dependency rules: same as sim/ (depends on rules/, map/; never render/ui/audio/net).
 
 mod authored_health;
-mod construction;
+pub(crate) mod construction;
 mod wall_unlimbo;
 pub(in crate::sim) use construction::TypeProjectionWrite;
 pub(crate) use construction::{CrushableFacts, MoverFacts, TypeFacts};

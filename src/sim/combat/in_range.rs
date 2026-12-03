@@ -2208,3 +2208,30 @@ mod tests {
         assert!(in_range(300), "a shot at the building itself");
     }
 }
+
+pub(crate) fn in_range_with_weapon_extra(
+    world: &Simulation,
+    rules: &RuleSet,
+    interner: &StringInterner,
+    attacker_id: u64,
+    target: &TargetKind,
+    weapon_index: i32,
+    extra_leptons: i32,
+    cells: &crate::map::resolved_terrain::NativeCellQuery<'_>,
+    alliances: Option<&HouseAlliances>,
+    los: &line_of_fire::LineOfFireInputs<'_>,
+) -> bool {
+    in_range_at_slot(
+        world,
+        rules,
+        interner,
+        attacker_id,
+        target,
+        cells,
+        alliances,
+        los,
+        Some(target),
+        weapon_index,
+        extra_leptons,
+    )
+}

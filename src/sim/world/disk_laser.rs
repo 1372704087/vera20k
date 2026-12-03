@@ -738,6 +738,9 @@ pub(crate) fn validate_disk_lasers_after_restore(
                         || terrain_objects.objects().contains_key(&target)
                 }
                 TargetKind::Cell(_, _) => true,
+                // Phobos interceptor bullets are not objects this stock path
+                // resolves; the exact bullet cell is a recorded residual.
+                TargetKind::Bullet(_) => false,
             }) {
                 return Err((id, "missing active target"));
             }

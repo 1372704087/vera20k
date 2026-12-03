@@ -330,6 +330,8 @@ fn phobos_discard_facts(
                     );
                     [centre.x, centre.y, centre.z]
                 }
+                // Phobos interceptor bullets have no range centre here.
+                crate::sim::combat::TargetKind::Bullet(_) => return None,
             };
             let source = crate::sim::movement::ground_pose::position_world_coord(&entity.position);
             let distance = crate::util::native_x87::distance_3d_leptons(

@@ -684,7 +684,10 @@ pub(super) fn command_request(
         Some(TargetKind::Entity(id)) => (id, None),
         Some(TargetKind::Cell(x, y)) => (0, Some((x, y))),
         Some(TargetKind::Bullet(id)) => {
-            super::control::target_fields(sim, Some(TargetKind::Bullet(id)))
+            // The Bullet's projected cell needs the projectile store, which this
+            // reader does not carry; a VSCR Target keeps the zero cell (recorded
+            // residual: `TargetKind::Bullet` in the command reader).
+            (0, None)
         }
         None => (0, None),
     };

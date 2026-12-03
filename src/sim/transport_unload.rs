@@ -200,7 +200,13 @@ fn scatter_unload_neighbours(
         let Some(cell) = cell_from(base, delta) else {
             continue;
         };
-        let nearest = sim.nearest_cell_object(cell, layer, None);
+        let nearest = crate::sim::cell_kernel::nearest_cell_object(
+            &sim.substrate.occupancy,
+            &sim.substrate.entities,
+            cell,
+            layer,
+            None,
+        );
         let allied = nearest
             .and_then(|id| sim.substrate.entities.get(id))
             .is_some_and(|object| {

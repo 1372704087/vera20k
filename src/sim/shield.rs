@@ -1485,11 +1485,11 @@ pub(crate) fn tick(sim: &mut Simulation, id: u64, rules: &RuleSet) {
             .expect("the entity was read above");
         let location = crate::sim::movement::ground_pose::object_location(
             entity,
-            sim.resolved_terrain.as_ref(),
+            sim.resolved_terrain(),
         );
         let coords = crate::sim::movement::ground_pose::object_get_coords(
             entity,
-            sim.resolved_terrain.as_ref(),
+            sim.resolved_terrain(),
         );
         ShieldObjectContext {
             owner_house: entity.owner(),

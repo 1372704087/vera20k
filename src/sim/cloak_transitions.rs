@@ -146,6 +146,14 @@ impl Simulation {
             return;
         };
         self.substrate.set_anim_invoker(anim, Some(id), Some(owner));
-        self.set_anim_owner_object(anim, Some(id), rules);
+        crate::sim::anim_class::set_anim_owner_object(
+            &mut self.substrate,
+            &self.interner,
+            &mut self.terrain_objects,
+            self.map.resolved_terrain.as_ref(),
+            anim,
+            Some(id),
+            rules,
+        );
     }
 }

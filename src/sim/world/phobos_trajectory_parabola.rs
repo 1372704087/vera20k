@@ -293,7 +293,7 @@ impl Simulation {
                 .scenario_rng
                 .next_range_i32_inclusive(offset_min, offset_max);
             the_target = crate::sim::projectile::launch::random_coords_near(
-                self.cell_grid(),
+                crate::sim::world::sim_map_services::cell_grid(self.playfield_bounds(), self.playfield_size_height(), self.resolved_terrain()),
                 the_target,
                 offset_distance,
                 &mut self.scenario_rng,

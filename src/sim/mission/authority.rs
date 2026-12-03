@@ -331,10 +331,10 @@ fn evaluate_ready(
         // Without the Phobos capability VERA keeps the native always-query.
         let moving_check = rules.phobos_globals.ready_to_next_mission_moving_check
             || mission.queued().known() == Some(super::MissionType::Unload)
-            || !sim
+            || !self
                 .houses
                 .get(&entity.owner())
-                .is_some_and(|house| house.is_controlled_by_human(sim.session.rule_policy()));
+                .is_some_and(|house| house.is_controlled_by_human(self.session.rule_policy()));
 
         match entity.category() {
             EntityCategory::Unit => {

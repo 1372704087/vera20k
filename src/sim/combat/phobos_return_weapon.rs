@@ -143,7 +143,8 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
         true,
     );
 
-    let native_unique_id = world.next_native_runtime_id();
+    let native_unique_id =
+        crate::sim::native_identity::next_native_runtime_id(&mut world.native_unique_ids);
     let bullet_id = world.substrate.allocate_stable_id();
     let payload = ProjectilePayload::new(damage, warhead_id, Some(child_type_id), weapon.bright)
         .with_installed_weapon(Some(weapon_id))

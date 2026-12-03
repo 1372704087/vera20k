@@ -1185,8 +1185,11 @@ fn exit_cloning_vat_copies(
         // checks; the Ares clone path gates its sources through
         // `building_operational_state`, which already folds the power latch.
         if let Some(vat) = sim.substrate.entities.get(vat_id) {
-            let powered = sim
-                .entity_object_type(vat, rules)
+            let powered = crate::sim::world::world_spawn::construction::entity_object_type(
+                &sim.interner,
+                vat,
+                rules,
+            )
                 .is_some_and(|object| object.phobos_cloning_powered);
             if !vat.lifecycle.object_alive()
                 || vat.lifecycle.in_limbo()

@@ -57,7 +57,12 @@ impl Simulation {
     }
 
     pub(super) fn trajectory_inside_map(&self, coord: ProjectileCoord) -> bool {
-        self.map_coordinates_legal(coord.x, coord.y)
+        crate::sim::world::projectile_collision::map_coordinates_legal(
+            self.playfield_bounds(),
+            self.playfield_size_height(),
+            coord.x,
+            coord.y,
+        )
     }
 
     /// `OnAIPreDetonate` (`StraightTrajectory.cpp:209-241`) then the standard

@@ -2122,7 +2122,26 @@ impl SpawnHost for WorldSpawn<'_, '_> {
             .sim
             .resolve_random_anim_name(rules, &spawner.recycle_anim)
         {
-            let _ = self.sim.spawn_named_anim(
+            let _ = crate::sim::anim_class::spawn_named_anim(
+                self.sim.object_placement_scope_depth(),
+                &mut self.sim.substrate,
+                &mut self.sim.interner,
+                &mut self.sim.terrain_objects,
+                &self.sim.ore_growth_config,
+                &mut self.sim.ore_growth_state,
+                &self.sim.session,
+                &mut self.sim.scenario_rng,
+                &mut self.sim.native_unique_ids,
+                &mut self.sim.lifecycle_test_events,
+                &mut self.sim.sound_events,
+                &mut self.sim.projectiles,
+                &mut self.sim.waves,
+                &mut self.sim.map.resolved_terrain,
+                &self.sim.map.shared_cell_dummy,
+                &mut self.sim.map.overlay_grid,
+                &mut self.sim.map.smudge_grid,
+                &mut self.sim.dirty_cells,
+                &mut self.sim.alpha_shapes,
                 rules,
                 name,
                 crate::sim::anim_class::AnimWorldCoord {

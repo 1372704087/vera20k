@@ -640,7 +640,12 @@ impl Simulation {
         let cells = NativeCellQuery::canonical(terrain);
         let map = CellPassabilityMap {
             native_cells: Some(&cells),
-            ..self.cell_passability_map()
+            ..crate::sim::cell_rect::cell_passability_map(
+                &self.substrate.raw_cell_occupation,
+                self.map.zone_grid.as_ref(),
+                self.resolved_terrain(),
+                self.map.overlay_grid.as_ref(),
+            )
         };
         check_cell_passability(
             &cell,

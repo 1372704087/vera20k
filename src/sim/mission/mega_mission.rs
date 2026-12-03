@@ -700,3 +700,328 @@ mod phobos_attack_move_tests;
 #[cfg(all(test, tests_sim_h_o))]
 #[path = "phobos_attack_move_follow_tests.rs"]
 mod phobos_attack_move_follow_tests;
+
+impl crate::sim::world::Simulation {
+    fn phobos_attack_move_select_new_target(
+        &mut self,
+        id: u64,
+        rules: &RuleSet,
+        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
+    ) {
+        if !rules.phobos() {
+            return;
+        }
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return;
+        };
+        let Some(obj) = self.object_type(entity.type_ref(), rules) else {
+            return;
+        };
+        if !obj.phobos_attack_move.update_target(&rules.phobos_globals) {
+            return;
+        }
+        // Steps 1-3 of `CheckAttackMoveCanResetTarget`: no target, the
+        // MegaTarget itself, a target that is not a Techno or one that
+        // `IsArmed()`, and a targeting timer still running.
+        let Some(stale) = self.phobos_attack_move_stale_target(id, rules) else {
+            return;
+        };
+        // Step 4: `pThis->GetWeapon(0)->WeaponType` must exist.
+        let Some(primary) = crate::sim::world::weapon_at_index(self, rules, id, 0) else {
+            return;
+        };
+        let primary_range = primary.range_leptons;
+        // Step 5: `Greatest_Threat(ThreatType::Range, &Location, false)`.
+        // `ThreatType::Range` is mask 1, the passive scan's literal.
+        let Some(crate::sim::combat::TargetKind::Entity(found)) =
+            crate::sim::world::direct_greatest_threat(
+                self,
+                rules,
+                registry,
+                id,
+                crate::sim::combat::ScanMission::Guard,
+            )
+        else {
+            return;
+        };
+        // Step 5b: the pick must be a different TechnoType than the held one.
+        match (
+            self.substrate.entities.get(stale),
+            self.substrate.entities.get(found),
+        ) {
+            (Some(held), Some(pick)) if held.type_ref() != pick.type_ref() => {}
+            _ => return,
+        }
+        // Step 6: a slot-1 weapon that exists and is `NeverUse=` vetoes unless
+        // its range is at most the slot-0 range (a melee unit's virtual
+        // scanner).
+        match crate::sim::world::weapon_at_index(self, rules, id, 1) {
+            Some(secondary) if secondary.never_use && secondary.range_leptons > primary_range => {
+                return;
+            }
+            _ => {}
+        }
+        if let Some(entity) = self.substrate.entities.get_mut(id) {
+            let note = entity.note_names();
+            entity.attack_target.set(None, note);
+            entity.seldom.mega_mission.have_attack_move_target = false;
+        }
+        self.apply_rate_down_target_reset(id, rules);
+    }
+
+    fn phobos_attack_move_follow(
+        &mut self,
+        id: u64,
+        rules: &RuleSet,
+        mut ctx: ObjectAiCtx<'_>,
+    ) -> bool {
+        // `pThis->GetCurrentMission()` (`:1273`). A SimpleDeployer interrupted
+        // out of Unload keeps its order (`:1279-1291`); every other object
+        // with a mission other than Attack/Move resumes the mega mission.
+        let Some(mission) = self
+            .substrate
+            .entities
+            .get(id)
+            .map(|entity| entity.mission.current().known())
+        else {
+            return false;
+        };
+        if mission != Some(MissionType::Attack) && mission != Some(MissionType::Move) {
+            let deploys = self.substrate.entities.get(id).is_some_and(|entity| {
+                mission == Some(MissionType::Unload)
+                    && entity.category() == crate::map::entities::EntityCategory::Unit
+                    && self
+                        .object_type(entity.type_ref(), rules)
+                        .is_some_and(|object| object.is_simple_deployer)
+            });
+            if !deploys {
+                self.foot_continue_mega_mission(id, rules, &mut ctx.effects);
+            }
+        }
+
+        // `pTypeExt->AttackMove_Follow || (…IfMindControlIsFull &&
+        // pThis->CaptureManager && pThis->CaptureManager->CannotControlAnyMore())`
+        // (`:1297`).
+        let (radius, include_air) = {
+            let Some(entity) = self.substrate.entities.get(id) else {
+                return false;
+            };
+            let Some(object) = self.object_type(entity.type_ref(), rules) else {
+                return false;
+            };
+            if !rules.phobos() {
+                return false;
+            }
+            let settings = object.phobos_attack_move;
+            let follow = settings.follow
+                || (settings.follow_if_mind_control_is_full
+                    && self.phobos_capture_cannot_control_any_more(id, rules));
+            if !follow {
+                return false;
+            }
+            // `pThis->GetGuardRange(2)` (`:1300`): TechnoClass::Threat_Range's
+            // Patrol mode, then `/(double)LeptonsPerCell` for the CellSpread.
+            let ranges = [
+                crate::sim::combat::combat_weapon::weapon_range(
+                    entity,
+                    object,
+                    0,
+                    &self.substrate.entities,
+                    rules,
+                    &self.interner,
+                ),
+                crate::sim::combat::combat_weapon::weapon_range(
+                    entity,
+                    object,
+                    1,
+                    &self.substrate.entities,
+                    rules,
+                    &self.interner,
+                ),
+            ];
+            (
+                crate::sim::combat::threat_range::threat_range_leptons(object, 2, ranges, false),
+                settings.follow_include_air,
+            )
+        };
+
+        // `pMegaMissionTarget = MegaDestination ? MegaDestination :
+        // (MegaTarget ? MegaTarget : pThis)` (`:1303`).
+        let mega = mega_mission(&self.substrate.entities, id);
+        let anchor = mega.destination.or(mega.target);
+        let Some(origin) = self.phobos_attack_move_target_coords(Some(TargetKind::Entity(id)))
+        else {
+            return false;
+        };
+        let anchor_coords = self
+            .phobos_attack_move_target_coords(anchor)
+            .unwrap_or(origin);
+
+        // `getCellSpreadItems(pThis->GetCoords(), GuardRange / 256.0,
+        // IncludeAir)` (`:1298-1301`).
+        let candidates = crate::sim::combat::cell_spread_technos_with_air(
+            self,
+            rules,
+            crate::sim::projectile::ProjectileCoord::new(origin.x, origin.y, origin.z),
+            f64::from(radius.max(0)) / 256.0,
+            false,
+            include_air,
+        );
+
+        let owner = self.substrate.entities.get(id).map(|entity| entity.owner());
+        let mut closest: Option<(u64, i32)> = None;
+        for candidate in candidates {
+            if candidate == id {
+                continue;
+            }
+            let Some(other) = self.substrate.entities.get(candidate) else {
+                continue;
+            };
+            // `AbstractFlags::Foot` (`:1308`): Infantry, Unit or Aircraft; a
+            // Building never follows and never leads.
+            if !matches!(
+                other.category(),
+                crate::map::entities::EntityCategory::Infantry
+                    | crate::map::entities::EntityCategory::Unit
+                    | crate::map::entities::EntityCategory::Aircraft
+            ) {
+                continue;
+            }
+            if Some(other.owner()) != owner {
+                continue;
+            }
+            if !other.seldom.mega_mission.is_attack_move() {
+                continue;
+            }
+            // `AttackMoveFollowerTempCount >= 6` (`:1317`): the leader is
+            // surrounded, look elsewhere.
+            if other.phobos_attack_move_follower_temp_count() >= 6 {
+                continue;
+            }
+            let Some(other_object) = self.object_type(other.type_ref(), rules) else {
+                continue;
+            };
+            // `!pTargetTypeExt->AttackMove_Follow` (`:1322`): a follower is
+            // not a leader, which would chain the whole squad.
+            if other_object.phobos_attack_move.follow {
+                continue;
+            }
+            let Some(coords) =
+                self.phobos_attack_move_target_coords(Some(TargetKind::Entity(candidate)))
+            else {
+                continue;
+            };
+            // `pFoot->DistanceFrom(pMegaMissionTarget)` (`:1324`), a 3D
+            // lepton distance through the native `Sqrt_Approx`.
+            let distance = crate::util::native_x87::sqrt_approx_length([
+                coords.x.wrapping_sub(anchor_coords.x),
+                coords.z.wrapping_sub(anchor_coords.z),
+                coords.y.wrapping_sub(anchor_coords.y),
+            ]);
+            if distance < closest.map_or(65536, |(_, best)| best) {
+                closest = Some((candidate, distance));
+            }
+        }
+
+        if let Some((target, _)) = closest {
+            // `+= WhatAmI() == Infantry ? 1 : 3` (`:1338`).
+            let bump = if self.substrate.entities.get(id).is_some_and(|entity| {
+                entity.category() == crate::map::entities::EntityCategory::Infantry
+            }) {
+                1
+            } else {
+                3
+            };
+            if let Some(leader) = self.substrate.entities.get_mut(target) {
+                let count = leader.phobos_attack_move_follower_temp_count();
+                leader.set_phobos_attack_move_follower_temp_count(count + bump);
+            }
+            // `SetDestination(pClosestTarget, false)` / `SetArchiveTarget`
+            // / `QueueMission(Area_Guard, true)` (`:1339-1341`).
+            let _ = self.assign_destination_represented(
+                id,
+                Some(crate::sim::components::NavTargetRef::Object { id: target }),
+                rules,
+                &mut ctx.effects,
+            );
+            if let Some(entity) = self.substrate.entities.get_mut(id) {
+                entity.set_archive_target(Some(TargetKind::Entity(target)));
+            }
+            self.foot_queue_mission_now(id, MissionType::AreaGuard, rules);
+        } else {
+            // `SetDestination(MegaTarget ? MegaTarget : MegaDestination,
+            // false)` (`:1345-1349`).
+            let destination = mega.target.or(mega.destination);
+            let _ = self.assign_destination_represented(
+                id,
+                destination.map(Into::into),
+                rules,
+                &mut ctx.effects,
+            );
+        }
+        // `ClearMegaMissionData()` (`:1351`): the order is spent in both
+        // arms.
+        self.substrate.foot_clear_all_tarcom(id);
+        true
+    }
+}
+
+impl crate::sim::world::Simulation {
+    fn phobos_attack_move_target_coords(
+        &self,
+        target: Option<TargetKind>,
+    ) -> Option<crate::sim::components::DriveCoord> {
+        let terrain = self.resolved_terrain();
+        match target? {
+            TargetKind::Entity(id) => {
+                let entity = self.substrate.entities.get(id)?;
+                Some(crate::sim::movement::ground_pose::object_get_coords(
+                    entity, terrain,
+                ))
+            }
+            TargetKind::Cell(rx, ry) => {
+                let coord = crate::sim::projectile::cell_target_coord(terrain, rx, ry);
+                Some(crate::sim::components::DriveCoord {
+                    x: coord.x,
+                    y: coord.y,
+                    z: coord.z,
+                })
+            }
+            TargetKind::Bullet(id) => {
+                let coord = self.projectiles.get(id)?.position();
+                Some(crate::sim::components::DriveCoord {
+                    x: coord.x,
+                    y: coord.y,
+                    z: coord.z,
+                })
+            }
+        }
+    }
+
+    fn phobos_attack_move_stale_target(&self, id: u64, rules: &RuleSet) -> Option<u64> {
+        use crate::sim::combat::TargetKind;
+        let entity = self.substrate.entities.get(id)?;
+        let target = entity.attack_target.target()?;
+        if Some(target) == entity.seldom.mega_mission.target {
+            return None;
+        }
+        let TargetKind::Entity(target_id) = target else {
+            return None;
+        };
+        let target_entity = self.substrate.entities.get(target_id)?;
+        let target_obj = self.object_type(target_entity.type_ref(), rules)?;
+        if crate::sim::combat::combat_weapon::is_armed(
+            target_entity,
+            target_obj,
+            &self.substrate.entities,
+            rules,
+            &self.interner,
+        ) {
+            return None;
+        }
+        if !entity.passive_scan.timer().due(self.session.binary_frame()) {
+            return None;
+        }
+        Some(target_id)
+    }
+}

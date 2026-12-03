@@ -224,6 +224,8 @@ pub(crate) fn wave_update_context(
             rx,
             ry,
         )),
+        // A bullet target has no cell or object coordinate in this read.
+        Some(TargetKind::Bullet(_)) => None,
         None => None,
     };
     let target_is_unit = match wave.target_ref() {
@@ -1081,31 +1083,11 @@ impl Simulation {
                     &mut ctx.effects,
                 );
                 if let Err(error) = crate::sim::terrain_spawn::tick_terrain_object_ai(
-                    self.playfield_bounds(),
-                    self.playfield_size_height(),
-                    self.object_placement_scope_depth(),
-                    &mut self.substrate,
-                    &mut self.interner,
-                    &mut self.terrain_objects,
-                    &self.ore_growth_config,
-                    &mut self.ore_growth_state,
-                    &self.session,
-                    &self.debug_tools,
-                    &mut self.scenario_rng,
-                    &mut self.native_unique_ids,
-                    &mut self.load_objects,
-                    &mut self.lifecycle_test_events,
-                    &mut self.sound_events,
-                    &mut self.lighting_sources,
-                    &mut self.projectiles,
-                    &mut self.waves,
-                    &self.houses,
-                    &mut self.map,
-                    &mut self.dirty_cells,
-                    &mut self.alpha_shapes,
+                    self,
                     id,
                     rules,
                     ctx.overlay_registry,
+                    &mut ctx.effects,
                 ) {
                     outcome.frame_error = Some(super::FrameAdvanceError::new(
                         self.session.tick(),

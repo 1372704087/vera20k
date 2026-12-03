@@ -515,6 +515,8 @@ pub(super) fn prepare_fired_wave(
         crate::sim::combat::TargetKind::Cell(rx, ry) => {
             wave_cell_target_position(terrain, shared_cell_dummy, rx, ry)
         }
+        // A bullet target has no wave target coordinate.
+        crate::sim::combat::TargetKind::Bullet(_) => return None,
     };
     let wave = if rules.ares() {
         // Ares TechnoClass_Fire_SonicWave/OtherWaves (Ares.dll 10056EF0/

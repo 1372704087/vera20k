@@ -1293,18 +1293,52 @@ mod tests {
     fn bunkerable_anyway_skips_the_turret_and_weapon_checks() {
         let rules = rules_with("");
         let mut sim = Simulation::new();
-        spawn_tank(&mut sim, 1, "Americans", "ANYWAY");
-        assert!(can_auto_deploy_here(&sim, 1, &rules));
-        spawn_tank(&mut sim, 2, "Americans", "ANYWAYOFF");
-        assert!(!can_auto_deploy_here(&sim, 2, &rules));
-        spawn_tank(&mut sim, 3, "Americans", "NOANYWAYBUNK");
+        spawn_tank(
+            &mut sim.substrate.entities,
+            &mut sim.interner,
+            1,
+            "Americans",
+            "ANYWAY",
+        );
+        assert!(can_auto_deploy_here(
+            &sim.substrate.entities,
+            &sim.interner,
+            1,
+            &rules
+        ));
+        spawn_tank(
+            &mut sim.substrate.entities,
+            &mut sim.interner,
+            2,
+            "Americans",
+            "ANYWAYOFF",
+        );
+        assert!(!can_auto_deploy_here(
+            &sim.substrate.entities,
+            &sim.interner,
+            2,
+            &rules
+        ));
+        spawn_tank(
+            &mut sim.substrate.entities,
+            &mut sim.interner,
+            3,
+            "Americans",
+            "NOANYWAYBUNK",
+        );
         assert!(
-            !can_auto_deploy_here(&sim, 3, &rules),
+            !can_auto_deploy_here(&sim.substrate.entities, &sim.interner, 3, &rules),
             "Bunkerable=no still refuses"
         );
-        spawn_tank(&mut sim, 4, "Americans", "FLYANYWAY");
+        spawn_tank(
+            &mut sim.substrate.entities,
+            &mut sim.interner,
+            4,
+            "Americans",
+            "FLYANYWAY",
+        );
         assert!(
-            !can_auto_deploy_here(&sim, 4, &rules),
+            !can_auto_deploy_here(&sim.substrate.entities, &sim.interner, 4, &rules),
             "a Fly locomotor is not whitelisted"
         );
     }

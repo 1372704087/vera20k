@@ -39,7 +39,7 @@ fn the_bunker_building_type_overrides_the_rof_multiplier() {
         None,
         "an unlinked unit keeps the [CombatDamage] global"
     );
-    crate::sim::docking::bunker_link::install_bunker_link(&mut sim, bunk, tank, &rules);
+    sim.install_bunker_link_for_test(bunk, tank, &rules);
     assert_eq!(
         phobos_bunker_rof_multiplier(
             &sim.substrate,

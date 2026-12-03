@@ -725,7 +725,7 @@ fn vanish_unloads_a_bunker_without_repositioning_the_unit() {
     let unit = sim
         .spawn_object("TANK", "Americans", 14, 15, 0, &rules)
         .expect("TANK spawns");
-    crate::sim::docking::bunker_link::install_bunker_link(&mut sim, bunker, unit, &rules);
+    sim.install_bunker_link_for_test(bunker, unit, &rules);
     assert_eq!(
         sim.entities().get(bunker).unwrap().bunker.occupant(),
         Some(unit)

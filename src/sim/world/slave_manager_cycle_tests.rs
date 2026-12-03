@@ -1047,7 +1047,7 @@ fn a_unit_slave_miner_prints_the_deposit_delta() {
             2,
         );
     let texts = std::cell::RefCell::new(Vec::new());
-    let mut observe = |_: &crate::sim::world::Simulation,
+    let mut observe = |_: crate::sim::world::ClientWorld<'_>,
                        _: &crate::rules::ruleset::RuleSet,
                        text: BountyText| {
         texts.borrow_mut().push(text);

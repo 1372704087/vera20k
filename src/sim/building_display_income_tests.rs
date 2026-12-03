@@ -38,7 +38,7 @@ fn fixture(global_audio: &str, building: &str, human: bool) -> (Simulation, Rule
 
 fn run(sim: &mut Simulation, rules: &RuleSet, building: u64) -> Vec<BountyText> {
     let events = std::cell::RefCell::new(Vec::new());
-    let mut observe = |_: &Simulation, _: &RuleSet, text: BountyText| {
+    let mut observe = |_: crate::sim::world::ClientWorld<'_>, _: &RuleSet, text: BountyText| {
         events.borrow_mut().push(text);
     };
     display_income_string(

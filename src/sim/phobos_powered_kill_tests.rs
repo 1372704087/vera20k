@@ -92,8 +92,7 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
             .entities
             .get_mut(building)
             .expect("building")
-            .spawn_manager()
-            .as_mut()
+            .spawn_manager_mut_for_test()
             .expect("spawn manager");
         let index = manager
             .slots()
@@ -109,7 +108,6 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
             .get(building)
             .expect("building")
             .spawn_manager()
-            .as_ref()
             .expect("spawn manager");
         std::array::from_fn(|index| manager.slots()[index].spawn().expect("child"))
     };
@@ -122,8 +120,7 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
         .entities
         .get_mut(building)
         .expect("building")
-        .spawn_manager()
-        .as_mut()
+        .spawn_manager_mut_for_test()
         .expect("spawn manager")
         .set_target(Some(TargetKind::Entity(building)));
     children

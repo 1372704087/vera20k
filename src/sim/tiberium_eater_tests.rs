@@ -54,7 +54,7 @@ fn an_eater_takes_amount_per_cell_and_pays_cash() {
     let (mut sim, rules, id, owner) =
         scene("TiberiumEater.TransDelay=0\nTiberiumEater.AmountPerCell=2\n");
     let texts = std::cell::RefCell::new(Vec::new());
-    let mut observe = |_: &Simulation, _: &RuleSet, text: BountyText| {
+    let mut observe = |_: crate::sim::world::ClientWorld<'_>, _: &RuleSet, text: BountyText| {
         texts.borrow_mut().push(text);
     };
     sim.phobos_update_tiberium_eater(
@@ -86,7 +86,7 @@ fn cash_multiplier_scales_and_display_off_is_silent() {
          TiberiumEater.CashMultiplier=2.0\nTiberiumEater.Display=no\n",
     );
     let texts = std::cell::RefCell::new(Vec::new());
-    let mut observe = |_: &Simulation, _: &RuleSet, text: BountyText| {
+    let mut observe = |_: crate::sim::world::ClientWorld<'_>, _: &RuleSet, text: BountyText| {
         texts.borrow_mut().push(text);
     };
     sim.phobos_update_tiberium_eater(

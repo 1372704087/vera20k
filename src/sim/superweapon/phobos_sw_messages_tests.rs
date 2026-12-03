@@ -240,7 +240,7 @@ DisplayIncome=yes
     let refund = crate::sim::production::techno_refund(&sim.substrate.entities, &sim.interner, &sim.session, &sim.houses, &rules, id).expect("refund");
     assert!(refund > 0, "the type has a cost and the refund percent");
     let texts = std::cell::RefCell::new(Vec::new());
-    let mut observe = |_: &Simulation, _: &crate::rules::ruleset::RuleSet, text: BountyText| {
+    let mut observe = |_: crate::sim::world::ClientWorld<'_>, _: &crate::rules::ruleset::RuleSet, text: BountyText| {
         texts.borrow_mut().push(text);
     };
     let mut effects = FrameEffects::empty().with_bounty_text(&mut observe);

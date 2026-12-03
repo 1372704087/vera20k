@@ -2307,8 +2307,7 @@ Duration=100
             .entities
             .get_mut(id)
             .expect("live entity")
-            .cloak()
-            .as_mut()
+            .cloak_mut_for_test()
             .expect("Cloakable=yes carries the cloak runtime")
             .set_state_for_test(state);
     }

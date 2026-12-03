@@ -1512,6 +1512,9 @@ pub fn select_weapon_against_in_query<'a>(
         target,
         entities,
         terrain_objects,
+        None,
+        None,
+        None,
         overlays,
         binary_frame,
         interner,
@@ -1544,9 +1547,9 @@ pub(crate) fn select_weapon_index_against_in_query(
     target: Option<&TargetKind>,
     entities: &EntityStore,
     terrain_objects: &TerrainObjectStore,
-    occupancy: &crate::sim::occupancy::OccupancyGrid,
-    houses: &crate::sim::houses::Houses,
-    projectiles: &crate::sim::projectile::ProjectileStore,
+    occupancy: Option<&crate::sim::occupancy::OccupancyGrid>,
+    houses: Option<&crate::sim::houses::Houses>,
+    projectiles: Option<&crate::sim::projectile::ProjectileStore>,
     overlays: Option<&OverlayGrid>,
     binary_frame: u32,
     interner: &StringInterner,
@@ -1611,22 +1614,28 @@ pub(crate) fn select_weapon_index_against_in_query(
         )),
         None => None,
     };
-    let forced = phobos_force_weapon_index(
-        rules,
-        attacker_entity,
-        attacker_obj,
-        attacker,
-        target,
-        target_facts.as_ref(),
-        entities,
-        terrain_objects,
-        projectiles,
-        terrain,
-        interner,
-    );
+    // The Phobos selectors need the world's stores; a caller without them
+    // (the pure query wrappers) skips those hooks (recorded residual: no
+    // forced/multi/pick/gattling slot without `occupancy`/`houses`).
+    let forced = projectiles.and_then(|projectiles| {
+        phobos_force_weapon_index(
+            rules,
+            attacker_entity,
+            attacker_obj,
+            attacker,
+            target,
+            target_facts.as_ref(),
+            entities,
+            terrain_objects,
+            projectiles,
+            terrain,
+            interner,
+        )
+    });
     // Phobos `SelectMultiWeapon` at the same `0x6F3428` hook, after the forced
     // slot. Lazy: the ladder arms that return before the hook never ask it.
     let multi = || {
+        let (occupancy, houses) = (occupancy?, houses?);
         phobos_multi_weapon_index(
             rules,
             attacker_entity,
@@ -1648,6 +1657,7 @@ pub(crate) fn select_weapon_index_against_in_query(
     // earlier; lazy like `multi`. The stock hook passes slots 0/1 and the
     // multi-weapon fallback keys.
     let pick = || {
+        let (occupancy, houses) = (occupancy?, houses?);
         let settings = &attacker_obj.phobos_multi_weapon;
         let allow_fallback = !settings.no_secondary_weapon_fallback;
         let allow_aa_fallback = allow_fallback || settings.no_secondary_weapon_fallback_allow_aa;
@@ -1688,6 +1698,7 @@ pub(crate) fn select_weapon_index_against_in_query(
     // Phobos `TechnoClass_WhatWeaponShouldIUse_Gattling` at `0x6F3432`; lazy,
     // so only the gattling arm asks for it.
     let gattling = || {
+        let (occupancy, houses) = (occupancy?, houses?);
         phobos_gattling_weapon_index(
             rules,
             attacker_entity,

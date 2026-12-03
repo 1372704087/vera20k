@@ -1459,7 +1459,7 @@ pub fn can_fire_at_target_in_query(
     let Some(attacker_obj) = interner.object_type(attacker.type_ref(), rules) else {
         return false;
     };
-    let Some((index, _)) = combat_weapon::select_weapon_against_in_query(
+    let Some(index) = combat_weapon::select_weapon_index_against_in_query(
         rules,
         attacker,
         attacker_obj,
@@ -1467,6 +1467,9 @@ pub fn can_fire_at_target_in_query(
         selection_target,
         entities,
         terrain_objects,
+        world.map(|world| &world.substrate.occupancy),
+        world.map(|world| &world.houses),
+        world.map(|world| &*world.projectiles),
         overlays,
         binary_frame,
         interner,
@@ -2289,7 +2292,7 @@ fn in_range_at_slot(
     let index = if weapon_index >= 0 {
         weapon_index
     } else {
-        let Some((index, _)) = combat_weapon::select_weapon_against_in_query(
+        let Some(index) = combat_weapon::select_weapon_index_against_in_query(
             rules,
             attacker,
             attacker_obj,
@@ -2297,6 +2300,9 @@ fn in_range_at_slot(
             selection_target,
             &world.substrate.entities,
             &world.terrain_objects,
+            Some(&world.substrate.occupancy),
+            Some(&world.houses),
+            Some(&*world.projectiles),
             world.map.overlay_grid.as_ref(),
             world.session.binary_frame(),
             interner,

@@ -110,6 +110,12 @@ impl Simulation {
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) -> Result<bool, RuntimeOverlayError> {
+        // Phobos `AnimClass_AI_Early @ 0x423B95`
+        // (`Ext/Anim/Hooks.cpp:714-740`) runs before the stock AI's single
+        // instance read, so this visit sees the retype and new anchor.
+        if rules.phobos() && *self.firing_anim_update_count > 0 {
+            self.update_as_firing_anim(id, rules);
+        }
         // One read serves the visit's prefix and gates: most visits end at a
         // gate, and each step that may write the anim re-reads it (VERA-only,
         // results unchanged).
@@ -224,10 +230,11 @@ impl Simulation {
             // gate and compares instead: `GetContainedTiberiumValue() <=
             // abs(HideIfNoOre.Threshold)`. `wrapping_abs` keeps the native
             // two's-complement result for INT_MIN, where C++'s `abs` overflows.
-            #[cfg(feature = "phobos")]
-            let hidden = value <= config.hide_if_no_ore_threshold.wrapping_abs();
-            #[cfg(not(feature = "phobos"))]
-            let hidden = value == 0;
+            let hidden = if rules.phobos() {
+                value <= config.hide_if_no_ore_threshold.wrapping_abs()
+            } else {
+                value == 0
+            };
             self.substrate.set_anim_hidden(id, hidden);
         }
 

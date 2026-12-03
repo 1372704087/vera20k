@@ -79,6 +79,29 @@ impl Simulation {
         self.substrate.anims.iter()
     }
 
+    /// `0x6FF42B` marks the anim the muzzle block just built and counts it
+    /// into `FiringAnimUpdateCount`; the anim also holds it for its own AI.
+    pub(crate) fn attach_firing_anim(
+        &mut self,
+        id: AnimId,
+        state: crate::sim::anim_class::FiringAnimState,
+    ) {
+        if let Some(anim) = self.substrate.anims.get_mut(id) {
+            anim.set_firing_anim(state);
+            *self.firing_anim_update_count = self.firing_anim_update_count.saturating_add(1);
+        }
+    }
+
+    pub fn firing_anim_update_count(&self) -> u32 {
+        *self.firing_anim_update_count
+    }
+
+    pub(crate) fn release_firing_anim_count(&mut self, anim: &AnimObject) {
+        if anim.firing_anim().is_some() {
+            *self.firing_anim_update_count = self.firing_anim_update_count.saturating_sub(1);
+        }
+    }
+
     /// Phobos `AnimClass_DrawIt_Visibility @ 0x423061`
     /// (`Ext/Anim/Hooks.cpp:520-570`): VisibleTo and the cloaked-owner gate.
     pub fn anim_visibility_skipped(

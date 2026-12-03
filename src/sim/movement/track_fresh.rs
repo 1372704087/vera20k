@@ -1524,10 +1524,15 @@ fn publish_fresh_speed(
     let Some(terrain) = resolved_terrain else {
         return;
     };
-    let Some(strength) = entities
+    let Some((strength, damaged_speed)) = entities
         .get(id)
         .and_then(|actor| interner.object_type(actor.type_ref(), rules))
-        .map(|object| object.strength)
+        .map(|object| {
+            (
+                object.strength,
+                super::track_speed::damaged_speed_factor(object, rules),
+            )
+        })
     else {
         return;
     };
@@ -1536,15 +1541,16 @@ fn publish_fresh_speed(
         return;
     };
     super::track_speed::publish_fresh_track_target(
-        actor,
-        strength,
-        rules,
-        terrain,
-        path_grid,
-        &terrain_speed,
-        (cell.0 as u16, cell.1 as u16),
-        road,
-    );
+            actor,
+            strength,
+            rules,
+            terrain,
+            path_grid,
+            &terrain_speed,
+            (cell.0 as u16, cell.1 as u16),
+            road,
+            damaged_speed,
+        );
 }
 
 /// The live Destination (+34) that 0x4B3E89 reads and 0x4B39D6 / 0x4B3E8F

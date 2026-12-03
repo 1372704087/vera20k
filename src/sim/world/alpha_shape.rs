@@ -111,9 +111,25 @@ struct AlphaShape {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct AlphaShapes {
     shapes: VecDeque<AlphaShape>,
+    /// `0x48A444` sets and `0x48A47E` clears the light-flash mark a
+    /// `WH.Particle` system spawns its AlphaImage under (`0x48A444..0x48A47E`).
+    /// A transient register, not saved state: only a particle reveal inside
+    /// that window reads it. The mark travels with the shapes because the
+    /// ctor that reads it (`construct_unlimbo_alpha_shape`) receives the
+    /// shape vector, not the world.
+    #[serde(skip)]
+    particle_light_flash: bool,
 }
 
 impl AlphaShapes {
+    pub(crate) fn particle_light_flash(&self) -> bool {
+        self.particle_light_flash
+    }
+
+    pub(crate) fn set_particle_light_flash(&mut self, light_flash: bool) {
+        self.particle_light_flash = light_flash;
+    }
+
     /// The ctor `0x00420960`: append a shape of `image` for `object`. With
     /// Ares (`AlphaShapeClass_CTOR`), the object's earlier shape is
     /// destroyed first, so an object has at most one and a new one goes to
@@ -318,6 +334,17 @@ fn alpha_source<'r>(
 }
 
 impl Simulation {
+    /// The `0x48A444..0x48A47E` window a `WH.Particle` system runs in, read by
+    /// [`Self::unlimbo_particle_alpha_shape`] so each spawned particle keeps the
+    /// mark. The mark itself lives on [`AlphaShapes`], which the ctor receives.
+    pub(crate) fn set_particle_light_flash(&mut self, light_flash: bool) {
+        self.alpha_shapes.set_particle_light_flash(light_flash);
+    }
+
+    pub(crate) fn particle_light_flash(&self) -> bool {
+        self.alpha_shapes.particle_light_flash()
+    }
+
     /// The AlphaShapeClass block of `ObjectClass::Unlimbo`
     /// (`0x005F5045..0x005F5100`) for `object`, of `kind`, once its Unlimbo
     /// succeeded. The ctor's `DirtyScreenRect` has no port: the A plane
@@ -422,6 +449,7 @@ fn construct_unlimbo_alpha_shape(
         [x - width / 2, y - height / 2],
         source.image,
         rules.ares() && kind == ObjectKind::Anim,
+        kind == ObjectKind::Particle && alpha_shapes.particle_light_flash(),
         rules.ares(),
     );
 }
@@ -707,6 +735,7 @@ pub fn alpha_shape_draws<'a>(
             origin: shape.origin,
             image: &shape.image,
             frame: 0,
+            light_flash: shape.light_flash,
         };
         if !ares {
             return Some(draw);

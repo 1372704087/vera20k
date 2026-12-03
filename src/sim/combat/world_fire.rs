@@ -294,7 +294,10 @@ fn phobos_omni_fire_turn(
         object,
         &facts,
         Some(target),
-        world,
+        &world.substrate.entities,
+        &world.terrain_objects,
+        world.map.overlay_grid.as_ref(),
+        world.session.binary_frame(),
         &world.interner,
         world.resolved_terrain(),
         fog_enabled.then_some(&world.house_alliances),
@@ -314,7 +317,13 @@ fn phobos_omni_fire_turn(
     if crate::sim::movement::motion_query::is_moving_now(entity, speed, frame) {
         return None;
     }
-    let direction = crate::sim::movement::turret::facing_toward_target(entity, target, world)?;
+    let direction = crate::sim::movement::turret::facing_toward_target(
+        entity,
+        target,
+        &world.substrate.entities,
+        &world.terrain_objects,
+        world.resolved_terrain(),
+    )?;
     Some(OmniTurn {
         direction,
         weapon_index: index,
@@ -351,7 +360,18 @@ fn phobos_held_frame_fire_error(
         .object_type_in_category(snap.type_id, snap.category.into(), rules)?;
     Some(
         fire_error_world::FireSubject {
-            world,
+            occupancy: &world.substrate.occupancy,
+            entities: &world.substrate.entities,
+            voxel_anims: &world.substrate.voxel_anims,
+            interner: &world.interner,
+            terrain_objects: &world.terrain_objects,
+            session: &world.session,
+            alliances: &world.house_alliances,
+            active_wave_links: &world.active_wave_links,
+            houses: &world.houses,
+            terrain: world.map.resolved_terrain.as_ref(),
+            overlays: world.map.overlay_grid.as_ref(),
+            power_states: &world.power_states,
             rules,
             fog: fog_enabled.then(|| world.fog.fire_view(&world.house_alliances)),
             firer,
@@ -439,7 +459,6 @@ fn fire_remaining_burst_this_frame(
             let Some(next) = admit_attacker_fire(
                 world,
                 rules,
-                overlay_registry,
                 &admitted.snap,
                 fog_enabled,
                 binary_frame,
@@ -549,7 +568,7 @@ pub(crate) fn reset_phobos_delayed_fire_timer(world: &mut Simulation, rules: &Ru
         .map(|firer| firer.reset_phobos_delayed_fire())
         .flatten();
     if let Some(anim_id) = anim {
-        world.destroy_anim(anim_id, rules);
+        world.destroy_anim_with_context(anim_id, rules);
     }
 }
 
@@ -590,14 +609,21 @@ fn create_phobos_delayed_fire_anim(
     // `object_get_coords` because VERA has no shared
     // `TechnoClass::GetCenterCoords` centre-height owner.
     let coord = if weapon.phobos_delayed_fire_center_anim_on_firer {
-        object_get_coords(world, snap.stable_id).map(crate::sim::anim_class::AnimWorldCoord::from)
+        object_get_coords(
+            &world.substrate.entities,
+            &world.substrate.voxel_anims,
+            &world.terrain_objects,
+            world.resolved_terrain(),
+            snap.stable_id,
+        )
+        .map(crate::sim::anim_class::AnimWorldCoord::from)
     } else {
         let obj = world
             .interner
             .object_type_in_category(snap.type_id, snap.category.into(), rules);
         obj.map(|obj| {
             let source = super::fire_coord::FireSource {
-                tar_com: fireat_tarcom(world, snap),
+                tar_com: fireat_tarcom(&world.substrate.entities, snap),
                 flh_override: weapon
                     .phobos_delayed_fire_anim_offset
                     .map(crate::rules::flh::Flh::from),
@@ -605,7 +631,11 @@ fn create_phobos_delayed_fire_anim(
                 ..super::fire_coord::FireSource::from(snap)
             };
             super::fire_coord::fire_coordinate(
-                world,
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.resolved_terrain(),
+                world.session.binary_frame(),
                 rules,
                 &source,
                 obj,
@@ -894,6 +924,10 @@ fn admit_attacker_fire<'r>(
             world.map.resolved_terrain.as_ref(),
         )
         .map(|(trx, try_, tsx, tsy)| (trx, try_, tsx, tsy, 1i32, snap.type_id)),
+        // A Bullet target is a point in the world, not a damageable object:
+        // the interceptor's own health write is handled at the shot's tail.
+        TargetKind::Bullet(id) => super::attack_target::bullet_target_coords(&world.projectiles, id)
+            .map(|(trx, try_, tsx, tsy)| (trx, try_, tsx, tsy, 1i32, snap.type_id)),
     };
 
     let (target_rx, target_ry, target_sub_x, target_sub_y, target_type_ref) = match target_data {
@@ -1634,6 +1668,10 @@ fn admit_attacker_fire<'r>(
                     &world.terrain_objects,
                     world.map.resolved_terrain.as_ref(),
                 )?,
+                snap.type_id,
+            ),
+            TargetKind::Bullet(id) => (
+                super::attack_target::bullet_target_coords(&world.projectiles, id)?,
                 snap.type_id,
             ),
         }
@@ -3131,9 +3169,12 @@ pub(super) fn emit_admitted_fire(
         let firer_level = firer
             .map(|entity| {
                 i32::from(
-                    world
-                        .terrain_cell_level(entity.position.rx(), entity.position.ry())
-                        .unwrap_or(0),
+                    crate::sim::world::terrain_cell_level(
+                        world.resolved_terrain(),
+                        entity.position.rx(),
+                        entity.position.ry(),
+                    )
+                    .unwrap_or(0),
                 )
             })
             .unwrap_or(0);
@@ -3280,8 +3321,8 @@ pub(super) fn emit_admitted_fire(
         &world.substrate.entities,
         &world.houses,
         rules,
-        &world.interner,
         snap,
+        &world.interner,
         obj,
         is_garrison,
     );
@@ -4585,7 +4626,13 @@ fn phobos_area_fire_random_cell(
     } else {
         ((leptons as f64) / 256.0 + 0.99) as usize
     };
-    let base = object_get_coords(world, firer)
+    let base = object_get_coords(
+        &world.substrate.entities,
+        &world.substrate.voxel_anims,
+        &world.terrain_objects,
+        world.resolved_terrain(),
+        firer,
+    )
         .and_then(|coord| crate::sim::deploy::packed_map_cell(world.resolved_terrain(), coord.x, coord.y))?;
     let offsets: Vec<_> = crate::sim::cell_rect::cell_spread_offsets(spread).collect();
     if offsets.is_empty() {
@@ -4673,7 +4720,7 @@ fn phobos_area_fire_cell_gate(
         .and_then(|cell| crate::rules::terrain_rules::LandType::from_index(cell.land_type));
     let techno_content = explicit_empty.then(|| {
         matches!(
-            crate::sim::world::native_cell_content(&world.occupancy, &world.terrain_objects, world.resolved_terrain(), cell).next(),
+            crate::sim::world::native_cell_content(&world.substrate.occupancy, &world.terrain_objects, world.resolved_terrain(), cell).next(),
             Some(crate::sim::occupancy::CellObjectMember::Entity(_))
         )
     });
@@ -4685,7 +4732,7 @@ fn phobos_area_fire_cell_gate(
     ) {
         return false;
     }
-    for member in crate::sim::world::native_cell_content(&world.occupancy, &world.terrain_objects, world.resolved_terrain(), cell) {
+    for member in crate::sim::world::native_cell_content(&world.substrate.occupancy, &world.terrain_objects, world.resolved_terrain(), cell) {
         let crate::sim::occupancy::CellObjectMember::Entity(id) = member else {
             continue;
         };
@@ -5225,12 +5272,28 @@ pub(crate) fn visit_fire(
     // A visit that holds no target emits nothing, so the boundary below
     // would commit empty slices: it ends here (VERA-only, results unchanged).
     // The bookkeeping lists are not sliced; each firing visit empties them.
-    if visit_without_target(world, &visit, rules, run.effects()) {
+    if visit_without_target(
+        &mut world.substrate.entities,
+        &world.interner,
+        &world.terrain_objects,
+        &world.session,
+        &mut world.main_rng,
+        &world.fog,
+        &world.house_alliances,
+        &mut world.sound_events,
+        &world.houses,
+        world.map.resolved_terrain.as_ref(),
+        &world.super_weapons,
+        &visit,
+        rules,
+        run.effects(),
+    ) {
         debug_assert!(emit.spawn_target_updates.is_empty() && emit.drain_links.is_empty());
         return;
     }
     let boundary = FireCommitBoundary::capture(emit);
     let remove_start = emit.remove_attack.len();
+    let facing_start = emit.unit_facing.len();
     let mut unit_tail = None;
     let mut infantry_tail = None;
     let fog_enabled = fog_enabled_in(&world.receiver_fixture);
@@ -5487,7 +5550,14 @@ pub(crate) fn visit_fire(
         );
         world.apply_call_follow_ups(rules, run.effects());
     }
-    if let Some((id, fire_error, fire_hull)) = unit_tail {
+    if let Some((id, fire_error)) = unit_tail {
+        // The visit's own facing emission is the hull destination its facing
+        // refusal asked for; the tail applies it and consumes the entry.
+        let fire_hull = if emit.unit_facing.len() > facing_start {
+            emit.unit_facing.pop().and_then(|facing| facing.hull_destination)
+        } else {
+            None
+        };
         unit_fire_tail(
             &mut world.substrate.entities,
             &world.interner,
@@ -6327,7 +6397,10 @@ fn phobos_unit_fire_up_skips(
         obj,
         &facts,
         Some(&snap.target),
-        world,
+        &world.substrate.entities,
+        &world.terrain_objects,
+        world.map.overlay_grid.as_ref(),
+        world.session.binary_frame(),
         &world.interner,
         world.resolved_terrain(),
         fog_enabled.then_some(&world.house_alliances),

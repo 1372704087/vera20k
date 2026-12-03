@@ -61,7 +61,11 @@ pub(super) fn emit(
     if warheads.is_empty() {
         return;
     }
-    let source_house = detonation_source_house(world, detonation);
+    let source_house = detonation_source_house(
+        &world.substrate.entities,
+        &world.projectiles,
+        detonation,
+    );
     let target_id = match detonation.target {
         ProjectileTarget::Entity(id) => Some(id),
         _ => None,

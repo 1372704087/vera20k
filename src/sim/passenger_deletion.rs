@@ -370,7 +370,12 @@ fn delete_passenger(
     }
     let attacker = (!settings.dont_score).then_some(transport);
     let mut context = crate::sim::world::UninitContext::new(rules).with_effects(effects);
-    sim.kill_passengers(poor_guy, attacker, context.reborrow());
+    crate::sim::world::crash::kill_passengers(
+        &mut sim.substrate.call_follow_ups,
+        poor_guy,
+        attacker,
+        context.reborrow(),
+    );
     sim.record_kill_and_uninit(poor_guy, attacker, context);
     // `Body.Update.cpp:422-427`: a building transport with an ExtraPower
     // addend marks its House for the next power reassessment.

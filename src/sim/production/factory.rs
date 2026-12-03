@@ -732,7 +732,16 @@ pub fn tooltip_build_time(
     owner: InternedId,
     obj: &ObjectType,
 ) -> i32 {
-    object_time_to_build(sim, rules, owner, obj).max(54)
+    object_time_to_build(
+        &sim.interner,
+        &sim.houses,
+        &sim.power_states,
+        &sim.production.live_rules(),
+        rules,
+        owner,
+        obj,
+    )
+    .max(54)
 }
 
 /// `TechnoClass::Time_To_Build @ 0x006F47A0` for `owner` building `obj`:

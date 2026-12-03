@@ -77,6 +77,7 @@ use crate::sim::world::TypeTechLevels;
 use crate::sim::world::civilian_side_house;
 use crate::sim::world::gated::DebugTools;
 use crate::util::native_x87::MaskedX87Chop53;
+use crate::sim::timer::PAUSED_START_FRAME;
 
 /// The AI trigger weight that takes precedence (`0x006F0C72`): once one
 /// qualifies, only triggers of this weight compete.

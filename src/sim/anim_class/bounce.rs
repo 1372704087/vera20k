@@ -707,6 +707,16 @@ fn anim_landing_tiberium(
                 (position.x / 256).wrapping_add(dx) as u16,
                 (position.y / 256).wrapping_add(dy) as u16,
             );
+            let base = config
+                .tiberium_spawn_type
+                .as_deref()
+                .and_then(|name| registry.id_for_name(name));
+            let ramp_type_allows = base.is_some_and(|id| {
+                crate::sim::tiberium::tiberium_type_allows_ramps(
+                    rules,
+                    crate::rules::tiberium_type::TiberiumTypeId(id),
+                )
+            });
             let admitted = {
                 let (Some(terrain), Some(grid)) =
                     (map.resolved_terrain.as_ref(), map.overlay_grid.as_ref())
@@ -722,11 +732,12 @@ fn anim_landing_tiberium(
                     terrain_objects.cell_index(),
                 );
                 crate::sim::tiberium::admit_new_tiberium_target(
-                    grid,
-                    terrain_objects.spawning_cells(),
-                    NewTiberiumAdmission::runtime(terrain, objects),
-                    cell,
-                )
+                        grid,
+                        terrain_objects.spawning_cells(),
+                        NewTiberiumAdmission::runtime(terrain, objects),
+                        cell,
+                        ramp_type_allows,
+                    )
             };
             let Some(cell) = admitted else {
                 continue;

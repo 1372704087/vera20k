@@ -334,7 +334,6 @@ impl Simulation {
             ares_tunnels: Default::default(),
             ion_blasts: Forked::new(Default::default()),
             alpha_shapes: Default::default(),
-            particle_light_flash: Forked::new(false),
             firing_anim_update_count: Forked::new(0),
             terrain_speed_config: Forked::new(terrain_speed::TerrainSpeedConfig::default()),
             input_delay_ticks: Forked::new(u64::from(

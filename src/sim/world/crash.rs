@@ -72,6 +72,7 @@ use crate::sim::world::lifecycle::object_placement_scope_active;
 use crate::sim::world::lifecycle::unmark_entity_remove;
 use crate::sim::world::sim_map_services::map_cell_in_bounds;
 use crate::sim::world::sim_object_admission::construct_projectile;
+use crate::util::native_x87::NativeF32Bits;
 
 /// `0x007E9280`, the spread of the sideways spin rate.
 const SIDEWAYS_SPREAD: NativeF64Bits = NativeF64Bits::from_bits(0x3fc3_3333_3333_3333);

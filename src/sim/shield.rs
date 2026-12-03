@@ -1472,7 +1472,7 @@ pub(crate) fn tick(
         // a fresh one through their `!HasStarted` failsafe.
         if state.hp <= 0 {
             state.timers.respawn.resume_if_paused(frame);
-            respawn(&mut state, ty, frame);
+            respawn(&mut state, ty, frame, &context, &mut emissions);
             self_healing(&mut state, ty, frame);
         } else {
             state.timers.self_healing.resume_if_paused(frame);

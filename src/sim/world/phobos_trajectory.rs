@@ -325,7 +325,12 @@ impl Simulation {
             }
             state.current_burst = firer.seldom.weapon_burst.index();
             state.firepower_mult = NativeF64Bits::from_bits(
-                crate::sim::combat::crit::current_firepower_multiplier(self, rules, firer)
+                crate::sim::combat::crit::current_firepower_multiplier(
+                    &self.interner,
+                    &self.houses,
+                    rules,
+                    firer,
+                )
                     .to_bits(),
             );
             if t.mirror_coord && state.current_burst % 2 == 1 {

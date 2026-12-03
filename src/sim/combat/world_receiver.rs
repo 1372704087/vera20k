@@ -3620,6 +3620,9 @@ fn continue_area_damage(
     if let Some(ice) = ice {
         world.finish_explosion_ice(ice, rules, overlay_registry);
     }
+    // `0x48A47E` puts the outer light-flash mark back after the immediate
+    // child: only the reveal window marks particles as light flashes.
+    world.set_particle_light_flash(outer_light_flash);
     death
 }
 
@@ -3882,7 +3885,7 @@ fn detonate_on_all_map_objects(
         return false;
     }
     use crate::rules::phobos_crit::AffectedTarget;
-    let owner = detonation_source_house(world, detonation);
+    let owner = detonation_source_house(&world.substrate.entities, &world.projectiles, detonation);
     let walks = [
         (AffectedTarget::AIRCRAFT, EntityCategory::Aircraft),
         (AffectedTarget::BUILDING, EntityCategory::Structure),
@@ -4309,7 +4312,11 @@ fn emit_detonation_receivers<'r>(
             warhead,
             detonation.payload.warhead,
             detonation.source_id,
-            detonation_source_house(world, detonation),
+            detonation_source_house(
+                &world.substrate.entities,
+                &world.projectiles,
+                detonation,
+            ),
             detonation.impact,
             match detonation.target {
                 ProjectileTarget::Entity(id) => Some(id),
@@ -4774,9 +4781,12 @@ impl crate::sim::voxel_anim::ShpDebrisHost for WarheadDebrisHost<'_, '_> {
             &mut *self.dirty_cells,
             &mut *self.alpha_shapes,
             self.rules,
-            name.map(String::as_str),
+            self.rules
+                .general
+                .metallic_debris
+                .get(index)
+                .map(String::as_str),
             coord,
-            self.owner_house,
             self.anims,
         )
     }

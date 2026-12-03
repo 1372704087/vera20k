@@ -2536,7 +2536,13 @@ impl Simulation {
                 .unwrap_or_default()
             {
                 crate::rules::phobos_slave::SlaveChangeOwnerType::Suicide => {
-                    self.slave_dies_unfreed(slave, rules, registry, frame_effects);
+                    crate::sim::slave_manager::slave_dies_unfreed(
+                        &self.substrate.entities,
+                        slave,
+                        rules,
+                        registry,
+                        frame_effects,
+                    );
                     continue;
                 }
                 crate::rules::phobos_slave::SlaveChangeOwnerType::Master => self

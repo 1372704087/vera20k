@@ -991,7 +991,7 @@ pub(crate) fn dispatch_foot_mission(
         // arm ends at the FootClass Mission_Unload stub (`0x4DA2B0`).
         (EntityCategory::Unit, Some(MissionType::Unload))
             if sim.substrate.entities.get(id).is_some_and(|entity| {
-                crate::sim::deploy::phobos_unload_skips_passengers(sim, entity, rules)
+                crate::sim::deploy::phobos_unload_skips_passengers(&sim.interner, entity, rules)
             }) =>
         {
             MissionHandlerEvaluation::cadence(crate::sim::mission::MISSION_STUB_FRAMES)

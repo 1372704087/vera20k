@@ -768,7 +768,7 @@ impl Simulation {
                 // TechnoClass::Init (hook 0x6F42F7) runs before the map
                 // readers below (`BuildingClass::ReadFromINI 0x0044FB5B`).
                 if rules.phobos() {
-                    sim.phobos_initialize_state(
+                    self.phobos_initialize_state(
                         &mut ge,
                         authored_health::map_object_type(map_ent.category, &map_ent.type_id, rules),
                         rules,

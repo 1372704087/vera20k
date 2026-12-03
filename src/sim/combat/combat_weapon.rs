@@ -724,7 +724,15 @@ pub(crate) fn weapon_index_against_wall(
     let ae_forbids = |weapon: Option<&crate::rules::weapon_type::WeaponType>| {
         weapon.is_some_and(|weapon| {
             weapon.attach_effect_check_on_firer
-                && !world.weapon_attach_effects_allow(weapon, None, Some(entity), rules)
+                && !crate::sim::attach_effect::combat::weapon_attach_effects_allow(
+                    &world.interner,
+                    &world.house_alliances,
+                    &world.houses,
+                    weapon,
+                    None,
+                    Some(entity),
+                    rules,
+                )
         })
     };
     // Phobos `TechnoExt::CanFireNoAmmoWeapon(pThis, 1)`: only a type with

@@ -1093,7 +1093,7 @@ impl Simulation {
                 &mut self.map.smudge_grid,
                 &mut self.dirty_cells,
                 &mut self.alpha_shapes,
-                warp_away,
+                &warp_away,
                 location,
                 None,
                 rules,
@@ -2101,7 +2101,7 @@ fn warp_foot_sparkle(
         return;
     };
     if !(entity.is_warped_out() || entity.is_warping_in())
-        || !sparkle_frame(session.binary_frame(), 0)
+        || !sparkle_frame(session.binary_frame(), 0, sparkle_delay(rules))
     {
         return;
     }
@@ -2178,11 +2178,12 @@ fn temporal_building_sparkle(
         return;
     };
     let frame = session.binary_frame();
+    let delay = sparkle_delay(rules);
     let location = location_coord(entity);
     let name = &rules.general.chrono_sparkle1.name;
     let ports = object.max_number_occupants;
     if ports == 0 {
-        if sparkle_frame(frame, 0) {
+        if sparkle_frame(frame, 0, delay) {
             spawn_once_anim(
                 object_placement_scope_depth,
                 substrate,
@@ -2212,7 +2213,7 @@ fn temporal_building_sparkle(
         return;
     }
     for port in 0..ports {
-        if !sparkle_frame(frame, port) {
+        if !sparkle_frame(frame, port, delay) {
             continue;
         }
         if let Some(coord) =

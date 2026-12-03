@@ -18,6 +18,7 @@ use crate::sim::movement::ground_pose::{building_render_order_parts, position_wo
 use crate::sim::terrain_object::TerrainObjectStore;
 use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::display_layers::DisplayLayers;
+use crate::sim::movement::locomotor::MovementLayer;
 
 /// `ILocomotion::In_Which_Layer`'s Underground answer, cached on the active
 /// locomotor (`MovementLayer::Underground`, which VERA's `LocomotorState`

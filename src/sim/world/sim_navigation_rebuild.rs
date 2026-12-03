@@ -978,12 +978,13 @@ pub(crate) fn apply_wall_damage(
         playfield_bounds,
     };
     let _ = damage_wall_overlay_with_runtime_host(
-        grid,
-        overlay_registry,
-        resolved_terrain.as_mut(),
-        target,
-        damage,
-        &mut *rng,
-        Some(&mut host),
-    );
+            grid,
+            overlay_registry,
+            resolved_terrain.as_mut(),
+            target,
+            damage,
+            200,
+            rng,
+            Some(&mut host),
+        );
 }

@@ -715,6 +715,48 @@ impl Simulation {
     pub fn is_object_cloaked(&self, id: u64) -> bool {
         is_object_cloaked(&self.substrate.entities, id)
     }
+
+    /// Phobos `TechnoClass_AllowedToRetaliate_AttackMindControlledDelay`
+    /// (`Ext/Techno/Hooks.Misc.cpp:621-629`): a mind-controlled victim's
+    /// original owner is shielded from the retaliation of its allies for the
+    /// configured delay window; a berserk retaliator is never shielded.
+    pub(crate) fn can_attack_mind_controlled(
+        &self,
+        controlled_id: u64,
+        retaliator_id: u64,
+    ) -> bool {
+        let Some(controlled) = self.substrate.entities.get(controlled_id) else {
+            return true;
+        };
+        let Some(controller_id) = controlled.seldom.mind_control.controller else {
+            return true;
+        };
+        let Some(retaliator) = self.substrate.entities.get(retaliator_id) else {
+            return true;
+        };
+        if retaliator.berserk.is_active() {
+            return true;
+        }
+        let Some(original_owner) = self
+            .substrate
+            .entities
+            .get(controller_id)
+            .and_then(|controller| controller.capture_manager.as_ref())
+            .and_then(|manager| manager.original_owner(controlled_id))
+        else {
+            return true;
+        };
+        if !crate::sim::combat::combat_weapon::is_ally_by_object(
+            Some(&self.house_alliances),
+            &self.interner,
+            retaliator.owner(),
+            original_owner,
+        ) {
+            return true;
+        }
+        controlled.seldom.phobos_be_controlled_threat_frame <= self.session.binary_frame() as i32
+    }
+
 }
 
 /// Whether `id`'s cloak is active (state 1..3), for draw consumers that

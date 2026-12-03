@@ -1396,6 +1396,32 @@ pub struct Simulation {
     /// Not a [`Forked`] field: a live module instance cannot be copied, so a
     /// turn run on a fork of the world must not call a module.
     pub(crate) ext_modules: crate::sim::ext_modules::ExtModules,
+    /// Phobos `ScenarioExt::Global()->FallingDownTracker`
+    /// (`Ext/Techno/Hooks.cpp:1654-1702`, hooks `0x5F4160`, `0x5F5965`,
+    /// `0x5F3F86`): Technos that started a bomb fall or a paradrop, in
+    /// `AddUnique` order. A derived targeting cache: not saved or hashed.
+    /// Live membership is `is_falling_down`; the scan filters ended falls.
+    #[serde(skip, default)]
+    pub(crate) phobos_falling_down: Forked<Vec<u64>>,
+    /// Phobos `ScenarioExt::AutoDeathObjects`
+    /// (`Ext/Scenario/Body.cpp:101-134`): Technos whose type sets
+    /// `AutoDeath.Behavior=` and which Ares creates into limbo, in
+    /// `RegisterAutoDeath` order. Saved with the scenario and hashed; the
+    /// per-frame sweep (`UpdateAutoDeathObjectsInLimbo`) is the only visit a
+    /// limboed object gets. See `sim::auto_death`.
+    #[serde(default)]
+    pub(crate) auto_death_objects: Forked<Vec<u64>>,
+    /// Phobos `WarheadTypeExt::WasDetonatedOnAllMapObjects`: the reentrancy
+    /// guard for the `0x4690C1` whole-map pass, held per warhead type. Set and
+    /// cleared inside one synchronous detonation; never set between frames.
+    #[serde(default)]
+    pub(crate) phobos_all_map_detonation_active: Forked<Option<InternedId>>,
+    /// `ScenarioExt::Global()->FiringAnimUpdateCount`
+    /// (`Ext/Anim/Body.cpp:25`, `Hooks.cpp:731`): how many anims still owe a
+    /// per-frame `UpdateAsFiringAnim`. Saved with the scenario
+    /// (`Ext/Scenario/Body.cpp:195`).
+    #[serde(default)]
+    pub(crate) firing_anim_update_count: Forked<u32>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

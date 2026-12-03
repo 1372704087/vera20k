@@ -208,7 +208,10 @@ fn scatter_unload_neighbours(
                     .is_allied(&sim.interner, owner, object.owner())
             });
         if allied {
-            let _ = sim.scatter_cell_objects(
+            let _ = crate::sim::movement::scatter::scatter_cell_objects(
+                &sim.substrate.occupancy,
+                &sim.substrate.entities,
+                &mut sim.substrate.call_follow_ups,
                 cell,
                 layer,
                 Some(source),
@@ -1623,7 +1626,12 @@ pub(crate) fn unit_mission_unload(
                     .object_type(entity.type_ref(), rules)
                     .is_some_and(|object| object.amphibious_unload(rules));
                 let (speed_type, movement_zone) = if amphibious_unload {
-                    first_passenger_type(sim, rules, entity)
+                    first_passenger_type(
+                        &sim.substrate.entities,
+                        &sim.interner,
+                        rules,
+                        entity,
+                    )
                         .map_or((SpeedType::Wheel, MovementZone::Normal), |passenger| {
                             (passenger.speed_type, passenger.movement_zone)
                         })

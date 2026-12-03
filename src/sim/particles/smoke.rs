@@ -20,6 +20,22 @@ use crate::sim::world::particle_rng;
 use crate::util::native_x87::{MaskedX87Chop53 as X87, MaskedX87Ordering, NativeF32Bits};
 use glam::IVec3;
 
+/// 62F1F3..62F218: the spawn accumulator (`+0xE8`) read as `timer` gains
+/// Slowdown. The cutoff compares the UNSTORED sum: it can exceed the cutoff
+/// although the chopped binary32 result equals the cutoff exactly.
+fn advance_spawn_timer(
+    sys: &mut super::ParticleSystem,
+    pst: &crate::rules::particle_type::ParticleSystemType,
+    timer: NativeF32Bits,
+) {
+    let sum = X87::add(X87::load_f32(timer), X87::load_f32(pst.slowdown));
+    sys.spawn_timer = X87::store_f32_masked_chop(sum);
+    if X87::compare(sum, X87::load_f32(pst.spawn_cutoff)) == MaskedX87Ordering::Greater {
+        sys.done_spawning = true;
+    }
+}
+
+
 pub(super) fn tick_system(sim: &mut Simulation, rules: &RuleSet, id: u64) {
     let Some(sys) = sim.particle_systems().get(id) else {
         return;
@@ -104,6 +120,7 @@ pub(super) fn tick_system(sim: &mut Simulation, rules: &RuleSet, id: u64) {
     };
     //62EDE0 freezes the reverse walk's initial index: newly appended children
     //wait for their next AI visit; parent removal follows both births/fades.
+    let count = sys.particles.len();
     let mut index = count;
     while let Some(p) = super::system_ai::next_marked_child(
         &mut sim.substrate.particle_systems,
@@ -116,7 +133,7 @@ pub(super) fn tick_system(sim: &mut Simulation, rules: &RuleSet, id: u64) {
     ) {
         let pt = rules.particle_type(p.type_id);
         if !p.marked_for_deletion {
-            super::system_ai::move_dispatch(&mut p, sim, rules);
+            super::system_ai::move_dispatch(&mut p, sim.map.resolved_terrain.as_ref(), &sim.map.shared_cell_dummy, sim.session.binary_frame(), rules);
             sim.substrate
                 .particle_systems
                 .commit_particle_tick(id, index, p);

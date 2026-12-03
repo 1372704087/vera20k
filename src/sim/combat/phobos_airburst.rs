@@ -1167,7 +1167,11 @@ pub(super) fn admit_firing_effects(
                 None
             } else {
                 super::laser::build_track(
-                    world,
+                    &world.substrate.entities,
+                    &world.interner,
+                    &world.terrain_objects,
+                    &world.session,
+                    world.resolved_terrain(),
                     rules,
                     source_id,
                     target,

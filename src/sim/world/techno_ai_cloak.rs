@@ -1363,3 +1363,30 @@ mod range_tests;
 #[cfg(all(test, tests_sim_world_techno))]
 #[path = "techno_cloak_range_oracle_tests.rs"]
 mod range_oracle_tests;
+
+impl Simulation {
+    /// `AnimExt::AttachToObject`-style detach for cloak entry
+    /// (`Ext/Techno/Hooks.Cloak.cpp`): cloak drops the anims of this owner
+    /// whose type has `DetachOnCloak=` (default true).
+    pub(crate) fn detach_attached_anims_for_cloak(&mut self, owner_id: u64, rules: &RuleSet) {
+        let ids: Vec<_> = self
+            .anims()
+            .filter(|(_, anim)| anim.owner_entity() == Some(owner_id))
+            .filter(|(_, anim)| {
+                let name = self.interner.resolve(anim.type_id());
+                crate::sim::anim_class::anim_type_detach_on_cloak(rules, name)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for id in ids {
+            crate::sim::anim_class::detach_anim_from_owner(
+                &mut self.substrate,
+                &self.interner,
+                &mut self.terrain_objects,
+                self.map.resolved_terrain.as_ref(),
+                id,
+                rules,
+            );
+        }
+    }
+}

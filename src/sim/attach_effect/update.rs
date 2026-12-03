@@ -39,6 +39,8 @@ use crate::sim::world::FrameChannel;
 use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::SimSoundEvent;
 use crate::sim::world::gated::LifecycleTestEvents;
+use crate::sim::attach_effect::range_modifier_source;
+use crate::sim::attach_effect::range_with_attach_effects;
 
 /// The per-frame target facts `AttachEffectClass::ShouldBeDiscardedNow`
 /// reads.

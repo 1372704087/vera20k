@@ -398,11 +398,13 @@ fn hover_foot_speed(
         return 0;
     };
     super::super::foot_speed::owner_current_speed(
-        entity,
-        interner.object_type(entity.type_ref(), rules),
-        rules.general.veteran_speed,
-        houses,
-    )
+            entity,
+            interner.object_type(entity.type_ref(), rules),
+            rules,
+            interner,
+            rules.general.veteran_speed,
+            houses,
+        )
 }
 
 impl Simulation {

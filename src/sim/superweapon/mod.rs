@@ -3114,7 +3114,7 @@ fn finish_ares_launch(
         .map_or(F::NONE, |sw| sw.kind.ares_flags());
     // 100226D0 counts the fired Super's shot before the PostClick switch.
     if let Some(instance) = super_weapons.instance_mut(&owner, &typ) {
-        instance.record_ares_launch(frame);
+        instance.record_launch(frame);
     }
     let data = ares_launch_data_type(interner, &*houses, &*super_weapons, rules, owner, typ);
     let recheck = super_weapons

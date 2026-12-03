@@ -710,6 +710,148 @@ impl Simulation {
             world_coord,
         )
     }
+
+    /// `SetAnimOwnerHouseKind(..., false, true)` tail the combat producer
+    /// `SetAnimOwnerObject` (native `ownedObject=true`). RESIDUAL: a
+    /// `MakeInfantry=`/`CreateUnit=` type re-selects its own owner kind here;
+    /// this owner keeps the invoker House, like the existing combat producer.
+    /// `invoker` is `CreateRandomAnim`'s `pTechno` under its `invoker` flag
+    /// (the same object may or may not also be the `ownedObject`).
+    pub(crate) fn spawn_owned_anim(
+        &mut self,
+        rules: &RuleSet,
+        type_name: InternedId,
+        world_coord: AnimWorldCoord,
+        owner_house: InternedId,
+        owner_object: Option<u64>,
+        invoker: Option<u64>,
+    ) -> Option<AnimId> {
+        let (rx, ry, sub_x, sub_y, z) = world_coord.to_cell_sub_z();
+        let descriptor = AnimClassSpawnDescriptor {
+            draw_flags: 0x600,
+            owner: owner_object,
+            ..AnimClassSpawnDescriptor::new(type_name, rx, ry, sub_x, sub_y, z)
+        };
+        let id = self
+            .spawn_anim_at_world(rules, descriptor, world_coord)
+            .ok()?;
+        self.install_anim_owner_house(rules, type_name, id, owner_house);
+        if let Some(invoker) = invoker {
+            self.substrate
+                .set_anim_invoker(id, Some(invoker), Some(owner_house));
+        }
+        Some(id)
+    }
+
+    /// Phobos `VoxelAnimClass_AI_Trailer @ 0x74A70E`
+    /// (`Ext/VoxelAnim/Hooks.cpp:47-67`): `GameCreate<AnimClass>(TrailerAnim,
+    /// Location, 1, 1)` then `SetAnimOwnerHouseKind(OwnerHouse, nullptr,
+    /// false, true)`. A null owner house leaves the anim unowned, as the
+    /// default kind does.
+    ///
+    /// RESIDUAL: a `MakeInfantry=`/`CreateUnit=` trailer type re-selects its
+    /// own owner kind in native, as [`Self::spawn_owned_anim`] records; this
+    /// keeps the invoker house like the combat producer.
+    pub(crate) fn spawn_trailer_anim(
+        &mut self,
+        rules: &RuleSet,
+        type_name: InternedId,
+        world_coord: AnimWorldCoord,
+        owner_house: Option<InternedId>,
+    ) -> Option<AnimId> {
+        let (rx, ry, sub_x, sub_y, z) = world_coord.to_cell_sub_z();
+        let descriptor = AnimClassSpawnDescriptor {
+            delay: 1,
+            draw_flags: TRAILER_DRAW_FLAGS,
+            ..AnimClassSpawnDescriptor::new(type_name, rx, ry, sub_x, sub_y, z)
+        };
+        let id = self
+            .spawn_anim_at_world(rules, descriptor, world_coord)
+            .ok()?;
+        if let Some(house) = owner_house {
+            self.install_anim_owner_house(rules, type_name, id, house);
+        }
+        Some(id)
+    }
+
+    /// `AnimExt::CreateRandomAnim`'s name/random half
+    /// (`Ext/Anim/Body.cpp:407-432`), shared by the Phobos consumers: an
+    /// unresolvable `ValueableVector<AnimTypeClass*>` token never reached the
+    /// native vector, so only names with a type take part in
+    /// `RandomRanged(0, size - 1)`; an empty list draws nothing.
+    pub(crate) fn resolve_random_anim_name<'n>(
+        &mut self,
+        rules: &RuleSet,
+        names: &'n [String],
+    ) -> Option<&'n str> {
+        let anims: Vec<&str> = names
+            .iter()
+            .map(String::as_str)
+            .filter(|name| rules.has_anim_type(name))
+            .collect();
+        if anims.is_empty() {
+            return None;
+        }
+        let pick = self
+            .scenario_rng
+            .next_range_i32_inclusive(0, anims.len() as i32 - 1) as usize;
+        Some(anims[pick])
+    }
+
+    /// [`Self::resolve_random_anim_name`] plus construction with the owner
+    /// house and owner object.
+    pub(crate) fn spawn_random_owned_anim(
+        &mut self,
+        rules: &RuleSet,
+        names: &[String],
+        world_coord: AnimWorldCoord,
+        owner_house: InternedId,
+        owner_object: Option<u64>,
+        invoker: Option<u64>,
+    ) -> Option<AnimId> {
+        let name = self.resolve_random_anim_name(rules, names)?;
+        let type_name = self.interner.intern(name);
+        self.spawn_owned_anim(
+            rules,
+            type_name,
+            world_coord,
+            owner_house,
+            owner_object,
+            invoker,
+        )
+    }
+
+    /// `AnimExt::SetAnimOwnerHouseKind(anim, house, None, false, true)`'s
+    /// post-construction tail: install the owner House and, for a
+    /// `MakeInfantry=` or remapping `CreateUnit=` type, its light conversion.
+    pub(crate) fn install_anim_owner_house(
+        &mut self,
+        rules: &RuleSet,
+        type_name: InternedId,
+        id: AnimId,
+        owner_house: InternedId,
+    ) {
+        self.substrate.set_anim_owner_house(id, owner_house);
+        let remaps = self.interner.resolve(type_name);
+        let remaps = rules
+            .art()
+            .anim_runtime_config(remaps)
+            .is_some_and(|config| {
+                config.make_infantry > -1
+                    || (rules.phobos()
+                        && config
+                            .phobos_create_unit
+                            .as_ref()
+                            .is_some_and(|settings| settings.remap_anim))
+            });
+        let defeated = self
+            .houses
+            .get(&owner_house)
+            .is_some_and(|state| state.is_defeated());
+        if remaps && !defeated {
+            self.substrate.anims.set_anim_house_remap(id, owner_house);
+        }
+    }
 }
 
 pub fn spawn_anim_at_world(

@@ -1299,3 +1299,86 @@ mod canopy_tests {
         );
     }
 }
+
+impl Simulation {
+    /// Phobos `FootClass::LandingCellVerdict` gate used by
+    /// `TechnoClass::What_Am_I_Doing`-driven paradrop landing: an unknown cell
+    /// (no entity/type/terrain) answers clear; an outside-playfield cell
+    /// answers `None`; a bridge deck checks its `0xE0 & 0x5F` pass bits; a
+    /// land cell checks its zone family and `LandSpeed` cost.
+    pub(crate) fn landing_cell_verdict(
+        &self,
+        id: u64,
+        rules: &crate::rules::ruleset::RuleSet,
+    ) -> Option<LandingCellVerdict> {
+        use crate::map::resolved_terrain::NativeCellQuery;
+        use crate::rules::locomotor_type::SpeedType;
+        use crate::sim::occupancy::RawCellKey;
+
+        let unknown = Some(LandingCellVerdict {
+            clear: true,
+            on_bridge: false,
+        });
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return unknown;
+        };
+        if self.interner.try_resolve(entity.type_ref()).is_none() {
+            return unknown;
+        }
+        let Some(object) = self.interner.object_type(entity.type_ref(), rules) else {
+            return unknown;
+        };
+        if object.speed_type == SpeedType::Invalid {
+            return unknown;
+        }
+        let Some(terrain) = self.resolved_terrain() else {
+            return unknown;
+        };
+        let coord = crate::sim::movement::ground_pose::position_world_coord(&entity.position);
+        let cells = NativeCellQuery::canonical(terrain);
+        let cell = cells.lookup_world(coord.x, coord.y);
+        let (rx, ry) = cells.coord(cell);
+        let (Ok(rx), Ok(ry)) = (u16::try_from(rx), u16::try_from(ry)) else {
+            return unknown;
+        };
+        let Some(resolved) = terrain.cell(rx, ry) else {
+            return unknown;
+        };
+        if resolved.outside_playfield {
+            return None;
+        }
+        let contains_bridge = crate::sim::cell_rect::canonical_cell_ref(terrain, cell)
+            .bridge_flags_0x1180()
+            & crate::map::bridge_facts::BRIDGE_FLAG_STRUCTURAL
+            != 0;
+        if contains_bridge {
+            let deck = self.substrate.raw_cell_occupation.bits_at(
+                RawCellKey::Real(rx, ry),
+                crate::sim::movement::locomotor::MovementLayer::Bridge,
+            );
+            return Some(LandingCellVerdict {
+                clear: (deck & 0xE0) & 0x5F == 0,
+                on_bridge: true,
+            });
+        }
+        if !crate::sim::pathfinding::passability::is_passable_for_zone(
+            resolved.zone_type,
+            object.movement_zone,
+        ) {
+            return Some(LandingCellVerdict {
+                clear: false,
+                on_bridge: false,
+            });
+        }
+        let clear = terrain
+            .land_speed_costs(i32::from(resolved.land_type))
+            .cost_for_speed_type(object.speed_type)
+            // An unbound row (no rules bound to the grid) is unknown, not a
+            // zero row: answer clear so the ratio packet stands.
+            .is_none_or(|bits| f32::from_bits(bits.bits()) > 0.0);
+        Some(LandingCellVerdict {
+            clear,
+            on_bridge: false,
+        })
+    }
+}

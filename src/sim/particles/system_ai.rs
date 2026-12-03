@@ -267,7 +267,7 @@ pub(super) fn move_in_place(
             super::smoke::move_smoke(p, pt, rules.general.wind_direction(), sim)
         }
         ParticleBehavesLike::Fire => {
-            super::fire::move_fire(p, sim);
+            super::fire::move_fire(p, sim.terrain.as_ref(), &sim.map.shared_cell_dummy);
             Ok(())
         }
         // Firestorm 2.0's move dispatch (0x005A4B30) leaves a Web particle

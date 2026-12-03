@@ -52,9 +52,7 @@ pub(crate) fn is_simple_deployer(
                 object.is_simple_deployer
                     && (object.passengers <= 0
                         || (rules.phobos()
-                            && crate::sim::deploy::phobos_unload_skips_passengers(
-                                sim, entity, rules,
-                            )))
+                            && crate::sim::deploy::phobos_unload_skips_passengers(interner, entity, rules)))
                     && !object.harvester
                     && !object.weeder
                     && object.deploys_into.is_none()

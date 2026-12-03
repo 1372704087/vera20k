@@ -183,7 +183,10 @@ mod implementation {
             buildings: Some(crate::sim::combat::line_of_fire::CellBuildings::of(world)),
         };
         in_range::can_fire_at_target(
-            world,
+            &world.substrate.entities,
+            &world.terrain_objects,
+            world.map.overlay_grid.as_ref(),
+            world.session.binary_frame(),
             rules,
             &world.interner,
             scorer.stable_id(),
@@ -315,7 +318,7 @@ mod implementation {
                     let cells = self
                         .resolved_terrain()
                         .map(crate::map::resolved_terrain::NativeCellQuery::canonical);
-                    target_get_coords(target, self, cells.as_ref())
+                    target_get_coords(target, &self.substrate.entities, &self.substrate.voxel_anims, &self.terrain_objects, cells.as_ref())
                 }) else {
                     return;
                 };

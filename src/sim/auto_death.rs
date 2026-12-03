@@ -655,7 +655,13 @@ impl Simulation {
         // driver Unit/Aircraft in an Ares build; effect: the crew is lost where
         // native ejects it. Reproducing it needs the survivor owner taught the
         // pre-damage context, which is its own chain.
-        self.receive_own_health_c4(id, rules, registry, effects, false);
+        crate::sim::world::sim_combat_commit::receive_own_health_c4(
+            id,
+            rules,
+            registry,
+            effects,
+            false,
+        );
         true
     }
 

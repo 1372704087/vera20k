@@ -1019,6 +1019,8 @@ fn launch(
                 owner,
                 sw_type_id,
                 (rx, ry),
+                overlay_registry,
+                frame_effects,
             );
             return Some(LaunchRoute::Ares);
         }
@@ -1076,6 +1078,8 @@ fn launch(
                     owner,
                     sw_type_id,
                     (rx, ry),
+                    overlay_registry,
+                    frame_effects,
                 );
             }
             return activated.then_some(LaunchRoute::Ares);
@@ -1103,6 +1107,8 @@ fn launch(
                     owner,
                     sw_type_id,
                     (rx, ry),
+                    overlay_registry,
+                    frame_effects,
                 );
             }
             return activated.then_some(LaunchRoute::Ares);
@@ -1130,6 +1136,8 @@ fn launch(
                     owner,
                     sw_type_id,
                     (rx, ry),
+                    overlay_registry,
+                    frame_effects,
                 );
             }
             return activated.then_some(LaunchRoute::Ares);
@@ -1426,6 +1434,8 @@ fn launch(
                     owner,
                     sw_type_id,
                     (rx, ry),
+                    overlay_registry,
+                    frame_effects,
                 );
             }
             return activated.then_some(LaunchRoute::Ares);
@@ -1443,6 +1453,8 @@ fn launch(
                 owner,
                 sw_type_id,
                 (rx, ry),
+                overlay_registry,
+                frame_effects,
             );
             return Some(LaunchRoute::Ares);
         }
@@ -1471,6 +1483,8 @@ fn launch(
                 owner,
                 sw_type_id,
                 (rx, ry),
+                overlay_registry,
+                frame_effects,
             );
             return Some(LaunchRoute::Ares);
         }
@@ -1487,6 +1501,8 @@ fn launch(
                 owner,
                 sw_type_id,
                 (rx, ry),
+                overlay_registry,
+                frame_effects,
             );
             return Some(LaunchRoute::Ares);
         }
@@ -1515,6 +1531,8 @@ fn launch(
                 owner,
                 sw_type_id,
                 (rx, ry),
+                overlay_registry,
+                frame_effects,
             );
             return Some(LaunchRoute::Ares);
         }
@@ -1540,6 +1558,8 @@ fn launch(
                 owner,
                 sw_type_id,
                 (rx, ry),
+                overlay_registry,
+                frame_effects,
             );
             return Some(LaunchRoute::Ares);
         }
@@ -1623,7 +1643,7 @@ pub(crate) fn launch_super_preserving_charge(
     let Some(sw) = rules.super_weapon(sim.interner.resolve(sw_type_id)) else {
         return;
     };
-    let Some(instance) = super_instance(sim, owner, sw_type_id) else {
+    let Some(instance) = super_instance(&mut sim.super_weapons, owner, sw_type_id) else {
         return;
     };
     let saved = (instance.charge_start_tick(), instance.charge_duration());
@@ -1650,7 +1670,7 @@ pub(crate) fn launch_super_preserving_charge(
         owner,
         &name,
     );
-    if let Some(instance) = super_instance(sim, owner, sw_type_id) {
+    if let Some(instance) = super_instance(&mut sim.super_weapons, owner, sw_type_id) {
         instance.store_charge_timer(crate::sim::timer::CdTimer::from_raw(saved.0, saved.1));
     }
 }
@@ -1685,7 +1705,7 @@ pub(super) fn launch_chained_super(
         );
         return;
     }
-    let Some(instance) = super_instance(sim, owner, sw_type_id) else {
+    let Some(instance) = super_instance(&mut sim.super_weapons, owner, sw_type_id) else {
         return;
     };
     instance.set_readiness(true);

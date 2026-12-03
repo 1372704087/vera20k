@@ -221,12 +221,12 @@ pub(crate) fn issue_order(
 /// and outside a harvester/weeder still holding a radio link or the unload
 /// latch. Builds without Phobos always answer false.
 pub(crate) fn phobos_unload_skips_passengers(
-    sim: &Simulation,
+    interner: &StringInterner,
     entity: &crate::sim::game_entity::GameEntity,
     rules: &RuleSet,
 ) -> bool {
     {
-        let Some(object) = sim.object_type(entity.type_ref(), rules) else {
+        let Some(object) = interner.object_type(entity.type_ref(), rules) else {
             return false;
         };
         if object.passengers <= 0
@@ -267,7 +267,7 @@ pub fn unit_fires_on_deploy(
         && interner
             .object_type(entity.type_ref(), rules)
             .is_some_and(|object| {
-                (object.passengers < 1 || phobos_unload_skips_passengers(sim, entity, rules))
+                (object.passengers < 1 || phobos_unload_skips_passengers(interner, entity, rules))
                     && object.deploy_fire
                     && !object.is_simple_deployer
             })
@@ -604,7 +604,11 @@ impl Simulation {
         let Some(terrain) = self.resolved_terrain() else {
             return true;
         };
-        let Some((x, y)) = self.own_map_cell(id) else {
+        let Some((x, y)) = crate::sim::deploy::own_map_cell(
+            &self.substrate.entities,
+            self.resolved_terrain(),
+            id,
+        ) else {
             return true;
         };
         let cell = get_cellclass_fallback(Some(terrain), i32::from(x), i32::from(y));

@@ -75,7 +75,12 @@ impl Simulation {
             self.resolved_terrain(),
         );
         let purifiers =
-            crate::sim::miner::miner_system::count_purifiers_for_owner(self, rules, owner);
+            crate::sim::miner::miner_system::count_purifiers_for_owner(
+                &self.substrate.entities,
+                &self.interner,
+                rules,
+                owner,
+            );
         let purifier_bonus = f32::from_bits(rules.general.purifier_bonus.bits());
         let multiplier = settings.cash_multiplier * (1.0 + purifiers as f32 * purifier_bonus);
         let mut active = false;

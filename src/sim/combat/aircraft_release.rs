@@ -870,7 +870,13 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
     /// Target this shot was aimed at.
     fn scatter_at_cell(&mut self, cell: (u16, u16)) {
         let id = self.id();
-        if let Err(cause) = self.world.scatter_target_cell_from(
+        if let Err(cause) = self.crate::sim::movement::scatter::scatter_target_cell_from(
+            &world.substrate.occupancy,
+            &world.substrate.entities,
+            &mut world.substrate.call_follow_ups,
+            &world.substrate.voxel_anims,
+            &world.interner,
+            &world.terrain_objects,
             id,
             TargetKind::Cell(cell.0, cell.1),
             self.rules,

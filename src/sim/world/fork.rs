@@ -185,7 +185,6 @@ fork_helpers! {
     ares_tunnels,
     ion_blasts,
     alpha_shapes,
-    particle_light_flash,
     firing_anim_update_count,
     terrain_speed_config,
     input_delay_ticks,

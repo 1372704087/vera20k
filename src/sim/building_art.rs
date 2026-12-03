@@ -858,6 +858,23 @@ impl Simulation {
             self.create_ares_initial_payload(id, rules, effects);
         }
     }
+
+    /// Phobos `Refinery.UseNormalActiveAnim=` (`Ext/Building/Hooks.Refinery.cpp:63,70`):
+    /// a set key sends the refinery past the storage-tier arms at `0x00445FE4`
+    /// and `0x00450DAA`.
+    fn refinery_uses_normal_active_anim(&self, id: u64, rules: &RuleSet) -> bool {
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return false;
+        };
+        let name = self.interner.resolve(entity.type_ref());
+        let Some(object) = rules.object(name) else {
+            return false;
+        };
+        rules
+            .art()
+            .resolve_metadata_entry(name, &object.image)
+            .is_some_and(|entry| entry.refinery_use_normal_active_anim)
+    }
 }
 
 fn building_anim_config(

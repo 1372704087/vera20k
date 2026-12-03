@@ -569,14 +569,15 @@ impl Simulation {
             ),
             // `BombListClass::UpdateAll` follows growth and spread (0x0055B4E1).
             FrameStep::BombList => Self::bomb_list_update(
-                &self.interner,
-                &mut self.substrate,
-                &self.houses,
-                &self.map.resolved_terrain,
-                &mut self.bombs,
-                &mut self.sound_events,
-                rules,
-            ),
+                    &self.interner,
+                    &mut self.substrate,
+                    &self.houses,
+                    &self.house_alliances,
+                    &self.resolved_terrain,
+                    &mut self.bombs,
+                    &mut self.sound_events,
+                    rules,
+                ),
             FrameStep::Kamikaze => self.kamikaze_update(rules, effects),
             FrameStep::TeamScript => self.run_team_ai_pass(rules, overlay_registry, effects),
             FrameStep::DiskLasers => {

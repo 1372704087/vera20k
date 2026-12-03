@@ -105,7 +105,11 @@ impl Simulation {
             if settings.require_owner {
                 return false;
             }
-            decided = self.civilian_side_house(rules);
+            decided = crate::sim::world::house_defeat::civilian_side_house(
+                &self.interner,
+                &self.houses,
+                rules,
+            );
         }
         let Some(owner) = decided else {
             return false;

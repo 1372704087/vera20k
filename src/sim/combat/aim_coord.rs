@@ -93,7 +93,14 @@ pub fn led_target_coordinate(
     // GetCurrentWeapon.
     let target_type = interner.object_type(target.type_ref(), rules);
     let target_speed =
-        owner_current_speed(target, target_type, rules.general.veteran_speed, houses);
+        owner_current_speed(
+        target,
+        target_type,
+        rules,
+        &world.interner,
+        rules.general.veteran_speed,
+        &world.houses,
+    );
     let firer = entities
         .get(firer_id)
         .unwrap_or_else(|| panic!("70BCB0 firer {firer_id} must remain live during its query"));

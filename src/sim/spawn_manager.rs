@@ -82,6 +82,7 @@ use crate::sim::world::{
     ObjectSubstrate, PlacementEvidence, RevealRequest, Simulation, UninitContext,
 };
 use crate::util::direction::DIRECTION_DELTAS;
+use crate::map::entities::EntityCategory;
 
 #[cfg(all(test, tests_sim_p_s))]
 #[path = "spawn_manager_oracle_tests.rs"]

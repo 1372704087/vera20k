@@ -463,7 +463,7 @@ pub(crate) fn is_mcv(interner: &StringInterner, entity: &GameEntity, rules: &Rul
                     .as_deref()
                     .is_some_and(|name| rules.object(name).is_some())
                     && (obj.passengers == 0
-                        || crate::sim::deploy::phobos_unload_skips_passengers(sim, entity, rules))
+                        || crate::sim::deploy::phobos_unload_skips_passengers(interner, entity, rules))
                     && !obj.harvester
             })
 }

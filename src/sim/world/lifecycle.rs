@@ -652,7 +652,9 @@ impl ObjectPlacementScope {
 
 impl Simulation {
     /// `operation` inside an [`ObjectPlacementScope::open`] bracket.
-    #[cfg(any(test, feature = "test-support"))]
+    ///
+    /// Phobos' `ObjectPlacementScope` hook (`Ext/Object/Body.cpp`) runs
+    /// production callers too, so this is not test-only.
     pub(crate) fn with_object_placement_scope<R>(
         &mut self,
         operation: impl FnOnce(&mut Self) -> R,

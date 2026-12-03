@@ -202,11 +202,13 @@ fn tunnel_current_speed(
 ) -> i32 {
     entities.get(id).map_or(0, |entity| {
         super::foot_speed::owner_current_speed(
-            entity,
-            interner.object_type(entity.type_ref(), rules),
-            rules.general.veteran_speed,
-            houses,
-        )
+                entity,
+                interner.object_type(entity.type_ref(), rules),
+                rules,
+                interner,
+                rules.general.veteran_speed,
+                houses,
+            )
     })
 }
 

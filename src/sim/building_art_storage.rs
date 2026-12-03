@@ -32,6 +32,7 @@ use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::SimSoundEvent;
 use crate::sim::world::gated::LifecycleTestEvents;
 use crate::util::native_x87::{MaskedX87Chop53 as X87, NativeF32Bits, NativeF64Bits};
+use crate::sim::storage_class::StorageAmounts;
 
 /// Four retained Techno StorageClass float slots and Building's last refinery
 /// tier+6F0. Building load reads the raw body; placement construction preserves

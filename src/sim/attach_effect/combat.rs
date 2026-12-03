@@ -265,14 +265,15 @@ pub(crate) fn apply_unkillable_clamp(
         return false;
     }
     let total = crate::sim::combat::damage::kernel::apply_warhead_damage(
-        input,
-        warhead.cell_spread_f64,
-        warhead.percent_at_max_f64,
-        warhead.interaction(object.armor_id()).multiplier(),
-        event.distance_leptons,
-        session.no_damage(),
-        rules.combat_damage.max_damage,
-    );
+            input,
+            warhead.cell_spread_f64,
+            warhead.percent_at_max_f64,
+            warhead.interaction(object.armor_id()).multiplier(),
+            event.distance_leptons,
+            session.no_damage(),
+            rules.combat_damage.max_damage,
+            warhead.apply_modifiers_on_negative_damage(rules),
+        );
     if total < target.health.current() {
         return false;
     }

@@ -444,6 +444,25 @@ pub struct WarheadType {
     /// -> warhead `+0x1C4`. Native RAISES this to `min_debris` when it is
     /// lower (`0x0075DAE0`); it never lowers `min_debris` to meet it.
     pub max_debris: i32,
+    /// Phobos `WarheadTypeExt::Debris.Conventional=` (`Nullable<bool>`,
+    /// `Ext/WarheadType/Body.cpp:300`, `Body.h:149`): when resolved true and
+    /// the detonation cell is water, the bullet debris block is skipped
+    /// (`Ext/Bullet/Hooks.DetonateLogics.cpp:171-177`, hook `0x469D1A`).
+    pub phobos_debris_conventional: Option<bool>,
+    /// Phobos `WarheadTypeExt::DebrisTypes.Limit=` (`Nullable<bool>`, `:301`,
+    /// `Body.h:150`): the restored bullet loop's one-pass gate; unset keeps
+    /// `count > 1`.
+    pub phobos_debris_types_limit: Option<bool>,
+    /// Phobos `WarheadTypeExt::DebrisMinimums=` (`ValueableVector<int>`,
+    /// `:302`, `Body.h:151`): per-slot floor for the restored bullet loop.
+    pub phobos_debris_minimums: Vec<i32>,
+    /// Phobos `WarheadTypeExt::DebrisAnims=` (`NullableVector<
+    /// Nullable<AnimTypeClass*>>`): the bullet debris list, replacing the
+    /// metallic defaults when authored
+    /// (`Ext/Bullet/Hooks.DetonateLogics.cpp:222-240`). `None` is the unset
+    /// (`<default>`) state that falls back to the metallic list; `Some`
+    /// holds the authored names with unresolvable ones dropped at load.
+    pub phobos_debris_anims: Option<Vec<String>>,
     /// Kratos `ShowMeTheMoney` (`WarheadTypeExt::TypeData`): the attacking
     /// house gains this many credits at every `MapClass::DamageArea` entry
     /// (`0x00489280`, hook `0x489280`). A negative value takes credits away.
@@ -1042,6 +1061,23 @@ impl WarheadType {
             debris_maximums,
             min_debris,
             max_debris,
+            // Phobos `WarheadTypeExt`'s four debris keys, read in
+            // `Ext/WarheadType/Body.cpp:299-302` order.
+            phobos_debris_anims: section.raw_value("DebrisAnims").and_then(|raw| {
+                if raw.trim().eq_ignore_ascii_case("<default>") {
+                    return None;
+                }
+                Some(
+                    section
+                        .read_name_list("DebrisAnims")
+                        .unwrap_or_default(),
+                )
+            }),
+            phobos_debris_conventional: section
+                .read_phobos_nullable_bool("Debris.Conventional", None),
+            phobos_debris_types_limit: section
+                .read_phobos_nullable_bool("DebrisTypes.Limit", None),
+            phobos_debris_minimums: section.read_int_list("DebrisMinimums").unwrap_or_default(),
             show_me_the_money: crate::rules::kratos_switch::kratos_read(|| {
                 section.read_int("ShowMeTheMoney", 0)
             }),

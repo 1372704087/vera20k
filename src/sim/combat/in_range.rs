@@ -63,6 +63,7 @@ use crate::sim::occupancy::OccupancyGrid;
 use crate::sim::overlay_grid::OverlayGrid;
 use crate::sim::terrain_object::TerrainObjectState;
 use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::world::Simulation;
 use crate::util::fixed_math::SimFixed;
 use crate::util::lepton::{
     BRIDGE_DECK_HEIGHT_LEPTONS, LEPTONS_PER_LEVEL, WEAPON_RANGE_ALWAYS_IN_RANGE_LEPTONS,
@@ -70,7 +71,6 @@ use crate::util::lepton::{
 use crate::util::native_ballistics::{
     BallisticGravity, ballistic_can_reach, ballistic_launch_speed,
 };
-use crate::sim::world::Simulation;
 use crate::util::native_x87::{
     NativeF64Bits, X87Chop53, X87Ordering, sqrt_approx_f32, sqrt_approx_length,
 };
@@ -485,7 +485,7 @@ pub(crate) fn keep_range_overrides(
             &world.projectiles,
             world.map.resolved_terrain.as_ref(),
         )
-            .is_some_and(|distance| i64::from(distance) >= i64::from(check))
+        .is_some_and(|distance| i64::from(distance) >= i64::from(check))
     });
     if close {
         return (None, Some(if check > 443 { check } else { 443 }));
@@ -1973,6 +1973,7 @@ mod tests {
                     &interner,
                     &objects.substrate.entities,
                     &objects.terrain_objects,
+                    Some(&objects),
                     &cells,
                     &LineOfFireInputs::terrain_only(),
                 );
@@ -1984,6 +1985,7 @@ mod tests {
                         &target,
                         &objects.substrate.entities,
                         &objects.terrain_objects,
+                        Some(&objects.projectiles),
                         &terrain,
                     ),
                     &cells,
@@ -2071,6 +2073,7 @@ mod tests {
                     &interner,
                     &entities.substrate.entities,
                     &entities.terrain_objects,
+                    Some(&entities),
                     &cells,
                     &LineOfFireInputs::terrain_only(),
                 );
@@ -2223,6 +2226,7 @@ mod tests {
                 &interner,
                 &world.substrate.entities,
                 &world.terrain_objects,
+                Some(&world),
                 &terrain,
                 &LineOfFireInputs {
                     buildings: Some(line_of_fire::CellBuildings::of(

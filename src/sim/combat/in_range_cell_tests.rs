@@ -141,6 +141,7 @@ fn original_fv_range_uses_live_dummy_ground_and_source_bridge_queries() {
                     &interner,
                     &world.substrate.entities,
                     &world.terrain_objects,
+                    Some(&world),
                     &cells,
                     &LineOfFireInputs::terrain_only(),
                 ),
@@ -279,6 +280,7 @@ fn original_fv_cell_range_matches_bridge_states_and_boundaries() {
                     &interner,
                     &world.substrate.entities,
                     &world.terrain_objects,
+                    Some(&world),
                     &cells,
                     &LineOfFireInputs::terrain_only()
                 ),
@@ -344,6 +346,7 @@ fn npatch_arcing_subject_to_cliffs_no_shells_an_elevated_bridge() {
                 &interner,
                 &world.substrate.entities,
                 &world.terrain_objects,
+                Some(&world),
                 &cells,
                 &LineOfFireInputs::terrain_only(),
             ),

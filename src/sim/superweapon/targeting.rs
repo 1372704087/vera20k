@@ -117,11 +117,38 @@ pub(super) fn prepare(
     if !data.needs_designator && !influence.any_inhibitor && influence.inhibitors.is_empty() {
         return data;
     }
-    // Predicates1006D880/1006D900: exact owner for designation, hostile
-    // owner for inhibition, alive/nonzero HP/nonlimbo/not deactivated for
-    // both, plus Building IsPowerOnline4555D0 for inhibitors only.
-    // Query XY is pure; coalescing the two scans draws no RNG and writes no
-    // timer, detach, fog or cell state.
+    let (designators, inhibitors) = scan_influences(
+        entities,
+        interner,
+        alliances,
+        power_states,
+        session,
+        rules,
+        owner,
+        influence,
+    );
+    data.designators = designators;
+    data.inhibitors = inhibitors;
+    data
+}
+
+/// Predicates1006D880/1006D900: exact owner for designation, hostile
+/// owner for inhibition, alive/nonzero HP/nonlimbo/not deactivated for
+/// both, plus Building IsPowerOnline4555D0 for inhibitors only.
+/// Query XY is pure; coalescing the two scans draws no RNG and writes no
+/// timer, detach, fog or cell state.
+pub(super) fn scan_influences(
+    entities: &EntityStore,
+    interner: &StringInterner,
+    alliances: &HouseAlliances,
+    power_states: &PowerStates,
+    session: &ScenarioSession,
+    rules: &RuleSet,
+    owner: InternedId,
+    influence: &crate::rules::superweapon_influence::SuperWeaponInfluence,
+) -> (Vec<RangedSite>, Vec<RangedSite>) {
+    let mut designators = Vec::new();
+    let mut inhibitors = Vec::new();
     for entity in entities.values() {
         if !entity.is_object_alive()
             || entity.health.current() == 0
@@ -192,7 +219,16 @@ pub(super) fn has_designator(
     if influence.designators.is_empty() && !influence.any_designator {
         return true;
     }
-    scan_influences(sim, rules, owner, influence)
+    scan_influences(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.house_alliances,
+        &sim.power_states,
+        &sim.session,
+        rules,
+        owner,
+        influence,
+    )
         .0
         .iter()
         .any(|site| site.contains(cell))
@@ -211,7 +247,16 @@ pub(super) fn has_inhibitor(
     if influence.inhibitors.is_empty() && !influence.any_inhibitor {
         return false;
     }
-    scan_influences(sim, rules, owner, influence)
+    scan_influences(
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.house_alliances,
+        &sim.power_states,
+        &sim.session,
+        rules,
+        owner,
+        influence,
+    )
         .1
         .iter()
         .any(|site| site.contains(cell))

@@ -59,6 +59,7 @@ use crate::sim::entity_store::EntityStore;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::intern::InternedId;
 use crate::sim::mission::{MissionId, MissionType};
+use crate::sim::team_script_vm::team_ai::member_awaits_join_up;
 use crate::sim::movement::BlockingObject;
 use crate::sim::movement::ground_pose::{object_get_coords, position_world_coord};
 use crate::sim::movement::locomotor::MovementLayer;
@@ -2240,7 +2241,7 @@ impl Simulation {
         }
         // The walk reads a copy: a member's join or move can change the list.
         let members = self.team_script_vm.copy_members(team_id);
-        for &member in &members {
+        for (position, &member) in members.iter().enumerate() {
             let Some(zone) = self
                 .team_script_vm
                 .teams
@@ -4493,7 +4494,7 @@ impl Simulation {
         let members = self.team_script_vm.copy_members(team_id);
         'walk: {
             let mut busy = false;
-            for &member in &members {
+            for (position, &member) in members.iter().enumerate() {
                 if !self.team_script_vm.teams.contains_key(&team_id) {
                     break 'walk;
                 }

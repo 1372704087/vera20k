@@ -756,8 +756,7 @@ fn extended_player_repair_toggles_the_human_house_buildings() {
         building.health.set(100);
         building.estimated_health.reset(100);
     }
-    production::update_repair_and_power(
-        &mut sim,
+    sim.update_repair_and_power(
         &rules,
         1,
         None,
@@ -778,8 +777,7 @@ fn extended_player_repair_toggles_the_human_house_buildings() {
         &crate::sim::command::Command::TogglePlayerAutoRepair { enabled: false },
         Some(&rules),
     ));
-    production::update_repair_and_power(
-        &mut sim,
+    sim.update_repair_and_power(
         &rules,
         1,
         None,

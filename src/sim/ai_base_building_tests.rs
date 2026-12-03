@@ -491,15 +491,11 @@ fn wall_clean_scene(
         )
         .unwrap();
     assert!(
-        can_place_building_at(
-            &sim,
+        sim.can_place_building_at_for_house_test(
             &rules,
-            Some(&registry),
             rules.object("WALL").unwrap(),
             (16, 16),
             Some(owner),
-            None,
-            None,
         ),
         "fixture must admit the wall node cell"
     );

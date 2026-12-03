@@ -127,6 +127,16 @@ impl Simulation {
         ty: &ObjectType,
         origin: (i16, i16),
     ) -> bool {
+        self.can_place_building_at_for_house_test(rules, ty, origin, None)
+    }
+
+    pub(crate) fn can_place_building_at_for_house_test(
+        &self,
+        rules: &RuleSet,
+        ty: &ObjectType,
+        origin: (i16, i16),
+        house: Option<InternedId>,
+    ) -> bool {
         can_place_building_at(
             self.playfield_bounds(),
             self.object_placement_scope_depth(),
@@ -144,7 +154,7 @@ impl Simulation {
             Some(rules.overlay_registry()),
             ty,
             origin,
-            None,
+            house,
             None,
             None,
         )

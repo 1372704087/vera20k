@@ -416,7 +416,11 @@ fn spawn_child(
     // `0x00468670` (vtable `0x007E48D4`) that VERA ports as Fire: its
     // ROT renormalisation and Inviso placement apply as for any shot.
     let Some(bullet) = FiredBullet::launched(
-        world,
+        &world.substrate.entities,
+        &world.interner,
+        &world.terrain_objects,
+        world.map.resolved_terrain.as_ref(),
+        &world.map.shared_cell_dummy,
         rules,
         native_unique_id,
         context.source_id,
@@ -862,15 +866,21 @@ fn target_get_coords(world: &Simulation, target: ProjectileTarget) -> Option<Pro
         ProjectileTarget::Entity(id) | ProjectileTarget::Terrain(id) => {
             crate::sim::movement::ground_pose::target_get_coords(
                 crate::sim::combat::TargetKind::Entity(id),
-                world,
+                &world.substrate.entities,
+                &world.substrate.voxel_anims,
+                &world.terrain_objects,
                 cells.as_ref(),
             )?
         }
-        ProjectileTarget::Cell { rx, ry } => crate::sim::movement::ground_pose::target_get_coords(
-            crate::sim::combat::TargetKind::Cell(rx, ry),
-            world,
-            cells.as_ref(),
-        )?,
+        ProjectileTarget::Cell { rx, ry } => {
+            crate::sim::movement::ground_pose::target_get_coords(
+                crate::sim::combat::TargetKind::Cell(rx, ry),
+                &world.substrate.entities,
+                &world.substrate.voxel_anims,
+                &world.terrain_objects,
+                cells.as_ref(),
+            )?
+        }
         ProjectileTarget::DummyCell => {
             return Some(crate::sim::projectile::dummy_cell_ground_coord(
                 &world.effective_shared_cell_dummy(),
@@ -892,14 +902,18 @@ pub(super) fn target_coord(
         ProjectileTarget::Entity(id) | ProjectileTarget::Terrain(id) => {
             crate::sim::movement::ground_pose::target_get_target_coords(
                 crate::sim::combat::TargetKind::Entity(id),
-                world,
+                &world.substrate.entities,
+                &world.substrate.voxel_anims,
+                &world.terrain_objects,
                 terrain,
             )?
         }
         ProjectileTarget::Cell { rx, ry } => {
             crate::sim::movement::ground_pose::target_get_target_coords(
                 crate::sim::combat::TargetKind::Cell(rx, ry),
-                world,
+                &world.substrate.entities,
+                &world.substrate.voxel_anims,
+                &world.terrain_objects,
                 terrain,
             )?
         }
@@ -985,7 +999,9 @@ fn allowed_splits_target(
             warhead,
             Some(owner_house),
             entity.owner(),
-            world,
+            &world.interner,
+            &world.house_alliances,
+            &world.houses,
         );
     }
     weapon_picking_allows(
@@ -1190,12 +1206,39 @@ pub(super) fn admit_firing_effects(
                 )
             }
         };
-        let birth =
-            super::laser::create_effect(world, Some(owner_house), origin, effect_to, weapon);
+        let birth = super::laser::create_effect(
+            &world.session,
+            &mut *world.lifecycle_outputs,
+            Some(owner_house),
+            origin,
+            effect_to,
+            weapon,
+        );
         birth.track = track;
     }
     if weapon.is_electric_bolt {
-        super::electric_bolt::create_effect(world, rules, origin, effect_to, weapon, None);
+        super::electric_bolt::create_effect(
+            &mut world.substrate,
+            &world.interner,
+            &mut world.terrain_objects,
+            &mut world.scenario_rng,
+            &mut *world.native_unique_ids,
+            &mut *world.lifecycle_outputs,
+            &mut world.lifecycle_test_events,
+            &mut world.projectiles,
+            &mut world.waves,
+            &*world.effect_anims,
+            world.map.resolved_terrain.as_ref(),
+            &world.map.shared_cell_dummy,
+            world.map.smudge_grid.as_ref(),
+            &mut *world.alpha_shapes,
+            world.session.binary_frame(),
+            rules,
+            origin,
+            effect_to,
+            weapon,
+            None,
+        );
     }
     if weapon.is_rad_beam {
         let mode = if rules
@@ -1207,7 +1250,16 @@ pub(super) fn admit_firing_effects(
             super::radiation_beam::CopiedBeamMode::Radiation
         };
         let house = weapon.phobos_beam_is_house_color.then_some(owner_house);
-        super::radiation_beam::create_endpoints(world, rules, origin, effect_to, 0, mode, house);
+        super::radiation_beam::create_endpoints(
+            &mut *world.lifecycle_outputs,
+            world.session.binary_frame(),
+            rules,
+            origin,
+            effect_to,
+            0,
+            mode,
+            house,
+        );
     }
     if let Some(type_name) = weapon.attached_particle_system.as_deref()
         && let Some(type_id) = rules.ps_type_id_by_name(type_name)

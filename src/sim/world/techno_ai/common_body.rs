@@ -1923,6 +1923,7 @@ pub(super) fn techno_after_acquisition(
             &sim.session,
             &mut sim.substrate,
             &sim.houses,
+            &sim.house_alliances,
             &sim.map.resolved_terrain,
             id,
             rules,

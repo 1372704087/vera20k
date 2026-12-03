@@ -4933,7 +4933,7 @@ fn emit_detonation_anim(
             | (u32::from(warhead.cl_disable_green) << 2)
             | (u32::from(warhead.cl_disable_blue) << 3);
         if !rules.phobos()
-            || crate::sim::combat::combat_light_chance_allows(rules, warhead, &mut *main_rng)
+            || crate::sim::combat::combat_light_chance_allows(warhead, &mut *main_rng)
         {
             out.effects
                 .combat_light_requests

@@ -256,7 +256,7 @@ pub(crate) fn retaliation_weapon_index(
     source_type: &ObjectType,
 ) -> i32 {
     let allied = is_ally_by_object(Some(alliances), interner, victim.owner(), source.owner());
-    let source_as_target = techno_target_facts(
+    let source_as_target = techno_target_facts_at(
         source,
         source_type,
         terrain,
@@ -488,6 +488,7 @@ pub(crate) fn should_retaliate(
                 Some(alliances),
                 victim_enemy,
                 session.binary_frame() as i32,
+                overlay_registry,
             ),
             calculate_ai_threat_score(
                 entities,
@@ -499,6 +500,7 @@ pub(crate) fn should_retaliate(
                 Some(alliances),
                 victim_enemy,
                 session.binary_frame() as i32,
+                overlay_registry,
             ),
         )
         && retaliation_score_refuses(current_score, source_score)

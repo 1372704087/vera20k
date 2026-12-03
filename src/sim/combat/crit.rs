@@ -600,7 +600,7 @@ fn can_detonate_on(
     ) {
         return false;
     }
-    can_affect_target(interner, session, terrain, rules, warhead, target)
+    can_affect_target(interner, session, terrain, rules, warhead, target, None)
 }
 
 /// `WarheadTypeExt::CanAffectTarget` (`WarheadType/Body.cpp:37..57`) past

@@ -953,7 +953,7 @@ impl FireQuery for WorldQuery<'_, '_> {
             .entity
             .zip(self.target.obj)
             .map(|(entity, obj)| {
-                combat_weapon::techno_target_facts(
+                combat_weapon::techno_target_facts_at(
                     entity,
                     obj,
                     subject.terrain(),

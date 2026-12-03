@@ -151,7 +151,11 @@ pub(super) fn emit(world: &mut Simulation, rules: &RuleSet, detonation: &Project
         // `BulletExt::Fetch(pBullet)->FirepowerMult = pBulletExt->FirepowerMult`.
         .with_firepower_multiplier(parent_firepower);
     let Some(bullet) = FiredBullet::launched(
-        world,
+        &world.substrate.entities,
+        &world.interner,
+        &world.terrain_objects,
+        world.map.resolved_terrain.as_ref(),
+        &world.map.shared_cell_dummy,
         rules,
         native_unique_id,
         source_id,

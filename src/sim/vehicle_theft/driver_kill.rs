@@ -744,6 +744,7 @@ impl Simulation {
 #[cfg(all(test, tests_sim_t_z))]
 mod tests {
     use super::*;
+    use crate::sim::combat::ReceiverCallFlags;
     use crate::sim::house_state::HouseState;
 
     /// Ares GetFlags (table `0x1004F704`) makes driver killed 67/68 and

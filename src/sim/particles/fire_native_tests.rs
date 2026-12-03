@@ -297,7 +297,17 @@ fn adjust_target_coords_on_rotation_gates_the_fire_sweep() {
 
     struct ScriptedSweep;
     impl FireWorld for ScriptedSweep {
-        fn owner(&mut self, _: &Simulation, _: &RuleSet, _: Option<u64>) -> Option<OwnerFacts> {
+        fn owner(
+            &mut self,
+            _: &crate::sim::entity_store::EntityStore,
+            _: &crate::sim::voxel_anim::VoxelAnimStore,
+            _: &crate::sim::intern::StringInterner,
+            _: &crate::sim::terrain_object::TerrainObjectStore,
+            _: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+            _: u32,
+            _: &RuleSet,
+            _: Option<u64>,
+        ) -> Option<OwnerFacts> {
             Some(OwnerFacts {
                 alive: true,
                 sweep: Some(OwnerSweep {

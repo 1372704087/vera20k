@@ -668,6 +668,28 @@ pub(crate) fn depleted_ammo_actions(sim: &mut Simulation, id: u64, rules: &RuleS
     }
 }
 
+#[cfg(test)]
+impl Simulation {
+    /// Phobos `UnitExt::HasAmmoToDeploy` (`Ext/Unit/Body.cpp:218-237`) plus
+    /// the `Ammo.DeployUnlock*` band, as the deploy admission reads both.
+    pub(crate) fn phobos_unit_has_ammo_to_deploy(&self, id: u64, rules: &RuleSet) -> bool {
+        let Some(entity) = self.substrate.entities.get(id) else {
+            return false;
+        };
+        let Some(object) = self.interner.object_type(entity.type_ref(), rules) else {
+            return false;
+        };
+        let settings = object.phobos_ammo_deploy;
+        let Some((minimum, maximum)) = settings.auto_deploy_band() else {
+            return false;
+        };
+        let ammo = entity.ammo().map_or(0, |ammo| ammo.current());
+        settings.has_ammo_to_deploy(ammo)
+            && (minimum < 0 || ammo >= minimum)
+            && (maximum < 0 || ammo <= maximum)
+    }
+}
+
 #[cfg(all(test, tests_sim_t_z))]
 #[path = "unit_simple_deploy_tests.rs"]
 mod tests;

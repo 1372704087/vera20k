@@ -7947,6 +7947,7 @@ fn an_illegal_shot_is_still_in_range() {
         sim.map.resolved_terrain.as_ref().unwrap(),
         None,
         &crate::sim::combat::line_of_fire::LineOfFireInputs::default(),
+        Some(&sim),
     ));
     let range = selected_weapon_range(
         tank,

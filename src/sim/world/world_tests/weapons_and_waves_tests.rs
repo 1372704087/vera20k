@@ -724,6 +724,7 @@ fn sonic_cell_fire_wave_damage_selects_level_two_bridge_plane() {
         &sim.interner,
         &sim.substrate.entities,
         &sim.terrain_objects,
+        Some(&sim),
         terrain,
         &Default::default(),
     ));

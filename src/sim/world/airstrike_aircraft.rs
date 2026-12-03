@@ -306,7 +306,13 @@ mod tests {
             (house.authored_edge(), house.waypoint_edge())
         });
         let edge = Edge::authored_or_waypoint(authored, waypoint);
-        let seed = replay.aircraft_edge_cell(edge).expect("edge cell");
+        let seed = crate::sim::world::fly_orders::aircraft_edge_cell(
+            replay.playfield_bounds(),
+            &mut replay.scenario_rng,
+            replay.map.resolved_terrain.as_ref(),
+            edge,
+        )
+        .expect("edge cell");
         let at = ground_pose::object_get_coords(
             replay.substrate.entities.get(target_replay).unwrap(),
             replay.map.resolved_terrain.as_ref(),

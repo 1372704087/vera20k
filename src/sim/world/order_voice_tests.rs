@@ -1136,12 +1136,40 @@ fn phobos_multi_weapon_voice_uses_the_slot_and_is_secondary() {
         .position
         .set_exact_z_leptons_for_test(Some(1024));
     assert_eq!(
-        sim.attack_voice_request(&rules, multi, Some(TargetKind::Entity(plane)), true),
+        crate::sim::world::selection_voice::attack_voice_request(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &mut sim.scenario_rng,
+            &sim.house_alliances,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &rules,
+            multi,
+            Some(TargetKind::Entity(plane)),
+            true,
+        ),
         Some("Slot3"),
         "slot 2 answers VoiceWeapon3Attack"
     );
     assert_eq!(
-        sim.attack_voice_request(&rules, secondary, Some(TargetKind::Entity(plane)), true),
+        crate::sim::world::selection_voice::attack_voice_request(
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &mut sim.scenario_rng,
+            &sim.house_alliances,
+            &sim.houses,
+            sim.map.resolved_terrain.as_ref(),
+            sim.map.overlay_grid.as_ref(),
+            &rules,
+            secondary,
+            Some(TargetKind::Entity(plane)),
+            true,
+        ),
         Some("Secondary"),
         "IsSecondary(slot 2) chooses VoiceSecondaryWeaponAttack"
     );

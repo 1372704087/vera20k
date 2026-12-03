@@ -1682,7 +1682,6 @@ mod not_human_tests {
             None,
             warhead_sequence,
             &rules,
-            None,
             &mut FrameEffects::default(),
         );
         let doing = sim

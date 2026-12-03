@@ -1529,13 +1529,7 @@ fn stop_berzerk_leaves_a_team_member_where_a_positive_stack_liberates_it() {
         let team = sim
             .create_team(team_type, Some(soviet), &rules)
             .expect("team");
-        assert!(sim.team_add_member(
-            team,
-            victim,
-            false,
-            &rules,
-            &mut crate::sim::world::FrameEffects::default()
-        ));
+        assert!(sim.team_add_member(team, victim, false, &rules,));
         let warhead_ref = sim.interner.intern(warhead);
         crate::sim::combat::world_receiver::commit_entities(
             &mut sim,

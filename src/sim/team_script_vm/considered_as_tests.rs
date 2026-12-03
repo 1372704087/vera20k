@@ -168,13 +168,7 @@ fn a_considered_type_fills_the_task_force_slot() {
 #[test]
 fn liberating_a_considered_member_frees_its_slot() {
     let (mut sim, rules, team, tank) = scene(Some("HTNK"));
-    sim.team_add_member(
-        team,
-        tank,
-        false,
-        &rules,
-        &mut crate::sim::world::FrameEffects::default(),
-    );
+    sim.team_add_member(team, tank, false, &rules);
     {
         let state = sim.team_script_vm.team(team).expect("team");
         assert_eq!(state.slot_counts[0], 1, "the add matched the HTNK slot");

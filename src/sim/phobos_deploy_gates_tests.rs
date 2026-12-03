@@ -75,7 +75,7 @@ fn passenger_skip_gates_the_unload_deploy_path() {
         .mission
         .set_handler_state(0);
     assert!(super::phobos_unload_skips_passengers(
-        &sim,
+        &sim.interner,
         sim.substrate.entities.get(id).unwrap(),
         &rules,
     ));

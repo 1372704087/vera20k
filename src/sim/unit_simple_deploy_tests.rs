@@ -952,7 +952,7 @@ fn phobos_deploying_anim_keys_select_facing_type_reverse_and_drawer() {
     // unit drawer.
     let rules = rules_with("DeployingAnim.ReverseForUndeploy=no\nDeployingAnim.UseUnitDrawer=no\n");
     let (mut sim, id) = spawn(&rules);
-    sim.update_unit_simple_deploy(id, true, &rules, &mut FrameEffects::default())
+    sim.update_unit_simple_deploy_for_test(id, true, &rules)
         .unwrap();
     let forward = sim
         .substrate
@@ -972,7 +972,7 @@ fn phobos_deploying_anim_keys_select_facing_type_reverse_and_drawer() {
         entity.set_unit_simple_deploy_for_test(true, false, false);
         let _ = entity.take_deploy_anim();
     }
-    sim.update_unit_simple_deploy(id, false, &rules, &mut FrameEffects::default())
+    sim.update_unit_simple_deploy_for_test(id, false, &rules)
         .unwrap();
     let reverse = sim
         .substrate
@@ -994,7 +994,7 @@ fn phobos_deploying_anim_keys_select_facing_type_reverse_and_drawer() {
     // Unset keys keep the constructor values: reverse undeploy, unit drawer.
     let rules = rules_with("");
     let (mut sim, id) = spawn(&rules);
-    sim.update_unit_simple_deploy(id, true, &rules, &mut FrameEffects::default())
+    sim.update_unit_simple_deploy_for_test(id, true, &rules)
         .unwrap();
     {
         let anim_id = sim
@@ -1011,7 +1011,7 @@ fn phobos_deploying_anim_keys_select_facing_type_reverse_and_drawer() {
         entity.set_unit_simple_deploy_for_test(true, false, false);
         let _ = entity.take_deploy_anim();
     }
-    sim.update_unit_simple_deploy(id, false, &rules, &mut FrameEffects::default())
+    sim.update_unit_simple_deploy_for_test(id, false, &rules)
         .unwrap();
     let anim_id = sim
         .substrate

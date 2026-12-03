@@ -52,7 +52,9 @@ pub(crate) fn is_simple_deployer(
                 object.is_simple_deployer
                     && (object.passengers <= 0
                         || (rules.phobos()
-                            && crate::sim::deploy::phobos_unload_skips_passengers(interner, entity, rules)))
+                            && crate::sim::deploy::phobos_unload_skips_passengers(
+                                interner, entity, rules,
+                            )))
                     && !object.harvester
                     && !object.weeder
                     && object.deploys_into.is_none()
@@ -632,10 +634,8 @@ pub(crate) fn depleted_ammo_actions(sim: &mut Simulation, id: u64, rules: &RuleS
     let deploying_now = entity.mission.current().known() == Some(MissionType::Unload)
         || entity.mission.queued().known() == Some(MissionType::Unload);
     let simple_deployer = object.is_simple_deployer;
-    let height = crate::sim::movement::air_movement::current_fly_height(
-        entity,
-        sim.resolved_terrain(),
-    );
+    let height =
+        crate::sim::movement::air_movement::current_fly_height(entity, sim.resolved_terrain());
     let now = sim.session.binary_frame();
     let provider = LiveReadyInputProvider { rules };
     if can_deploy && !deploying_now {

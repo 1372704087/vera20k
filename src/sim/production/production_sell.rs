@@ -286,10 +286,7 @@ pub(crate) fn foot_on_sold(
     if rules.phobos_globals.display_income
         && refund != 0
         && let Some(location) = sim.substrate.entities.get(id).map(|entity| {
-            crate::sim::movement::ground_pose::object_location(
-                entity,
-                sim.resolved_terrain(),
-            )
+            crate::sim::movement::ground_pose::object_location(entity, sim.resolved_terrain())
         })
     {
         context.effects().emit_bounty_text(
@@ -1552,7 +1549,14 @@ mod phobos_sellable_tests {
     fn phobos_undeploys_into_sellable_changes_only_the_archive_less_repack() {
         let (mut sim, rules, id) = scene(true);
         assert!(
-            !qualifying_undeploy(&sim, &rules, id),
+            !qualifying_undeploy(
+                &sim.substrate.entities,
+                &sim.interner,
+                &sim.session,
+                &sim.houses,
+                &rules,
+                id
+            ),
             "Sellable without an ArchiveTarget sells"
         );
         sim.substrate
@@ -1561,13 +1565,27 @@ mod phobos_sellable_tests {
             .unwrap()
             .set_archive_target(Some(crate::sim::combat::TargetKind::Cell(4, 4)));
         assert!(
-            qualifying_undeploy(&sim, &rules, id),
+            qualifying_undeploy(
+                &sim.substrate.entities,
+                &sim.interner,
+                &sim.session,
+                &sim.houses,
+                &rules,
+                id
+            ),
             "a held ArchiveTarget still packs up"
         );
 
         let (sim, rules, id) = scene(false);
         assert!(
-            qualifying_undeploy(&sim, &rules, id),
+            qualifying_undeploy(
+                &sim.substrate.entities,
+                &sim.interner,
+                &sim.session,
+                &sim.houses,
+                &rules,
+                id
+            ),
             "the default repack always packs up"
         );
     }

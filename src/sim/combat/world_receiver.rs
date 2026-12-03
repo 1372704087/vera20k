@@ -2284,6 +2284,7 @@ fn commit_entity(
                     rules,
                     target_id,
                     attacker_id,
+                    overlay_registry,
                 );
                 // Wasm module `Retaliate` (`ext_modules::control`).
                 crate::sim::ext_modules::retaliate_ask(
@@ -3422,7 +3423,6 @@ fn continue_area_damage(
             rules,
             rules.general.barrel_explode.as_deref(),
             coord,
-            None,
             &mut death.explosion_effects,
         ) {
             log::warn!("barrel explosion animation did not construct: {error}");

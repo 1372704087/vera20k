@@ -838,7 +838,14 @@ impl Simulation {
         };
         let elite = entity.veterancy.rank() >= crate::sim::combat::veterancy::RANK_ELITE_U16;
         let range = spawner_range(obj, elite, rules);
-        let distance = crate::sim::combat::object_distance_to(id, &target, self);
+        let distance = crate::sim::combat::object_distance_to(
+        id,
+        &target,
+        &self.substrate.entities,
+        &self.terrain_objects,
+        &self.projectiles,
+        self.resolved_terrain(),
+    );
         if distance.is_some_and(|distance| distance > range) {
             // YRpp `SpawnManagerClass::ResetTarget` is the shared
             // `ClearAllTargets @ 0x6B7BB0` body: status Idle, NewTarget

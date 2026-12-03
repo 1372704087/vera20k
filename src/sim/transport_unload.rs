@@ -457,6 +457,7 @@ fn pick_exit_octant(
                 terrain,
                 cell,
                 owner,
+                speed_type,
             )
         });
         let mut score: i32 = if open { 0x80 } else { -0x80 };

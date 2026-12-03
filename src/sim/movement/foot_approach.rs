@@ -1911,6 +1911,7 @@ fn approach_accepts(
             interner,
             entities,
             terrain_objects,
+            None,
             &cells,
             &combat::line_of_fire::LineOfFireInputs {
                 overlay_grid: overlays,

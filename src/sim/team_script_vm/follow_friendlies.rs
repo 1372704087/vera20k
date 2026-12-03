@@ -171,7 +171,7 @@ impl Simulation {
             let position = team.members().position(|member| member == id).unwrap_or(0);
             if !member_is_live_joined(
                 entity,
-                team_member_initiated(&self.team_script_vm, team_id, position, id),
+                super::team_ai::team_member_initiated(&self.team_script_vm, team_id, position, id),
                 self.object_placement_scope_active(),
             ) {
                 continue;

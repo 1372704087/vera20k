@@ -486,7 +486,6 @@ impl Simulation {
                 crate::sim::movement::infantry_action::DO_PARADROP,
                 true,
                 rules,
-                effects,
             )
         {
             log::debug!("infantry {id} Paradrop PlayAnim: {cause}");

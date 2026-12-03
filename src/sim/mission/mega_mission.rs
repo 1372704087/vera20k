@@ -770,7 +770,7 @@ impl crate::sim::world::Simulation {
         // Step 6: a slot-1 weapon that exists and is `NeverUse=` vetoes unless
         // its range is at most the slot-0 range (a melee unit's virtual
         // scanner).
-        match crate::sim::world::weapon_at_index(self, rules, id, 1) {
+        match crate::sim::world::weapon_at_index(&self.substrate.entities, &self.interner, rules, id, 1) {
             Some(secondary) if secondary.never_use && secondary.range_leptons > primary_range => {
                 return;
             }

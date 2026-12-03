@@ -465,6 +465,7 @@ impl FireAtHost for AircraftFireAt<'_, '_, '_, '_> {
             strike.world.session.binary_frame(),
             strike.rules,
             id,
+            None,
         ) {
             // Phobos `AircraftClass_FireAt_Vertical` (`0x415F25`,
             // `Misc/Hooks.BugFixes.cpp:2423`): a `Vertical=` bullet whose
@@ -775,6 +776,7 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
             self.world.session.binary_frame(),
             self.rules,
             id,
+            None,
         ) {
             if count >= burst {
                 break;

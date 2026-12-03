@@ -1123,7 +1123,7 @@ fn phobos_tick(sim: &mut Simulation, rules: &RuleSet, carrier: u64) {
         .substrate
         .entities
         .get_mut(carrier)
-        .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+        .and_then(|e| e.spawn_manager_mut_for_test())
     {
         manager.update_timer = CdTimer::default();
     }
@@ -1153,7 +1153,7 @@ fn spawner_delay_frames_spaces_launches_and_the_ai_gate() {
             .substrate
             .entities
             .get_mut(carrier)
-            .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+            .and_then(|e| e.spawn_manager_mut_for_test())
         {
             manager.set_target(Some(TargetKind::Entity(target)));
         }
@@ -1165,7 +1165,7 @@ fn spawner_delay_frames_spaces_launches_and_the_ai_gate() {
             .substrate
             .entities
             .get(carrier)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .expect("carrier manager");
         assert_eq!(manager.mode, SpawnManagerMode::Launching);
         assert_eq!(
@@ -1200,7 +1200,7 @@ fn spawner_attack_immediately_launches_the_child_at_the_target() {
             .substrate
             .entities
             .get_mut(carrier)
-            .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+            .and_then(|e| e.spawn_manager_mut_for_test())
         {
             manager.set_target(Some(TargetKind::Entity(target)));
         }
@@ -1211,7 +1211,7 @@ fn spawner_attack_immediately_launches_the_child_at_the_target() {
             .substrate
             .entities
             .get(carrier)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .and_then(|m| {
                 m.slots
                     .iter()
@@ -1272,7 +1272,7 @@ fn spawner_recycle_range_and_anim_control_the_dock() {
                 .substrate
                 .entities
                 .get_mut(carrier)
-                .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+                .and_then(|e| e.spawn_manager_mut_for_test())
             {
                 manager.set_target(Some(TargetKind::Entity(target)));
             }
@@ -1282,7 +1282,7 @@ fn spawner_recycle_range_and_anim_control_the_dock() {
             .substrate
             .entities
             .get(carrier)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .and_then(|m| {
                 m.slots
                     .iter()
@@ -1296,7 +1296,7 @@ fn spawner_recycle_range_and_anim_control_the_dock() {
                 .substrate
                 .entities
                 .get_mut(carrier)
-                .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+                .and_then(|e| e.spawn_manager_mut_for_test())
                 .unwrap();
             manager.set_target(None);
             manager.current_target = None;
@@ -1314,7 +1314,7 @@ fn spawner_recycle_range_and_anim_control_the_dock() {
             .substrate
             .entities
             .get(carrier)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .unwrap();
         let docked = manager.slots[slot].state == SpawnSlotState::Reloading;
         assert_eq!(docked, docks, "offset {offset} leptons");
@@ -1378,7 +1378,7 @@ fn spawner_limit_range_drops_a_target_beyond_the_weapon_range() {
             .substrate
             .entities
             .get_mut(carrier)
-            .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+            .and_then(|e| e.spawn_manager_mut_for_test())
             .unwrap();
         manager.current_target = Some(TargetKind::Entity(target));
         manager.queued_target = None;
@@ -1394,7 +1394,7 @@ fn spawner_limit_range_drops_a_target_beyond_the_weapon_range() {
             .substrate
             .entities
             .get(carrier)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .unwrap();
         assert_eq!(
             manager.current_target.is_none(),
@@ -1436,7 +1436,7 @@ fn promote_include_spawns_lifts_children_to_the_owner_rank() {
             .substrate
             .entities
             .get(carrier)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .expect("a Spawns= pool")
             .slots
             .iter()
@@ -1512,7 +1512,7 @@ fn spawns_queue_regeneration_skips_types_that_are_still_alive() {
         .substrate
         .entities
         .get_mut(carrier)
-        .and_then(|entity| entity.spawn_manager_mut_for_test().as_mut())
+        .and_then(|entity| entity.spawn_manager_mut_for_test())
         .expect("carrier manager");
     manager.slots[0].spawn = None;
     manager.slots[0].state = SpawnSlotState::Regenerating;
@@ -1528,7 +1528,7 @@ fn spawns_queue_regeneration_skips_types_that_are_still_alive() {
         .substrate
         .entities
         .get_mut(carrier)
-        .and_then(|entity| entity.spawn_manager_mut_for_test().as_mut())
+        .and_then(|entity| entity.spawn_manager_mut_for_test())
         .expect("carrier manager");
     manager.slots[1].spawn = None;
     manager.slots[1].state = SpawnSlotState::Regenerating;
@@ -1545,7 +1545,7 @@ fn spawn_slot_type_names(sim: &Simulation, owner: u64) -> Vec<String> {
         .substrate
         .entities
         .get(owner)
-        .and_then(|entity| entity.spawn_manager().as_ref())
+        .and_then(|entity| entity.spawn_manager())
         .expect("spawn manager");
     manager
         .slots
@@ -1582,14 +1582,14 @@ fn missile_spawn_attack_cell_sends_the_missile_to_the_target_cell() {
             .substrate
             .entities
             .get(v3)
-            .and_then(|e| e.spawn_manager().as_ref())
+            .and_then(|e| e.spawn_manager())
             .and_then(|m| m.slots[0].spawn)
             .expect("child");
         if let Some(manager) = sim
             .substrate
             .entities
             .get_mut(v3)
-            .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+            .and_then(|e| e.spawn_manager_mut_for_test())
         {
             manager.set_target(Some(TargetKind::Entity(target)));
         }
@@ -1598,7 +1598,7 @@ fn missile_spawn_attack_cell_sends_the_missile_to_the_target_cell() {
                 .substrate
                 .entities
                 .get_mut(v3)
-                .and_then(|e| e.spawn_manager_mut_for_test().as_mut())
+                .and_then(|e| e.spawn_manager_mut_for_test())
             {
                 manager.update_timer = CdTimer::default();
             }

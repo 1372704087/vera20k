@@ -809,7 +809,7 @@ impl Simulation {
                 let Some(slave) = node.slave else {
                     return Ok(());
                 };
-                slave_returning_step(
+                let bounty = slave_returning_step(
                     &mut self.substrate,
                     &self.interner,
                     &mut self.terrain_objects,
@@ -828,6 +828,10 @@ impl Simulation {
                     rules,
                 );
                 self.apply_call_follow_ups(rules, frame_effects);
+                if let Some(text) = bounty {
+                    let world = self.client_world();
+                    frame_effects.emit_bounty_text(world, rules, text);
+                }
             }
             SlaveState::Reloading => {
                 if !node.timer.expired(now) {
@@ -880,12 +884,12 @@ fn slave_returning_step(
     slave: u64,
     node: &mut SlaveNode,
     rules: &RuleSet,
-) {
+) -> Option<crate::sim::flying_text::BountyText> {
     let Some(drop) = slave_drop_cell(&substrate.entities, interner, master, rules) else {
-        return;
+        return None;
     };
     let Some(entity) = substrate.entities.get(slave) else {
-        return;
+        return None;
     };
     let cell = (entity.position.rx(), entity.position.ry());
     let nav_com = entity.navigation.nav_com();
@@ -911,7 +915,7 @@ fn slave_returning_step(
     });
     if cell == drop && nav_com.is_none() {
         // 0x006AFBCC: pay, go inside and reload.
-        slave_deposit(
+        let bounty = slave_deposit(
             &mut *substrate,
             interner,
             &mut *terrain_objects,
@@ -935,6 +939,7 @@ fn slave_returning_step(
         let reload = substrate.slave_manager(master).map_or(0, |m| m.reload_rate);
         node.state = SlaveState::Reloading;
         node.timer.start(Simulation::now_frame(session), reload);
+        return bounty;
     } else if nav_com.is_none() || drifted {
         send_slave(
             substrate,
@@ -949,6 +954,7 @@ fn slave_returning_step(
             rules,
         );
     }
+    None
 }
 
 impl Simulation {
@@ -2373,13 +2379,17 @@ pub(crate) fn slave_deposit(
     slave: u64,
     master: u64,
     rules: &RuleSet,
-) {
+) -> Option<crate::sim::flying_text::BountyText> {
+    let money_before = substrate
+        .entities
+        .get(master)
+        .map(|entity| crate::sim::credit_income::available_money(houses, entity.owner()));
     let Some(mut cargo) = substrate
         .entities
         .get_mut(slave)
         .map(|entity| std::mem::take(&mut entity.seldom.slave.cargo))
     else {
-        return;
+        return None;
     };
     let mut paid = false;
     while let Some((slot, bales)) = crate::sim::miner::drain_first_slot(&mut cargo, None) {
@@ -2416,9 +2426,75 @@ pub(crate) fn slave_deposit(
             master,
         );
     }
+    // Phobos `InfantryClass_SlaveGiveMoney_CheckBalanceAfter`
+    // (`Ext/Building/Hooks.Refinery.cpp:40-61`): a non-Building slave miner
+    // whose type `DeploysInto=` a DisplayIncome building returns its balance
+    // delta at the miner's `Location`; the caller prints it.
+    if paid
+        && let Some(money_before) = money_before
+        && let Some(master_entity) = substrate.entities.get(master)
+        && master_entity.category() != EntityCategory::Structure
+        && let Some(object) = interner.object_type(master_entity.type_ref(), rules)
+        && let Some(deploys_into) = object.deploys_into.as_deref()
+        && let Some(building) = rules.object(deploys_into)
+        && building
+            .phobos_display_income
+            .enabled
+            .unwrap_or(rules.phobos_globals.display_income)
+    {
+        let owner = master_entity.owner();
+        let money =
+            crate::sim::credit_income::available_money(houses, owner).wrapping_sub(money_before);
+        if money != 0 {
+            let location =
+                crate::sim::movement::ground_pose::object_location(master_entity, terrain);
+            return Some(crate::sim::flying_text::BountyText {
+                entity_id: Some(master),
+                amount: money,
+                coord: crate::sim::projectile::ProjectileCoord::new(
+                    location.x, location.y, location.z,
+                ),
+                z_offset: 0,
+                display_to: Some(rules.phobos_globals.display_income_houses),
+                display_owner: None,
+                pixel_offset: [0, 0],
+            });
+        }
+    }
+    None
 }
-
 impl Simulation {
+    #[cfg(test)]
+    pub(crate) fn slave_deposit(
+        &mut self,
+        slave: u64,
+        master: u64,
+        rules: &RuleSet,
+        frame_effects: &mut FrameEffects<'_>,
+    ) {
+        let text = self::slave_deposit(
+            &mut self.substrate,
+            &self.interner,
+            &mut self.terrain_objects,
+            &self.session,
+            &mut self.native_unique_ids,
+            &mut self.lifecycle_test_events,
+            &mut self.projectiles,
+            &mut self.waves,
+            &mut self.houses,
+            self.map.resolved_terrain.as_ref(),
+            self.map.smudge_grid.as_ref(),
+            &mut self.alpha_shapes,
+            slave,
+            master,
+            rules,
+        );
+        if let Some(text) = text {
+            let world = self.client_world();
+            frame_effects.emit_bounty_text(world, rules, text);
+        }
+    }
+
     /// RemoveSlave (`0x006B0A20`), from the dying slave's receiver
     /// (`0x0051808E`) and destructor (`0x00517E22`): the last node holding it
     /// loses it and waits `SlaveRegenRate` frames (state 6).

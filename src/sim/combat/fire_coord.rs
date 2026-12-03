@@ -1714,7 +1714,20 @@ mod tests {
         let shooter = source(EntityCategory::Unit);
         let obj = rules.object("ALT").unwrap();
         let shot = |burst_index: u8, base: Flh| {
-            fire_coordinate(&world, &rules, &shooter, obj, 0, burst_index, base).coord
+            fire_coordinate(
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
+                &rules,
+                &shooter,
+                obj,
+                0,
+                burst_index,
+                base,
+            )
+            .coord
         };
         assert_ne!(
             shot(0, Flh::default()),
@@ -1741,7 +1754,11 @@ mod tests {
         let obj = rules.object("ALT").unwrap();
         let shot = |index: i32, burst_index: u8| {
             fire_coordinate(
-                &world,
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
                 &rules,
                 &shooter,
                 obj,
@@ -1868,7 +1885,20 @@ mod tests {
         let rider = world.substrate.entities.get(rider_id).unwrap();
         let obj = world.interner.object_type(rider.type_ref(), rules).unwrap();
         let snap = FireSource::of_entity(rider);
-        fire_coordinate(&world, rules, &snap, obj, 0, 0, Flh::default()).coord
+        fire_coordinate(
+            &world.substrate.entities,
+            &world.interner,
+            &world.terrain_objects,
+            world.map.resolved_terrain.as_ref(),
+            world.session.binary_frame(),
+            rules,
+            &snap,
+            obj,
+            0,
+            0,
+            Flh::default(),
+        )
+        .coord
     }
 
     /// `AlternateFLH.OnTurret` (`Ext/Techno/Hooks.Firing.cpp:1069-1070`) is the
@@ -1887,7 +1917,20 @@ mod tests {
             snap.hull_facing = crate::sim::movement::FacingClass::new(0x3FFF, 0);
             snap.barrel_facing = Some(crate::sim::movement::FacingClass::new(0xBE00, 0));
             let obj = rules.object(type_id).unwrap();
-            fire_coordinate(&world, rules, &snap, obj, index, 0, Flh::default()).coord
+            fire_coordinate(
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
+                rules,
+                &snap,
+                obj,
+                index,
+                0,
+                Flh::default(),
+            )
+            .coord
         };
         let global_no = alternate_flh_rules(Some(false));
         assert_eq!(
@@ -2279,8 +2322,22 @@ mod tests {
     fn burst_per_turret_cycles_the_extra_turret_pivot() {
         let (world, rules, snap) = turret_barrel_world(2, 2);
         let obj = rules.object("MTNK").unwrap();
-        let shot =
-            |burst: u8| fire_coordinate(&world, &rules, &snap, obj, 0, burst, Flh::default()).coord;
+        let shot = |burst: u8| {
+            fire_coordinate(
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
+                &rules,
+                &snap,
+                obj,
+                0,
+                burst,
+                Flh::default(),
+            )
+            .coord
+        };
         assert_eq!(
             shot(0),
             ProjectileCoord::new(X + 50, Y, 0),
@@ -2310,8 +2367,22 @@ mod tests {
     fn a_burst_turret_index_past_the_authored_list_keeps_the_stock_pivot() {
         let (world, rules, snap) = turret_barrel_world(1, 3);
         let obj = rules.object("MTNK").unwrap();
-        let shot =
-            |burst: u8| fire_coordinate(&world, &rules, &snap, obj, 0, burst, Flh::default()).coord;
+        let shot = |burst: u8| {
+            fire_coordinate(
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
+                &rules,
+                &snap,
+                obj,
+                0,
+                burst,
+                Flh::default(),
+            )
+            .coord
+        };
         assert_eq!(
             shot(3),
             ProjectileCoord::new(X + 100, Y - 10, 5),
@@ -2343,7 +2414,11 @@ mod tests {
         });
         let overridden = |name: &str, src: &FireSource| {
             fire_coordinate(
-                &world,
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
                 &rules,
                 src,
                 rules.object(name).unwrap(),
@@ -2384,7 +2459,11 @@ mod tests {
         });
         let coord = |src: &FireSource| {
             fire_coordinate(
-                &world,
+                &world.substrate.entities,
+                &world.interner,
+                &world.terrain_objects,
+                world.map.resolved_terrain.as_ref(),
+                world.session.binary_frame(),
                 &rules,
                 src,
                 rules.object("TUR").unwrap(),

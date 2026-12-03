@@ -145,7 +145,13 @@ fn laser_z_adjust_reads_the_weapon_then_the_audio_visual_global() {
         place(&mut sim, 1, "UNIT", EntityCategory::Unit, [1280, 1280, 0]);
         place(&mut sim, 2, "TARGET", EntityCategory::Unit, [1536, 1280, 0]);
         laser::create(
-            &mut sim,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            &sim.session,
+            &mut sim.lifecycle_outputs,
+            sim.map.resolved_terrain.as_ref(),
+            &sim.map.shared_cell_dummy,
             &rules,
             1,
             crate::sim::projectile::ProjectileTarget::Entity(2),
@@ -304,6 +310,7 @@ fn admitted_laser_births_match_original_building_and_unit_callers() {
                 input["selected_slot"].as_i64().unwrap_or(0) as i32,
                 rules.weapon("LaserProbe").unwrap(),
                 count,
+                &mut sim.scenario_rng,
             );
         }
         let births = sim
@@ -369,6 +376,7 @@ fn an_infantry_house_color_laser_is_two_wide() {
             0,
             rules.weapon("LaserProbe").unwrap(),
             0,
+            &mut sim.scenario_rng,
         );
         let widths = sim
             .lifecycle_outputs
@@ -410,6 +418,7 @@ fn ares_laser_thickness_sets_the_fire_at_and_spawn_laser_widths() {
             0,
             rules.weapon("LaserProbe").unwrap(),
             0,
+            &mut sim.scenario_rng,
         );
         sim.lifecycle_outputs
             .iter()

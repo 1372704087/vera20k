@@ -101,7 +101,11 @@ Primary=GUN
 fn coordinate_of(sim: &Simulation, rules: &RuleSet, kind: &str, burst: u8) -> ProjectileCoord {
     let source = sim.substrate.entities.get(1).unwrap();
     fire_coordinate(
-        sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        sim.map.resolved_terrain.as_ref(),
+        sim.session.binary_frame(),
         rules,
         &FireSource::of_entity(source),
         rules.object(kind).unwrap(),
@@ -169,19 +173,29 @@ fn place(sim: &mut Simulation, id: u64, kind: &str, category: EntityCategory, at
         .position
         .set_sub_y_for_test(SimFixed::from_num(at[1] % 256));
     entity.position.set_exact_z_leptons_for_test(Some(at[2]));
-    entity.seldom.type_facts.set_foundation_for_test("1x1".into());
+    entity
+        .seldom
+        .type_facts
+        .set_foundation_for_test("1x1".into());
     sim.substrate.entities.insert(entity);
 }
 
 fn fire(sim: &mut Simulation, rules: &RuleSet) -> LaserBirth {
     laser::fired(
-        sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        &mut sim.lifecycle_outputs,
+        sim.map.resolved_terrain.as_ref(),
+        &sim.map.shared_cell_dummy,
         rules,
         1,
         TargetKind::Entity(2),
         0,
         rules.weapon("GUN").unwrap(),
         0,
+        &mut sim.scenario_rng,
     );
     *sim.lifecycle_outputs
         .iter()
@@ -333,7 +347,13 @@ fn an_ignoring_caller_keeps_the_source_but_still_tracks_the_target() {
     let (mut sim, rules) = unit_scene(Some("All"), None, false);
     let from = ProjectileCoord::new(2000, 2000, 0);
     let mut birth = *laser::create(
-        &mut sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        &mut sim.lifecycle_outputs,
+        sim.map.resolved_terrain.as_ref(),
+        &sim.map.shared_cell_dummy,
         &rules,
         1,
         ProjectileTarget::Entity(2),
@@ -359,7 +379,8 @@ fn a_burst_art_offset_replaces_the_slot_flh_without_a_lateral_shift() {
         .entities
         .get_mut(1)
         .unwrap()
-        .seldom.weapon_burst
+        .seldom
+        .weapon_burst
         .advance();
     let birth = fire(&mut sim, &rules);
     let burst = coordinate_of(&sim, &rules, "UNIT", 1);
@@ -378,7 +399,8 @@ fn a_tracked_laser_keeps_the_frozen_burst_offset() {
         .entities
         .get_mut(1)
         .unwrap()
-        .seldom.weapon_burst
+        .seldom
+        .weapon_burst
         .advance();
     let mut birth = fire(&mut sim, &rules);
     assert_eq!(
@@ -401,7 +423,13 @@ fn a_tracked_laser_keeps_the_frozen_burst_offset() {
 #[test]
 fn a_burst_index_past_the_run_falls_back_to_the_slot_offset() {
     let (mut sim, rules) = burst_scene();
-    let burst = &mut sim.substrate.entities.get_mut(1).unwrap().seldom.weapon_burst;
+    let burst = &mut sim
+        .substrate
+        .entities
+        .get_mut(1)
+        .unwrap()
+        .seldom
+        .weapon_burst;
     burst.advance();
     burst.advance();
     let birth = fire(&mut sim, &rules);

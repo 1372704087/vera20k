@@ -72,7 +72,10 @@ fn spawn(sim: &mut Simulation, id: u64, kind: &str, deployed: bool, prone: bool)
     entity.position.set_sub_x_for_test(SimFixed::from_num(128));
     entity.position.set_sub_y_for_test(SimFixed::from_num(128));
     entity.position.set_exact_z_leptons_for_test(Some(0));
-    entity.seldom.type_facts.set_foundation_for_test("1x1".into());
+    entity
+        .seldom
+        .type_facts
+        .set_foundation_for_test("1x1".into());
     if deployed {
         entity.mission_leaf = MissionLeafState::infantry_raw_for_test(0, 28);
     }
@@ -118,7 +121,11 @@ fn assert_flh_matches_at(
     let shot = |id: u64| {
         let source = sim.substrate.entities.get(id).unwrap();
         fire_coordinate(
-            &sim,
+            &sim.substrate.entities,
+            &sim.interner,
+            &sim.terrain_objects,
+            sim.map.resolved_terrain.as_ref(),
+            sim.session.binary_frame(),
             &rules,
             &FireSource::of_entity(source),
             rules.object(if id == 1 { kind } else { control }).unwrap(),
@@ -196,13 +203,20 @@ fn a_tracked_laser_freezes_the_deployed_burst_offset() {
     spawn(&mut sim, 1, "EU", true, false);
     spawn(&mut sim, 2, "CHASER", false, false);
     laser::fired(
-        &mut sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        &mut sim.lifecycle_outputs,
+        sim.map.resolved_terrain.as_ref(),
+        &sim.map.shared_cell_dummy,
         &rules,
         1,
         TargetKind::Entity(2),
         0,
         rules.weapon("GUN").unwrap(),
         0,
+        &mut sim.scenario_rng,
     );
     assert_eq!(
         frozen_local_flh(&sim),
@@ -226,16 +240,24 @@ fn a_tracked_laser_stores_the_record_offset_unmirrored() {
         .entities
         .get_mut(1)
         .expect("firer")
-        .seldom.weapon_burst
+        .seldom
+        .weapon_burst
         .advance();
     laser::fired(
-        &mut sim,
+        &sim.substrate.entities,
+        &sim.interner,
+        &sim.terrain_objects,
+        &sim.session,
+        &mut sim.lifecycle_outputs,
+        sim.map.resolved_terrain.as_ref(),
+        &sim.map.shared_cell_dummy,
         &rules,
         1,
         TargetKind::Entity(2),
         0,
         rules.weapon("GUN").unwrap(),
         0,
+        &mut sim.scenario_rng,
     );
     assert_eq!(
         frozen_local_flh(&sim),

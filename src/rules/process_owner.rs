@@ -478,14 +478,6 @@ impl NativeRulesProcessOwner {
         self
     }
 
-    /// VERA: the owner of a launch whose selected mod declares
-    /// `[Extensions] Phobos=yes`: every game it loads plays Phobos.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn with_phobos_required(mut self, required: bool) -> Self {
-        self.sources.phobos_required = required;
-        self
-    }
-
     /// Session6980C0/475540 against the retained process INI. This mutates the
     /// one live registry before PrepareSession's separate Country body pass.
     /// VERA: the selected root without the Options switches, so every player's

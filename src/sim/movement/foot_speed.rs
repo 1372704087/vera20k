@@ -201,6 +201,8 @@ pub(crate) fn current_speed_for_test(
     owner_current_speed(
         entity,
         interner.object_type(entity.type_ref(), rules),
+        rules,
+        interner,
         rules.general.veteran_speed,
         houses,
     )

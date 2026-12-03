@@ -20,6 +20,7 @@ use crate::rules::superweapon_type::SuperWeaponKind;
 use crate::sim::command::{Command, CommandEnvelope};
 use crate::sim::components::DriveCoord;
 use crate::sim::house_state::HouseState;
+use crate::sim::world::ObjectAiCtx;
 use crate::sim::intern::InternedId;
 use crate::sim::movement::ChronoAnswer;
 use crate::sim::movement::chrono_place;

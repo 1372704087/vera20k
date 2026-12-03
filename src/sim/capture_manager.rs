@@ -1300,15 +1300,21 @@ impl Simulation {
                 .substrate
                 .entities
                 .get(controller_id)
-                .and_then(|controller| controller.capture_manager().as_ref())
-                .is_some_and(|manager| manager.max_control() == 1 && manager.count() == 1);
+                .is_some_and(|controller| {
+                    controller
+                        .capture_manager()
+                        .is_some_and(|manager| manager.max_control() == 1 && manager.count() == 1)
+                });
             if replace {
                 let Some(victim) = self
                     .substrate
                     .entities
                     .get(controller_id)
-                    .and_then(|controller| controller.capture_manager().as_ref())
-                    .and_then(|manager| manager.victims().next())
+                    .and_then(|controller| {
+                        controller
+                            .capture_manager()
+                            .and_then(|manager| manager.victims().next())
+                    })
                 else {
                     return false;
                 };

@@ -2770,7 +2770,7 @@ fn advance_one_simulation_frame(
         let mut queue_bounty =
             |sim: crate::sim::world::ClientWorld<'_>,
              rules: &crate::rules::ruleset::RuleSet,
-             text: crate::sim::bounty::BountyText| {
+             text: crate::sim::flying_text::BountyText| {
                 flying_credits.borrow_mut().admit(sim, rules, text);
             };
         let mut boundary = super::frame_effects::FrameClientBoundary::new(
@@ -3067,7 +3067,7 @@ fn finish_simulation_frame(
             &state.renderer,
             &state.frontend.screen,
             &state.match_state.match_presentation,
-            &state.persistence,
+            &state.settings,
         );
         (
             [
@@ -4097,16 +4097,24 @@ pub(crate) fn apply_trigger_effects(state: &mut AppState, effects: &[TriggerEffe
                 }
             }
             TriggerEffect::VariableValuePrinted { text } => {
+                let mut sounds = UiSounds::default();
                 crate::app::input::messages::post_variable_value_message(
                     &state.platform,
                     &state.renderer,
                     &state.diag,
                     &state.frontend,
                     &mut state.match_state,
+                    &state.strings,
+                    &mut sounds,
+                    &state.settings,
+                    text,
+                );
+                play_ui_sounds(
+                    &state.frontend,
+                    &state.match_state,
                     &state.process_assets,
                     &mut state.audio.sfx_player,
-                    &state.persistence,
-                    text,
+                    sounds,
                 );
             }
         }

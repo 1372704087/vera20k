@@ -373,7 +373,7 @@ impl Simulation {
         speed: f64,
         inaccurate: bool,
     ) {
-        let terrain = self.resolved_terrain();
+        let terrain = self.map.resolved_terrain.as_ref();
         let Some(projectile) = self.projectiles.get(bullet_id) else {
             return;
         };
@@ -474,8 +474,13 @@ impl Simulation {
             let offset_distance = self
                 .scenario_rng
                 .next_range_i32_inclusive(offset_min, offset_max);
+            let cells = crate::sim::world::sim_map_services::cell_grid(
+                self.playfield_bounds(),
+                self.playfield_size_height(),
+                self.resolved_terrain(),
+            );
             the_target = crate::sim::projectile::launch::random_coords_near(
-                crate::sim::world::sim_map_services::cell_grid(self.playfield_bounds(), self.playfield_size_height(), self.resolved_terrain()),
+                cells,
                 the_target,
                 offset_distance,
                 &mut self.scenario_rng,

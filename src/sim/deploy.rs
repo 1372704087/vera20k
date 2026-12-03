@@ -675,7 +675,7 @@ impl Simulation {
         let Some(object) = self.object_type(entity.type_ref(), rules) else {
             return false;
         };
-        let Some(miner) = entity.miner().as_ref() else {
+        let Some(miner) = entity.miner() else {
             return false;
         };
         !miner.unload_active() && (!object.phobos_deploy.no_tiberium || miner.cargo_value() == 0)

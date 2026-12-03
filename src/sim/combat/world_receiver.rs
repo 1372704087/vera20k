@@ -5039,7 +5039,7 @@ fn emit_detonation_anim(
                 detonation_anim::placed_effect(type_id, placement)
             })
         } else {
-            selection
+            selection.map(|selected| detonation_anim::placed_effect(selected.name, placement))
         };
         if let Some(effect) = effect {
             crate::sim::world::damage_consequences::admit_explosion_effect(

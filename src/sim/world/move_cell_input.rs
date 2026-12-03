@@ -1149,6 +1149,7 @@ pub fn fires_at_terrain(
             .is_some_and(|overlay| overlay.is_a_rock),
         // Infantry's vt+0xD0 answers the current player for no worn
         // house (`0x005226C0`); the asker's owner stands in for it.
+        TargetKind::Bullet(_) => false,
         TargetKind::Entity(target_id) => entities.get(target_id).is_some_and(|target| {
             target
                 .seldom

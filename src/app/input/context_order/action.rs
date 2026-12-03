@@ -983,6 +983,7 @@ pub(crate) fn resolved_unit_in_range(
                 )),
             },
             selection_target,
+            Some(sim),
         );
     }
     // A world without resolved terrain takes the shared mapless answer;

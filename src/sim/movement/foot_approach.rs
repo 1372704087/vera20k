@@ -981,6 +981,7 @@ impl Simulation {
                 Some(&self.house_alliances),
                 &los,
                 Some(&target),
+                Some(self),
             ),
         };
         let mission = actor.mission.current().known();
@@ -1132,11 +1133,11 @@ impl Simulation {
                             &mut self.sound_events,
                             &self.team_script_vm,
                             &self.houses,
-                            self.zone_grid(),
+                            self.map.zone_grid.as_ref(),
                             &self.map.path_grid,
                             &self.map.resolved_terrain,
                             &self.map.shared_cell_dummy,
-                            self.overlay_grid(),
+                            self.map.overlay_grid.as_ref(),
                             &self.ares_firestorm,
                             &self.trigger_runtime,
                             id,

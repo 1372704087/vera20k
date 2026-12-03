@@ -541,7 +541,7 @@ impl move_mission::MoveHost for WorldMove<'_> {
                 &self.sim.interner,
                 &self.sim.session,
                 &self.sim.houses,
-                self.sim.resolved_terrain(),
+                self.sim.map.resolved_terrain.as_ref(),
                 &mut self.sim.planning,
                 self.id,
                 self.rules,

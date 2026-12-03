@@ -51,8 +51,11 @@ pub(crate) fn admit_scenario_start_briefing(state: &mut AppState) {
         &mut state.frontend,
         &mut state.match_state,
         &state.process_assets,
+        &state.strings,
         &mut state.audio,
-        &mut state.persistence,
+        &state.persistence,
+        &mut state.settings,
+        &state.startup,
     );
     if state.match_state.match_presentation.in_game_menu
         == crate::ui::pause_menu::InGameMenuState::MissionBriefing

@@ -193,7 +193,7 @@ impl Simulation {
                 &mut self.substrate,
                 &self.interner,
                 &self.houses,
-                self.resolved_terrain(),
+                self.map.resolved_terrain.as_ref(),
                 self.session.binary_frame(),
                 id,
                 MissionType::Attack,

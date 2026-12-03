@@ -1053,7 +1053,7 @@ pub(crate) fn unit_visitor<'a>(
                     .or_insert_with(|| {
                         let turret_offset = art_reg
                             .and_then(|art| art.get(type_str))
-                            .map_or(0, |entry| entry.turret_offset);
+                            .map_or(0, |entry| entry.turret_offset[0]);
                         let voxel = hd_voxels.and_then(|_| {
                             crate::app::state::active_rules(frontend, match_state)?
                                 .loaded_voxel_model(type_str)

@@ -123,7 +123,7 @@ pub(super) fn tick_system(sim: &mut Simulation, rules: &RuleSet, id: u64) {
     //wait for their next AI visit; parent removal follows both births/fades.
     let count = sys.particles.len();
     let mut index = count;
-    while let Some(p) = super::system_ai::next_marked_child(
+    while let Some(mut p) = super::system_ai::next_marked_child(
         &mut sim.substrate.particle_systems,
         sim.map.resolved_terrain.as_ref(),
         &sim.map.shared_cell_dummy,

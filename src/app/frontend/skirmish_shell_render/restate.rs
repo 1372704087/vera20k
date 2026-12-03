@@ -38,8 +38,7 @@ pub(crate) fn render_restate_shell(
         .briefing_dialog
         .button_label_key(at_start, crate::ui::shell::restate::RETURN_LABEL.0)
         .to_owned();
-    let button_text =
-        process_assets.csf_label(&button_key, crate::ui::shell::restate::RETURN_LABEL.1);
+    let button_text = strings.label(&button_key, crate::ui::shell::restate::RETURN_LABEL.1);
     // `GetDialogUIStatusLabels_ShowBriefing @ 0x604985` returns the authored
     // status label for the resume button on the scenario-start path.
     let status_text = crate::app::input::dialog_page::help(ui, None).map(|key| {
@@ -56,7 +55,7 @@ pub(crate) fn render_restate_shell(
         } else {
             key.to_owned()
         };
-        process_assets.csf_label(&key, (DIALOG.help_fallback)(&key))
+        strings.label(&key, (DIALOG.help_fallback)(&key))
     });
     let text_of = |id: i32| match u16::try_from(id).ok()? {
         id if id == RestateControl::Return.id() => Some(button_text.clone()),

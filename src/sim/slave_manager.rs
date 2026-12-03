@@ -2382,7 +2382,7 @@ pub(crate) fn slave_deposit(
         return;
     };
     let mut paid = false;
-    while let Some((slot, bales)) = crate::sim::miner::drain_first_slot(&mut cargo) {
+    while let Some((slot, bales)) = crate::sim::miner::drain_first_slot(&mut cargo, None) {
         crate::sim::miner::pay_refinery_owner(
             &mut substrate.entities,
             interner,

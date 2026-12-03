@@ -993,6 +993,7 @@ impl Simulation {
                         entity_owner,
                     );
                 }
+                ReceiverDeathRecipe::Cleanup
             }
             InfantryDeathArm::Table(_) if ares_anim.is_some() => {
                 ReceiverDeathRecipe::AresInfDeathAnim(ares_anim.unwrap_or_default().to_owned())

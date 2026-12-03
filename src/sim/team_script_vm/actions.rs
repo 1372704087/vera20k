@@ -4498,11 +4498,15 @@ impl Simulation {
                 if !self.team_script_vm.teams.contains_key(&team_id) {
                     break 'walk;
                 }
-                let Some(entity) = self.substrate.entities.get(member) else {
-                    continue;
-                };
-                let mut initiated = team.member_initiated(position, member);
-                if member_awaits_join_up(entity, initiated, self.object_placement_scope_active()) {
+                let mut initiated =
+                    super::team_ai::team_member_initiated(&self.team_script_vm, team_id, position, member);
+                let scope = self.object_placement_scope_active();
+                let awaits = self
+                    .substrate
+                    .entities
+                    .get(member)
+                    .is_some_and(|entity| member_awaits_join_up(entity, initiated, scope));
+                if awaits {
                     team_member_join_up(
                         &self.substrate.occupancy,
                         &mut self.substrate.entities,
@@ -4522,14 +4526,13 @@ impl Simulation {
                         rules,
                     );
                     self.apply_call_follow_ups(rules, frame_effects);
-                    let Some(joining) = self.substrate.entities.get(member) else {
-                        continue;
-                    };
-                    entity = joining;
                     initiated =
-                        team_member_initiated(&self.team_script_vm, team_id, position, member);
+                        super::team_ai::team_member_initiated(&self.team_script_vm, team_id, position, member);
                 }
-                if !member_is_live_joined(entity, initiated, self.object_placement_scope_active()) {
+                let Some(entity) = self.substrate.entities.get(member) else {
+                    continue;
+                };
+                if !member_is_live_joined(entity, initiated, scope) {
                     busy |= droppod && entity.lifecycle.in_limbo();
                     continue;
                 }
@@ -4566,10 +4569,6 @@ impl Simulation {
                         rules,
                     );
                     self.apply_call_follow_ups(rules, frame_effects);
-                    let Some(capturing) = self.substrate.entities.get(member) else {
-                        continue;
-                    };
-                    entity = capturing;
                 } else if ![
                     MissionType::Attack,
                     MissionType::Enter,
@@ -4635,10 +4634,6 @@ impl Simulation {
                         rules,
                     );
                     self.apply_call_follow_ups(rules, frame_effects);
-                    let Some(attacking) = self.substrate.entities.get(member) else {
-                        continue;
-                    };
-                    entity = attacking;
                 }
                 let Some(entity) = self.substrate.entities.get(member) else {
                     continue;
@@ -4660,10 +4655,6 @@ impl Simulation {
                         rules,
                     );
                     self.apply_call_follow_ups(rules, frame_effects);
-                    let Some(aimed) = self.substrate.entities.get(member) else {
-                        continue;
-                    };
-                    entity = aimed;
                 }
                 let Some(entity) = self.substrate.entities.get(member) else {
                     continue;

@@ -1529,14 +1529,14 @@ impl crate::sim::world::Simulation {
         };
         let mut carriers = vec![target];
         if warhead.phobos_ivan_bomb_detonate_penetrates_transport
-            && let Some(cargo) = entity.passenger_role.cargo()
+            && let Some(cargo) = entity.passenger_role().cargo()
         {
             carriers.extend(cargo.passengers().iter().copied());
         }
         if warhead.phobos_ivan_bomb_detonate_penetrates_garrison
             && entity.category() == EntityCategory::Structure
         {
-            carriers.extend(entity.passenger_role.occupants().ids().iter().copied());
+            carriers.extend(entity.passenger_role().occupants().ids().iter().copied());
         }
         if warhead.phobos_ivan_bomb_detonate_affects_parasite
             && let Some(parasite) = entity.parasite.eater()
@@ -1552,7 +1552,7 @@ impl crate::sim::world::Simulation {
                 .substrate
                 .entities
                 .get(carrier)
-                .and_then(|entity| entity.bomb.as_ref())
+                .and_then(|entity| entity.bomb())
             else {
                 continue;
             };
@@ -1580,7 +1580,7 @@ impl crate::sim::world::Simulation {
                 .substrate
                 .entities
                 .get_mut(carrier)
-                .and_then(|entity| entity.bomb.as_mut())
+                .and_then(|entity| entity.bomb_mut())
             {
                 bomb.end_frame = frame;
             }

@@ -361,8 +361,8 @@ pub(super) fn paint_dialog(
         renderer,
         frontend,
         match_state,
-        process_assets,
-        persistence,
+        strings,
+        settings,
         dialog,
         &|_| None,
         extras,
@@ -376,8 +376,8 @@ pub(super) fn paint_dialog_with_text(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
-    process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    strings: &Strings,
+    settings: &RetailOptionsProfile,
     dialog: &InGameDialog,
     text_override: &dyn Fn(i32) -> Option<String>,
     extras: impl FnOnce(&mut InGamePaint<'_>, &DialogController),
@@ -397,7 +397,7 @@ pub(super) fn paint_dialog_with_text(
             FOOTER => crate::app::input::dialog_page::help(ui, under)
                 .map(|key| strings.label(key, (dialog.help_fallback)(key))),
             _ => Some(strings.label(key, fallback)),
-        }
+        })
     };
     let style = super::gui_paint::GuiStyle {
         buttons: super::gui_paint::ButtonArt::Side,

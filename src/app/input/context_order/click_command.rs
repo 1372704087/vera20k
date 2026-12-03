@@ -388,10 +388,15 @@ pub(super) fn move_click_command(
         TargetKind::Bullet(id) => {
             // A projectile is a point destination; a gone bullet falls
             // through to the object order, which fails closed.
+            let cells = sim
+                .resolved_terrain()
+                .map(crate::map::resolved_terrain::NativeCellQuery::canonical);
             match crate::sim::movement::ground_pose::target_get_coords(
                 TargetKind::Bullet(id),
-                sim,
-                None,
+                sim.entities(),
+                sim.voxel_anims(),
+                sim.terrain_objects(),
+                cells.as_ref(),
             ) {
                 Some(point) => Command::Move {
                     entity_id,

@@ -822,7 +822,7 @@ impl Simulation {
                     &mut self.dirty_cells,
                     &mut self.alpha_shapes,
                     rules,
-                    trailer,
+                    trailer.as_str(),
                     [location.x, location.y, location.z],
                 );
             }

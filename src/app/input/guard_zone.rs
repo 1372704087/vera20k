@@ -1133,7 +1133,7 @@ impl GuardZoneState {
                         current_target: entity.attack_target.target().and_then(
                             |target| match target {
                                 TargetKind::Entity(id) => Some(id),
-                                TargetKind::Cell(_, _) => None,
+                                TargetKind::Cell(_, _) | TargetKind::Bullet(_) => None,
                             },
                         ),
                         is_moving: motion_query::is_moving(entity) == Some(true),
@@ -1511,6 +1511,7 @@ pub(crate) fn zone_click(match_state: &mut MatchState) -> bool {
                     &mut runtime.simulation,
                     &runtime.resources.rules,
                     first_id,
+                    None,
                     match_state.input.selection_voice_enabled,
                 )
             })

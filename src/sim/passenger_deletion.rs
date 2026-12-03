@@ -190,7 +190,7 @@ fn delete_passenger(
         .substrate
         .entities
         .get_mut(transport)
-        .and_then(|entity| entity.passenger_role().cargo_mut())
+        .and_then(|entity| entity.passenger_role_mut().cargo_mut())
     {
         cargo.disembark(poor_guy);
     }

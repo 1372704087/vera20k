@@ -3027,6 +3027,7 @@ struct UniformPips {
 impl UniformPips {
     fn draws(self) -> impl ExactSizeIterator<Item = ScalePipDraw> {
         (0..usize::from(self.count)).map(move |slot| ScalePipDraw {
+            offset_pixels: [i32::try_from(slot).unwrap_or(i32::MAX) * 4, 10],
             slot: if slot == 0 {
                 0
             } else {
@@ -3457,8 +3458,105 @@ fn scale_pip_rows(
             );
             usize::try_from(rounded).unwrap_or(0).min(slots)
         };
-        pip(slot, frame)
-    }));
+        let gem_pips = count(gems);
+        let ore_pips = count(ore).min(slots - gem_pips);
+        pips.extend((0..slots).map(|slot| {
+            let frame = if slot < gem_pips {
+                5
+            } else if slot < gem_pips + ore_pips {
+                2
+            } else {
+                0
+            };
+            pip(slot, frame)
+        }));
+        return rows;
+    }
+    // Phobos `TechnoClass_DrawPips_Tiberium` (`0x70A1F6`,
+    // `Ext/Techno/Hooks.Pips.cpp:306-410`) replaces the whole stock arm:
+    // a Weeder draws its whole hold with WeedFrame/WeedEmptyFrame;
+    // otherwise each [Tiberiums] index is counted and rounded on its own,
+    // drawn in DisplayOrder with Frames[index] and EmptyFrame.
+    {
+        let globals = &rules.phobos_globals;
+        let maximum = object.pip_max(rules);
+        let slots = usize::try_from(maximum).unwrap_or(0).min(PIP_ROW_LIMIT);
+        let count = |amount: i32| {
+            usize::try_from(crate::sim::game_entity::rounded_pip_quantity(
+                amount,
+                object.storage,
+                maximum,
+            ))
+            .unwrap_or(0)
+            .min(slots)
+        };
+        let bales = entity.storage_bales();
+        let is_weeder = object.weeder
+            && matches!(
+                entity.category(),
+                EntityCategory::Unit | EntityCategory::Structure
+            );
+        if is_weeder {
+            // A Unit reads its whole hold. A Building reads its owner's weed
+            // storage percentage instead, which VERA does not model
+            // (sim/economy.rs records that residual), so it stays empty.
+            let filled = if entity.category() == EntityCategory::Unit {
+                count(i32::try_from(bales.len()).unwrap_or(i32::MAX))
+            } else {
+                0
+            };
+            let weed = globals.pips_tiberiums_weed_frame.max(0) as usize;
+            let empty = globals.pips_tiberiums_weed_empty_frame.max(0) as usize;
+            pips.extend((0..slots).map(|slot| pip(slot, if slot < filled { weed } else { empty })));
+            return rows;
+        }
+        let class_count = rules.tiberium_types.len();
+        let mut counts = vec![0usize; class_count];
+        for bale in bales {
+            if let Some(amount) = counts.get_mut(usize::from(bale.tiberium_type.0)) {
+                *amount += 1;
+            }
+        }
+        for amount in counts.iter_mut() {
+            *amount = count(i32::try_from(*amount).unwrap_or(i32::MAX));
+        }
+        let order: &[i32] = if globals.pips_tiberiums_display_order.is_empty() {
+            &[0, 2, 3, 1]
+        } else {
+            &globals.pips_tiberiums_display_order
+        };
+        let mut pip_order: Vec<usize> = Vec::with_capacity(class_count);
+        for &index in order {
+            let Ok(index) = usize::try_from(index) else {
+                continue;
+            };
+            if index < class_count && !pip_order.contains(&index) {
+                pip_order.push(index);
+            }
+        }
+        for index in 0..class_count {
+            if !pip_order.contains(&index) {
+                pip_order.push(index);
+            }
+        }
+        let frames = &globals.pips_tiberiums_frames;
+        let empty = globals.pips_tiberiums_empty_frame.max(0) as usize;
+        for slot in 0..slots {
+            let mut frame = empty;
+            for &index in &pip_order {
+                if counts[index] > 0 {
+                    counts[index] -= 1;
+                    let fallback = if index == 1 { 5 } else { 2 };
+                    frame = frames
+                        .get(index)
+                        .map_or(fallback, |frame| (*frame).max(0) as usize);
+                    break;
+                }
+            }
+            pips.push(pip(slot, frame));
+        }
+    }
+
     rows
 }
 

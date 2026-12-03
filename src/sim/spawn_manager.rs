@@ -275,15 +275,40 @@ pub struct SpawnManagerState {
 impl Clone for SpawnManagerState {
     fn clone(&self) -> Self {
         Self {
+            spawn_type: self.spawn_type,
+            spawn_queue: self.spawn_queue.clone(),
+            missile_family: self.missile_family,
+            regen_rate: self.regen_rate,
+            reload_rate: self.reload_rate,
+            kamikaze_wait_frames: self.kamikaze_wait_frames,
             slots: self.slots.clone(),
-            ..*self
+            update_timer: self.update_timer.clone(),
+            spawn_timer: self.spawn_timer.clone(),
+            current_target: self.current_target,
+            queued_target: self.queued_target,
+            mode: self.mode,
         }
     }
 
     fn clone_from(&mut self, source: &Self) {
         let mut slots = std::mem::take(&mut self.slots);
         slots.clone_from(&source.slots);
-        *self = Self { slots, ..*source };
+        let mut spawn_queue = std::mem::take(&mut self.spawn_queue);
+        spawn_queue.clone_from(&source.spawn_queue);
+        *self = Self {
+            spawn_type: source.spawn_type,
+            spawn_queue,
+            missile_family: source.missile_family,
+            regen_rate: source.regen_rate,
+            reload_rate: source.reload_rate,
+            kamikaze_wait_frames: source.kamikaze_wait_frames,
+            slots,
+            update_timer: source.update_timer.clone(),
+            spawn_timer: source.spawn_timer.clone(),
+            current_target: source.current_target,
+            queued_target: source.queued_target,
+            mode: source.mode,
+        };
     }
 }
 
@@ -830,7 +855,7 @@ impl Simulation {
         if !obj.phobos_spawner.limit_range {
             return;
         }
-        let Some(manager) = entity.spawn_manager().as_ref() else {
+        let Some(manager) = entity.spawn_manager() else {
             return;
         };
         let Some(target) = manager.current_target() else {
@@ -892,7 +917,7 @@ impl Simulation {
             .substrate
             .entities
             .get(id)
-            .and_then(|entity| entity.spawn_manager().as_ref())
+            .and_then(|entity| entity.spawn_manager())
             .map(|manager| {
                 manager
                     .slots()

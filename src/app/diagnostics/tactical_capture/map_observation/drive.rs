@@ -641,6 +641,7 @@ impl TacticalCaptureSession {
                         &state.diag,
                         &state.frontend,
                         &mut state.match_state,
+                        &state.process_assets,
                         &state.strings,
                         &state.settings,
                     );

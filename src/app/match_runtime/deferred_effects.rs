@@ -47,7 +47,7 @@ pub(crate) enum DeferredEffect {
     /// `Strip6A8F42`: the production strip's request for this type cleared.
     ProductionRequestCleared(InternedId),
     /// Ares bounty text reached its native call.
-    Bounty(crate::sim::bounty::BountyText),
+    Bounty(crate::sim::flying_text::BountyText),
     /// `Queue_AI_Multiplayer` stored this frame's checksum (history
     /// `0x00B04474[Frame & 0xFF]`).
     FrameChecksum { frame: u32, checksum: u32 },
@@ -216,7 +216,7 @@ impl FrameClient for DeferredClientEffects {
         &mut self,
         _sim: ClientWorld<'_>,
         _rules: &RuleSet,
-        text: crate::sim::bounty::BountyText,
+        text: crate::sim::flying_text::BountyText,
     ) {
         self.record(DeferredEffect::Bounty(text));
     }

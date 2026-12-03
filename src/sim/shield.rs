@@ -1691,7 +1691,7 @@ fn cloak_check_idle_anim(sim: &mut Simulation, rules: &RuleSet, id: u64, state: 
         .substrate
         .entities
         .get(id)
-        .and_then(|entity| entity.cloak().as_ref())
+        .and_then(|entity| entity.cloak())
         .is_some_and(|cloak| matches!(cloak.state(), 1 | 2));
     if !cloaked {
         return;

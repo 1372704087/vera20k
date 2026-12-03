@@ -764,10 +764,10 @@ impl crate::sim::world::Simulation {
                 &self.team_script_vm,
                 &self.houses,
                 &mut self.scan_batch,
-                self.zone_grid(),
-                self.path_grid(),
-                self.resolved_terrain(),
-                self.overlay_grid(),
+                self.map.zone_grid.as_ref(),
+                self.map.path_grid.as_deref(),
+                self.map.resolved_terrain.as_ref(),
+                self.map.overlay_grid.as_ref(),
                 &self.power_states,
                 rules,
                 registry,
@@ -991,7 +991,7 @@ impl crate::sim::world::Simulation {
                 entity.set_archive_target(Some(TargetKind::Entity(target)));
             }
             foot_queue_mission_now(
-                self.occupancy(),
+                &self.substrate.occupancy,
                 &mut self.substrate.entities,
                 &self.interner,
                 &self.houses,

@@ -1087,7 +1087,7 @@ pub(super) fn dispatch_sim_sound_events(
                 // 0x449CC1 (`Ext/Building/Hooks.Selling.cpp:73-79`): the
                 // type's `EVA.Sold` replaces `EVA_StructureSold`; an explicit
                 // none (native -1) silences it.
-                let event = match phobos_eva_sold(rules, sim, type_id) {
+                let event = match phobos_eva_sold(rules, sim.interner(), type_id) {
                     Some(Some(cue)) => cue,
                     Some(None) => continue,
                     None => eva_producers::EVA_STRUCTURE_SOLD.to_string(),
@@ -1590,11 +1590,11 @@ fn owner_is_local(
 /// `Some(Some(name))` is the replacement cue.
 fn phobos_eva_sold(
     rules: &RuleSet,
-    sim: &Simulation,
+    interner: &crate::sim::intern::StringInterner,
     type_id: crate::sim::intern::InternedId,
 ) -> Option<Option<String>> {
     rules
-        .object(sim.interner().resolve(type_id))
+        .object(interner.resolve(type_id))
         .and_then(|object| object.phobos_eva_sold())
         .map(|cue| cue.map(str::to_owned))
 }

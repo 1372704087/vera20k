@@ -1478,7 +1478,7 @@ impl crate::sim::world::Simulation {
             return false;
         };
         let coord = crate::sim::movement::ground_pose::position_world_coord(&entity.position);
-        let Some(terrain) = self.resolved_terrain.as_ref() else {
+        let Some(terrain) = self.map.resolved_terrain.as_ref() else {
             return false;
         };
         let cells = NativeCellQuery::canonical(terrain);

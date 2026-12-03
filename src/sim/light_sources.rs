@@ -404,6 +404,18 @@ impl Simulation {
     /// [`ScenarioLightingState::relight_top_level`]), else the nuke's while
     /// its flash fades in (`NukeFlash::IsFadingIn @ 0x0053A110`, `0x0048450F`),
     /// else the ordinary one.
+    pub fn lighting_aircraft_profile(&self) -> ScenarioLightingProfile {
+        if crate::sim::superweapon::psychic_dominator::active(&self.psychic_dominator) {
+            ScenarioLightingProfile::Dominator
+        } else if self.session.lighting().nuke_flash_fading_in() {
+            ScenarioLightingProfile::Nuke
+        } else if crate::sim::superweapon::lightning_storm::raging(&self.lightning_storm) {
+            ScenarioLightingProfile::Ion
+        } else {
+            ScenarioLightingProfile::Normal
+        }
+    }
+
     pub fn lighting_cell_profile(&self) -> ScenarioLightingProfile {
         lighting_cell_profile(
             &self.session,

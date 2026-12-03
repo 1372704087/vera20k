@@ -83,6 +83,12 @@ pub(crate) struct ProcessAssets {
     /// ([`Self::set_building_production_queue`]). A network match plays its
     /// room's instead ([`Self::use_personal_rules`]).
     personal_rules: crate::rules::personal_rules::PersonalRules,
+    /// The loaded process CSF table, kept for the Phobos `uimd.ini` labels and
+    /// the pre-match tooltips (`Self::csf_label`).
+    pub(crate) csf: Option<crate::assets::csf_file::CsfFile>,
+    /// Phobos `uimd.ini` `[ToolTips]`/`[LoadingScreen]` block
+    /// (`Self::load_phobos_tooltips_ui`), read once after the archive mount.
+    pub(crate) phobos_tooltips_ui: crate::rules::phobos_tooltips_ui::ToolTipsUi,
     manager: Option<AssetManager>,
     leased: bool,
     /// Frozen launch policy, including deferred recovery after assetless startup.
@@ -225,6 +231,22 @@ impl ProcessAssets {
         self.csf_label(key, key)
     }
 
+    /// Parse the startup `uimd.ini` tooltip block from the resident manager and
+    /// the already-loaded CSF table. Phobos does this once
+    /// (`src/Phobos.INI.cpp:135-170`); VERA keeps the result process-wide
+    /// because the loading screen reads `[LoadingScreen]` before any match
+    /// presentation exists.
+    pub(crate) fn load_phobos_tooltips_ui(&mut self) {
+        let lookup = crate::app::loading::init_helpers::sidebar_label_lookup(self.csf.as_ref());
+        self.phobos_tooltips_ui = self
+            .manager
+            .as_ref()
+            .and_then(|manager| manager.get_ref("UIMD.INI"))
+            .map_or_else(Default::default, |bytes| {
+                crate::rules::phobos_tooltips_ui::ToolTipsUi::from_uimd_bytes(bytes, &lookup)
+            });
+    }
+
     pub(crate) fn new(media_archive_mode: MediaArchiveMode, load_audio_index: bool) -> Self {
         Self {
             media_archive_mode,
@@ -243,6 +265,8 @@ impl ProcessAssets {
             mod_name: None,
             selected_ini_roots: None,
             personal_rules: Default::default(),
+            csf: None,
+            phobos_tooltips_ui: Default::default(),
             manager: None,
             leased: false,
             load_audio_index,

@@ -1546,15 +1546,15 @@ pub(super) fn dispatch_draw_passes(
             if renderer.tooltip_blur.is_none() {
                 renderer.tooltip_blur =
                     Some(crate::render::tooltip_blur::TooltipBlurRenderer::new(
-                        &renderer.gpu.device,
+                        renderer.gpu.device(),
                         renderer.combat_light_renderer.composition_texture(),
                     ));
             }
             let composition_size = renderer.combat_light_renderer.composition_texture().size();
             for rect in &data.tooltip_blur_rects {
                 renderer.tooltip_blur.as_mut().unwrap().draw(
-                    &renderer.gpu.device,
-                    &renderer.gpu.queue,
+                    renderer.gpu.device(),
+                    renderer.gpu.queue(),
                     encoder,
                     view,
                     [

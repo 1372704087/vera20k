@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
+use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::persistence::PersistenceState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::renderer_state::RendererState;
@@ -242,7 +243,7 @@ pub(crate) fn build_banner_instances(
     frontend: &FrontendState,
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
 ) -> (Vec<SpriteInstance>, Vec<SpriteInstance>) {
     // The read-only phase gathers everything the tick loop needs; the loop
     // then borrows the presentation's blink store mutably on its own.
@@ -281,7 +282,7 @@ pub(crate) fn build_banner_instances(
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     let view = [view_width as i32, view_height as i32];
     let camera = [match_state.input.camera_x, match_state.input.camera_y];

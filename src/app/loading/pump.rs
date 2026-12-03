@@ -2871,6 +2871,7 @@ pub(crate) fn selected_map_start_assignments(
 fn ensure_loading_composition_snapshot(
     gpu: &GpuContext,
     frontend: &mut crate::app::frontend::state::FrontendState,
+    process_assets: &crate::app::process_assets::ProcessAssets,
     strings: &crate::app::strings::Strings,
 ) {
     let snapshot = {
@@ -3119,7 +3120,7 @@ pub(crate) fn ensure_native_loading_atlas(
         return Ok(());
     }
     let variant = selected_loading_art_variant(frontend);
-    ensure_loading_composition_snapshot(&renderer.gpu, frontend, strings);
+    ensure_loading_composition_snapshot(&renderer.gpu, frontend, process_assets, strings);
     // DrawLoading553311..5533C0 asks the current mode's Cooperative slot,
     // then selects by ScenarioName rather than the active progress record.
     let cooperative_background = frontend

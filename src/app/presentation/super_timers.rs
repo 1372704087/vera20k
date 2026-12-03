@@ -651,6 +651,7 @@ pub(crate) fn update_super_timers(
         .and_then(|house| team_by_name.get(sim.interner().resolve(house)))
         .copied()
         .flatten();
+    let clock = timer_clock(match_state, sim);
     let mut lines = timer_lines(
         scenario.map(|(left, _)| left),
         if grouped { &[] } else { &supers },

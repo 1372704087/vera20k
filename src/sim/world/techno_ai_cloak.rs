@@ -814,7 +814,7 @@ pub(super) fn cloak_field_ai_step(
         Some((
             entity.owner(),
             super::lifecycle::object_get_coords_cell(entity)?,
-            entity.cloak.as_ref()?.state(),
+            entity.cloak()?.state(),
         ))
     }) else {
         return;

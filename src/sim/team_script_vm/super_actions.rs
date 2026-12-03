@@ -312,7 +312,7 @@ impl Simulation {
                     self.apply_call_follow_ups(rules, frame_effects);
                 }
             }
-            Some((_, SuperStep::Finish)) | None => {}
+            Some((_, _, SuperStep::Finish)) | None => {}
         }
         if let Some(team) = self.team_script_vm.teams.get_mut(&team_id) {
             team.advance_pending = true;

@@ -6,7 +6,7 @@ use crate::{
     render::{batch::SpriteInstance, bit_font::BitFont},
     rules::ruleset::RuleSet,
     sim::{
-        bounty::BountyText, cloak_disguise::VisualCharacterQuery, components::DriveCoord,
+        cloak_disguise::VisualCharacterQuery, components::DriveCoord, flying_text::BountyText,
         projectile::ProjectileCoord, world::ClientWorld,
     },
 };

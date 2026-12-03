@@ -78,6 +78,89 @@ impl Simulation {
     pub fn anims(&self) -> impl Iterator<Item = (&AnimId, &AnimObject)> {
         self.substrate.anims.iter()
     }
+
+    /// Phobos `AnimClass_DrawIt_Visibility @ 0x423061`
+    /// (`Ext/Anim/Hooks.cpp:520-570`): VisibleTo and the cloaked-owner gate.
+    pub fn anim_visibility_skipped(
+        &self,
+        id: AnimId,
+        rules: &RuleSet,
+        viewer: Option<crate::sim::intern::InternedId>,
+    ) -> bool {
+        use crate::rules::phobos_shields::AffectedHouse;
+        if !rules.phobos() {
+            return false;
+        }
+        let Some(anim) = self.anim(id) else {
+            return false;
+        };
+        let Some(config) = rules
+            .art()
+            .anim_runtime_config(self.interner.resolve(anim.type_id()))
+        else {
+            return false;
+        };
+        let visible_to = config.phobos_visible_to.unwrap_or(AffectedHouse::ALL);
+        if !config.phobos_restrict_visibility_if_cloaked && visible_to == AffectedHouse::ALL {
+            return false;
+        }
+        let Some(viewer) = viewer.or_else(|| self.session.current_house()) else {
+            return false;
+        };
+        if self.session.is_observer_house(viewer) {
+            return false;
+        }
+        if config.phobos_restrict_visibility_if_cloaked
+            && let Some(owner_id) = anim.owner_entity()
+            && let Some(owner) = self.substrate.entities.get(owner_id)
+            && matches!(owner.cloak().map_or(0, |cloak| cloak.state()), 1 | 2)
+            && !self
+                .house_alliances
+                .is_allied(&self.interner, viewer, owner.owner())
+            && !self
+                .fog
+                .has_sensor_for_house(viewer, owner.position.rx(), owner.position.ry())
+        {
+            return true;
+        }
+        let mut owner = anim
+            .owner_entity()
+            .and_then(|owner_id| self.substrate.entities.get(owner_id))
+            .map(|entity| entity.owner())
+            .or_else(|| anim.owner_house());
+        if config.phobos_visible_to_consider_invoker_as_owner {
+            if let Some(invoker) = anim.invoker() {
+                owner = self
+                    .substrate
+                    .entities
+                    .get(invoker)
+                    .map(|entity| entity.owner());
+            } else if let Some(house) = anim.invoker_house() {
+                owner = Some(house);
+            }
+        }
+        let Some(owner) = owner else {
+            return false;
+        };
+        !crate::sim::combat::can_target_house(
+            visible_to,
+            viewer,
+            owner,
+            &self.houses,
+            &self.house_alliances,
+            &self.interner,
+        )
+    }
+
+    /// The anim's entity owner is Cloaking (1) or Cloaked (2).
+    pub fn anim_owner_is_cloaked(&self, id: u64) -> bool {
+        let Some(owner_id) = self.anim(id).and_then(AnimObject::owner_entity) else {
+            return false;
+        };
+        self.substrate.entities.get(owner_id).is_some_and(|owner| {
+            matches!(owner.cloak().map_or(0, |cloak| cloak.state()), 1 | 2)
+        })
+    }
 }
 
 /// An anim's stage (`AnimClass+0xAC`) and its image's frame count (the
@@ -632,7 +715,7 @@ pub(crate) fn spawn_combat_explosion_anim_with_z_adjust(
                             .art()
                             .anim_runtime_config(name)
                             .map_or((false, None), |config| {
-                                (config.make_infantry > -1, config.phobos_create_unit)
+                                (config.make_infantry > -1, config.phobos_create_unit.clone())
                             })
                     };
                     let remaps = make_infantry || create_unit.is_some_and(|settings| settings.remap_anim);
@@ -1615,6 +1698,7 @@ pub(crate) fn spawn_anim_at_world_with_constructor(
         owner_terrain: None,
         presentation: presentation.then_some(None),
         presentation_order: 0,
+        firing_anim: None,
     };
     // The insert must run in every build profile: wrapped in
     // `debug_assert!` it was compiled out of release binaries and no

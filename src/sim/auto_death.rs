@@ -644,7 +644,7 @@ impl Simulation {
                     &self.interner,
                     &mut self.sound_events,
                     &self.houses,
-                    self.resolved_terrain(),
+                    self.map.resolved_terrain.as_ref(),
                     self.session.binary_frame(),
                     rules,
                     id,

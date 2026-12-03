@@ -218,13 +218,13 @@ fn scatter_unload_neighbours(
                 &sim.substrate.occupancy,
                 &sim.substrate.entities,
                 &mut sim.substrate.call_follow_ups,
+                &sim.interner,
+                &sim.houses,
                 cell,
                 layer,
                 Some(source),
                 crate::sim::movement::ScatterFlags::new(true, true),
                 rules,
-                overlay_registry,
-                effects,
             );
         }
     }

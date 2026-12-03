@@ -412,6 +412,28 @@ impl Simulation {
     /// TargetEvent4C65E0 is used by SELL16 (Execute4C6F12) and
     /// PRIMARY11 (Execute4C718C). Eject is the existing VERA bunker action,
     /// carried explicitly rather than claiming a native self-Unload mapping.
+    /// Phobos `EventExt::RespondToTogglePlayerAutoRepair`
+    /// (`Ext/Event/Body.cpp:109-128`): the wire carries the requested state.
+    pub fn encode_player_auto_repair_record(
+        &self,
+        command_owner: InternedId,
+        enabled: bool,
+    ) -> Option<CommandRecord> {
+        let header = encode_header_event(
+            &self.session,
+            &self.houses,
+            command_owner,
+            crate::sim::command::VERA_PLAYER_AUTO_REPAIR_OPCODE,
+        )?;
+        PlayerAutoRepairRecord {
+            house_id: header.house_id(),
+            frame: header.frame_stamp(),
+            enabled,
+        }
+        .encode()
+        .ok()
+    }
+
     pub fn encode_object_action_record(
         &self,
         owner: InternedId,

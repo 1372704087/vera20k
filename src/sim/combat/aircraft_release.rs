@@ -732,8 +732,8 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
             crate::sim::movement::turret::facing_toward_target(
                 entity,
                 &target,
-                &self.world.substrate.entities,
-                &self.world.terrain_objects,
+                &world.substrate.entities,
+                &world.terrain_objects,
                 world.map.resolved_terrain.as_ref(),
             )
         }) else {

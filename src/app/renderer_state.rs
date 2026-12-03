@@ -333,6 +333,7 @@ impl RendererState {
             performance_overlay,
             combat_light_renderer,
             screen_presentation: crate::render::screen_presentation::ScreenPresentationPass::new(),
+            tooltip_blur: None,
             terrain_draw_renderer,
             pass_log: Default::default(),
             instance_pool: crate::render::batch::InstanceBufferPool::new(),

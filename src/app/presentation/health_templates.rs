@@ -533,9 +533,10 @@ pub(crate) fn scale_pips(
     let Some(first) = pips.next() else {
         return;
     };
+    let pips: Vec<ScalePipDraw> = pips.collect();
     SLOTS.with_borrow_mut(|slots| {
         slots.clear();
-        slots.extend(std::iter::once(first).chain(pips).map(|pip| Slot {
+        slots.extend(std::iter::once(first).chain(pips.iter().copied()).map(|pip| Slot {
             index: u16::try_from(pip.slot).unwrap_or(u16::MAX),
             code: u16::try_from(pip.frame).unwrap_or(u16::MAX),
             lift: pip.lift,

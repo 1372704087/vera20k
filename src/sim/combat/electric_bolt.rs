@@ -273,7 +273,7 @@ pub(crate) fn create(
         super::fire_coord::EffectDepthProjection::ClampedBuilding,
         clamp_positive,
     );
-    let Some(to) = super::fire_coord::effect_target_coordinate(
+    let Some(mut to) = super::fire_coord::effect_target_coordinate(
         &substrate.entities,
         interner,
         &*terrain_objects,

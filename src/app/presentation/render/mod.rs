@@ -1338,7 +1338,7 @@ fn upload_to_gpu(
                 &state.frontend,
                 &mut state.match_state,
                 &state.process_assets,
-                &state.persistence,
+                &state.settings,
             )
         } else {
             (Vec::new(), Vec::new())
@@ -1378,7 +1378,7 @@ fn upload_to_gpu(
             &state.frontend,
             &state.match_state,
             &state.process_assets,
-            &state.persistence,
+            &state.settings,
             &mut tooltip_hud,
         );
     state.match_state.match_presentation.tooltip_hud = tooltip_hud;

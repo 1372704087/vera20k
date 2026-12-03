@@ -16,6 +16,7 @@ use crate::app::input::chrome_input::{
 use crate::app::input::cursor::CursorVisibility;
 use crate::app::match_runtime::state::MatchState;
 use crate::app::persistence::options_profile::RetailOptionsProfile;
+use crate::app::process_assets::ProcessAssets;
 use crate::app::presentation::sidebar_render::{current_sidebar_side, current_sidebar_view};
 use crate::app::presentation::state::MatchPresentationState;
 use crate::app::presentation::text_hud::{self, TextHud};
@@ -102,6 +103,7 @@ pub(crate) fn on_mouse_move(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
+    process_assets: &ProcessAssets,
     strings: &Strings,
     settings: &RetailOptionsProfile,
 ) {
@@ -120,6 +122,7 @@ pub(crate) fn on_mouse_move(
             renderer,
             frontend,
             match_state,
+            process_assets,
             strings,
             settings,
             TextDemand::At(x, y),
@@ -137,6 +140,7 @@ pub(crate) fn on_mouse_move(
                 renderer,
                 frontend,
                 match_state,
+                process_assets,
                 strings,
                 settings,
                 TextDemand::At(x, y),
@@ -183,6 +187,7 @@ pub(crate) fn update(
     diag: &DiagnosticsState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
+    process_assets: &ProcessAssets,
     strings: &Strings,
     settings: &RetailOptionsProfile,
 ) -> u64 {
@@ -196,6 +201,7 @@ pub(crate) fn update(
             renderer,
             frontend,
             match_state,
+            process_assets,
             strings,
             settings,
             TextDemand::Pass(now),
@@ -988,6 +994,7 @@ fn sync_in_game_regions(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &mut MatchState,
+    process_assets: &ProcessAssets,
     strings: &Strings,
     settings: &RetailOptionsProfile,
     demand: TextDemand,
@@ -997,6 +1004,7 @@ fn sync_in_game_regions(
         renderer,
         frontend,
         match_state,
+        process_assets,
         strings,
         settings,
         demand,
@@ -1016,6 +1024,7 @@ fn in_game_regions(
     renderer: &RendererState,
     frontend: &FrontendState,
     match_state: &MatchState,
+    process_assets: &ProcessAssets,
     strings: &Strings,
     settings: &RetailOptionsProfile,
     demand: TextDemand,
@@ -1137,7 +1146,7 @@ fn in_game_regions(
                     superweapon_money_tip(money_format.as_deref(), &item.display_name, amount)
                 } else {
                     let money_format = strings.table().map(|csf| csf.text(CAMEO_TIP_MONEY_FORMAT));
-                    cameo_tip_text(
+                    let tip = cameo_tip_text(
                         money_format.as_deref(),
                         &item.display_name,
                         item.cost.map(i64::from),
@@ -1266,7 +1275,7 @@ pub(crate) fn build_tooltip_instances(
     frontend: &FrontendState,
     match_state: &MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     hud: &mut TextHud,
 ) -> (
     Vec<SpriteInstance>,
@@ -1315,7 +1324,7 @@ pub(crate) fn build_tooltip_instances(
         frontend,
         match_state,
         process_assets,
-        persistence,
+        settings,
         tip.id,
     );
     draw_tooltip(
@@ -1389,7 +1398,7 @@ fn cameo_tip_draw(
     frontend: &FrontendState,
     match_state: &MatchState,
     process_assets: &ProcessAssets,
-    persistence: &PersistenceState,
+    settings: &RetailOptionsProfile,
     id: u32,
 ) -> Option<CameoTipDraw> {
     let in_cameo = (CAMEO_TIP_ID_BASE..CAMEO_TIP_ID_BASE + 1000).contains(&id)
@@ -1403,7 +1412,7 @@ fn cameo_tip_draw(
         renderer,
         &frontend.screen,
         &match_state.match_presentation,
-        persistence,
+        settings,
     );
     let wrap_width = cameo_wrap_width(ui.max_width, view_width.max(0) as u32);
     let anchor = if ui.anchored_tooltips
@@ -1423,7 +1432,7 @@ fn cameo_tip_draw(
         } else {
             let sidebar = crate::app::state::sidebar_frame(
                 platform,
-                persistence,
+                settings,
                 renderer,
                 &frontend.screen,
                 &match_state.match_presentation.sidebar_layout_spec,

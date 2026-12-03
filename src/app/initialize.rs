@@ -966,6 +966,11 @@ impl App {
             .with_ares_setting(ares_setting)
             .with_kratos_setting(kratos_setting)
             .with_npatch_setting(npatch_setting);
+            process_assets.csf = startup_csf.clone();
+            // Phobos parses `uimd.ini` once right after the archive mount
+            // (`src/Phobos.INI.cpp:135-170`); the loading screen's
+            // `[LoadingScreen]` read and the in-game tooltip config share it.
+            process_assets.load_phobos_tooltips_ui();
             let strings = crate::app::strings::Strings::new(startup_csf);
             let (startup_rules, startup_rules_projection) = startup_asset_manager
                 .as_ref()
@@ -1385,7 +1390,32 @@ impl App {
                                 end_game_banner: None,
                                 outcome_banner_presentation: Default::default(),
                                 software_cursor: startup_software_cursor,
-                            },
+                            
+                                banner_art: Default::default(),
+                                banners: Default::default(),
+                                tool_tip_blur: false,
+                                tooltip_blur_rects: Default::default(),
+                                tooltip_blur_size: Default::default(),
+                                enable_select_box: false,
+                                tool_tip_descriptions: false,
+                                hide_light_flash_effects: false,
+                                hide_shake_effects: false,
+                                sidebar_indicators: Default::default(),
+                                sidebar_indicator_text: Default::default(),
+                                show_designator_range: false,
+                                show_power_delta: false,
+                                show_harvester_counter: false,
+                                show_weeds_counter: false,
+                                priority_deploy_filtering: false,
+                                priority_selection_filtering: false,
+                                real_time_timers: false,
+                                message_apply_hover_state: false,
+                                real_time_timers_adaptive: false,
+                                hud_boards: Default::default(),
+                                briefing_dialog: Default::default(),
+                                briefing_at_start: false,
+                                show_briefing: false,
+},
                         match_audio: Default::default(),
                         match_diagnostics: Default::default(),
                         network_quality: Default::default(),

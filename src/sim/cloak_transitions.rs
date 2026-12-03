@@ -94,7 +94,7 @@ impl Simulation {
             .substrate
             .entities
             .get_mut(id)
-            .and_then(|entity| entity.cloak().as_mut())
+            .and_then(|entity| entity.cloak_mut())
             .and_then(|runtime| runtime.take_pending_anim())
         else {
             return;

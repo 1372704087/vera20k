@@ -493,9 +493,9 @@ pub(crate) fn build_selection_overlay(
             assets,
             rules,
         );
-        overlay.load_select_box_shapes(
-            &renderer.gpu.device,
-            &renderer.gpu.queue,
+        selection_overlay.load_select_box_shapes(
+            renderer.gpu.device(),
+            renderer.gpu.queue(),
             &renderer.batch_renderer,
             assets,
             rules.select_box_types().types(),

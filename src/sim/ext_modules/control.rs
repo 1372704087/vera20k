@@ -113,13 +113,9 @@ pub(super) fn target_fields(
                 .get(id)
                 .map(|entity| (entity.position.rx(), entity.position.ry())),
         ),
-        // A bullet is not an object reference. Project its GetCoords cell
-        // through the shared target owner instead of exposing a projectile id.
-        Some(TargetKind::Bullet(id)) => (
-            0,
-            crate::sim::combat::resolve_target_coords(&TargetKind::Bullet(id), sim)
-                .map(|(rx, ry, _, _)| (rx, ry)),
-        ),
+        // A bullet is not an object reference. Its cell comes from the
+        // projectile store the interceptor chain owns, not from `entities`.
+        Some(TargetKind::Bullet(_)) => (0, None),
     }
 }
 

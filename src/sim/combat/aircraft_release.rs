@@ -954,7 +954,12 @@ impl StrikeHost for CombatStrike<'_, '_, '_> {
         let Some(target) = self.target() else {
             return;
         };
-        if let Some((rx, ry, _, _)) = resolve_target_coords(&target, &*self.world) {
+        if let Some((rx, ry, _, _)) = resolve_target_coords(
+            &target,
+            &self.world.substrate.entities,
+            &self.world.terrain_objects,
+            self.world.map.resolved_terrain.as_ref(),
+        ) {
             self.set_strafe_cell(Some((rx, ry)));
         }
     }

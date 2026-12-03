@@ -228,6 +228,10 @@ pub(crate) fn cell_center_coords(rx: u16, ry: u16) -> (u16, u16, SimFixed, SimFi
 /// 0x005F5765..0x005F57AF`) announces the expiry, so no Target names a dying
 /// object; VERA can keep an infantry corpse's id until its death sequence
 /// ends, and its Health 0 answers for that expiry here.
+///
+/// A `TargetKind::Bullet` names a projectile, not an object of these stores:
+/// it answers `false` here. The interceptor chain, which owns the projectile
+/// store, asks [`bullet_target_present`] instead.
 pub(crate) fn target_present(
     target: Option<TargetKind>,
     entities: &crate::sim::entity_store::EntityStore,
@@ -249,7 +253,7 @@ pub(crate) fn target_present(
         // The Bullet pointer stays valid until it leaves the bullet store;
         // an intercepted bullet still stored answers true until its AI
         // retires it.
-        Some(TargetKind::Bullet(id)) => world.projectiles.get(id).is_some(),
+        Some(TargetKind::Bullet(_)) => false,
     }
 }
 
@@ -278,12 +282,28 @@ pub(crate) fn resolve_target_coords(
         TargetKind::Cell(..) => target
             .tarcom_cell(terrain)
             .map(|(rx, ry)| cell_center_coords(rx, ry)),
-        TargetKind::Bullet(id) => {
-            // `BulletClass::GetCoords` inherits Object5F65A0's Location.
-            let position = world.projectiles.get(id)?.position();
-            Some(target_xy_coords([position.x, position.y]))
-        }
+        // A bullet's GetCoords is its own retained Location, which lives in the
+        // projectile store this resolver does not hold; the interceptor chain
+        // asks [`bullet_target_coords`].
+        TargetKind::Bullet(..) => None,
     }
+}
+
+/// A `TargetKind::Bullet`'s presence: the projectile store owns the bullet, and
+/// an intercepted one answers until its AI retires it.
+pub(crate) fn bullet_target_present(projectiles: &ProjectileStore, id: u64) -> bool {
+    projectiles.get(id).is_some()
+}
+
+/// A `TargetKind::Bullet`'s GetCoords: `BulletClass::GetCoords` inherits
+/// Object5F65A0's retained Location, in the same cell/sub-pixel shape
+/// [`target_xy_coords`] gives an object.
+pub(crate) fn bullet_target_coords(
+    projectiles: &ProjectileStore,
+    id: u64,
+) -> Option<(u16, u16, SimFixed, SimFixed)> {
+    let position = projectiles.get(id)?.position();
+    Some(target_xy_coords([position.x, position.y]))
 }
 
 /// ObjectClass::Distance_To5F6440 between live objects: their GetCoords XYs
@@ -443,11 +463,10 @@ pub(crate) fn attack_world_z_leptons(
                     .map(|target| target.world_coord().z)
             })
             .unwrap_or(0),
-        TargetKind::Bullet(id) => world
-            .projectiles
-            .get(id)
-            .map(|projectile| projectile.position().z)
-            .unwrap_or(0),
+        // A projectile's Location lives in the projectile store; the interceptor
+        // chain reads it through [`bullet_target_coords`]. 0 keeps the caller's
+        // arithmetic defined for a target this owner cannot see.
+        TargetKind::Bullet(..) => 0,
         // FireAt6FE1FF and Get_Led_Target_Coords70BCB0 read Cell+58;
         // Bullet::Fire468707 freezes that same unled aim. The flight/impact
         // owners separately resolve ground contact and the final detonation.

@@ -10,6 +10,18 @@ A path whose keys are never recorded is dead for a mod that uses only those
 keys; it runs only when another feature's key or `[Extensions] Phobos=yes`
 turns the game-wide switch on.
 
+> **P1 update (2026-12-04).** The registration layer landed in
+> `6b1963ec0c` and `23aeb1dee8`. Every shared `read_phobos_*` reader now opens
+> the Phobos scope, `PhobosInputs` carries pass-only keys to the projection,
+> and the named stock-reader keys now register: `Deploy.*`,
+> `IsSimpleDeployer.*`, `Powered.KillSpawns`, `LaserTrail.Types`,
+> `DebrisMinimums`, `DebrisAnims`, `[General] Debris.Conventional`, `Crit.*`,
+> `AttackMove.*` and `NoManualMove`. The nine runtime tests from this audit pass,
+> and new activation tests cover the deploy and rules families. The counts below
+> are the pre-P1 snapshot; the remaining gaps are the families not named here,
+> ART-only activation for `LaserTrail.Types`, and the untouched app/save layout
+> modules.
+
 ## Result
 
 The merge exposed the whole Phobos port but did not widen the switch.
@@ -62,9 +74,9 @@ original always-on pieces (parallel AI queues, AI fire sale/hunt/MCV gather,
 AI spare power, target zone scan). That description matches the 41-key
 bootstrap set, not the full port.
 
-## Stale "four extensions" contract
+## Stale "four extensions" contract (fixed)
 
-`docs/phobos.md` still says:
+`docs/phobos.md` used to say:
 
 - "Four of these extensions are in every build" (parallel AI queues, skirmish
   AI dehardcoding, AI spare power, target zone scan), and
@@ -78,8 +90,8 @@ gates. This is the structural reason the switch is under-covered: the port
 moved from "only four features compiled" to "everything compiled", but the
 registration work stayed at the four-feature stage.
 
-`PHOBOS_ENABLED` itself says "False in every build" in its comment while its
-value is `true`; treat that comment as stale.
+`PHOBOS_ENABLED` itself said "False in every build" in its comment while its
+value was `true`; P2 corrected that comment.
 
 ## Families that self-activate
 

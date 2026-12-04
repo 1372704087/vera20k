@@ -1,17 +1,18 @@
 # Optional Phobos compatibility
 
-VERA20K includes partial, Rust-native support for some Phobos extensions. It does not load the
+VERA20K includes Rust-native support for Phobos extensions. It does not load the
 Phobos DLL and is not general mod support.
 
 ## The Phobos switch
 
-Four of these extensions are in every build, the release build too, and play in a game whose rules,
-mode or map hold one of their keys. Such a key turns Phobos on for that game, as loading Phobos.dll
-would, and the game's log names it, e.g.
+Every implemented Phobos feature is compiled into every build, the release build too. Phobos
+plays in a game whose rules, mode or map hold one of a feature's Phobos-only keys. Such a key
+turns Phobos on for that game, as loading Phobos.dll would, and the game's log names it, e.g.
 `Phobos plays in this game: [GlobalControls] ForbidParallelAIQueues.Building is a Phobos key`.
-`AllowParallelAIQueues`, which Ares reads too, turns neither extension on. Retail data holds no
-such key, so a retail game plays as the original. A save, a replay and every player in an online
-match reach the same answer from the same rules, mode and map
+A key that stock or Ares reads too, such as `AllowParallelAIQueues` or `MaxDebris`, does not by
+itself turn Phobos on; pair it with a Phobos-only key. Retail data holds no such key, so a retail
+game plays as the original. A save, a replay and every player in an online match reach the same
+answer from the same rules, mode and map
 ([Networking](Networking.md)).
 
 A mod can also declare Phobos in its [`mod.ini`](modding.md#modini), as it declares Ares:
@@ -25,17 +26,6 @@ This turns Phobos on for every game the mod loads, even when its rules carry no 
 of their own. `Phobos=no`, the default, declares no requirement and leaves the game's data
 to decide; neither form forces Phobos off.
 
-The four are:
-
-- [Parallel AI queue limits](phobos-parallel-ai-queues.md)
-- [Skirmish AI dehardcoding](phobos-ai-dehardcode.md)
-- [AI spare power](phobos-power-surplus.md)
-- [Target zone scan](phobos-target-zone.md)
-
-The rest is not ported yet, so no build has it. Its code is still behind
-`cfg(feature = "phobos")`, which is no Cargo feature any more; each piece moves into every build
-behind the Phobos switch as it is ported.
-
 Phobos is independent of Ares and NPatch and needs neither, since both are
 in every build and a game's data switches them on ([Ares](ares.md),
 [NPatch](npatch.md)). Every implemented Phobos chain must keep working when Ares or NPatch
@@ -43,10 +33,10 @@ plays, or the other capabilities are compiled in — the compatibility rule and 
 extensions touching one native site are in
 [NPatch](npatch.md#cross-extension-compatibility).
 
-The unported code marks a Phobos build in the window title, the startup log, and the build
-description drawn at the tactical view's top right during a match. That description is Phobos's own
-text: the product name, the version and the build-type warning derived exactly as `Phobos.version.h`
-derives them, so a Phobos build prints
+The build carries the Phobos port in every configuration. The window title, startup log, and the
+build description drawn at the tactical view's top right print the Phobos product string. That
+description is Phobos's own text: the product name, the version and the build-type warning derived
+exactly as `Phobos.version.h` derives them, so the game prints
 
 ```
 Phobos v0.5.0.0-alpha1. Please test the build before shipping.
@@ -56,8 +46,12 @@ in red on black, ten pixels in from the view's right edge — the same string, s
 Phobos's `GScreenClass::DrawText` hook. Saves retain the compiled capability identity; a save
 from a build without Phobos support is refused even with identical retail INIs.
 
-Supported extensions:
+Ported feature families include:
 
+- [Parallel AI queue limits](phobos-parallel-ai-queues.md)
+- [Skirmish AI dehardcoding](phobos-ai-dehardcode.md)
+- [AI spare power](phobos-power-surplus.md)
+- [Target zone scan](phobos-target-zone.md)
 - [Custom radiation types](phobos-custom-radiation.md)
 - [Shields](phobos-shields.md) (damage absorption, shield bar, shield tint, break, respawn and self-healing)
 - [Custom ore spawners](phobos-ore-spawners.md)

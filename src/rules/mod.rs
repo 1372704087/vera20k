@@ -214,11 +214,10 @@ pub mod phobos_selection_flash;
 pub mod phobos_self_heal;
 pub mod phobos_shadow;
 pub mod phobos_shields;
-/// False in every build: `phobos` is no Cargo feature, so the unported Phobos
-/// code still behind `cfg(feature = "phobos")` is compiled by no build. Whether
-/// Phobos plays in a game is the per-game switch [`ruleset::RuleSet::phobos`],
-/// decided from the game's data by [`phobos_switch`]; this marks the sites not
-/// yet moved to that switch, and launch and network identity.
+/// Whether this build carries the Phobos port. Phobos is compiled into every
+/// build; whether it plays in a game is the per-game switch
+/// [`ruleset::RuleSet::phobos`], decided from the game's data by
+/// [`phobos_switch`]. This marks launch, save and network identity.
 pub const PHOBOS_ENABLED: bool = true;
 /// False in every build: `verax` is no Cargo feature, so VERA20K's own
 /// extension code still behind `cfg(feature = "verax")` is compiled by no build.

@@ -193,15 +193,17 @@ impl LaserTrailTypeRegistry {
 /// name at trail update draws nothing for an unknown one, exactly as the
 /// native read dropped it.
 pub(crate) fn read_laser_trail_types(section: &IniSection, current: Vec<String>) -> Vec<String> {
-    section.read_string_with("LaserTrail.Types", 2048, current, |mut names, raw| {
-        names.clear();
-        for part in raw.split(',') {
-            let name = part.trim_matches([' ', '\t', '\r']);
-            if !name.is_empty() {
-                names.push(name.to_string());
+    crate::rules::phobos_switch::phobos_read(|| {
+        section.read_string_with("LaserTrail.Types", 2048, current, |mut names, raw| {
+            names.clear();
+            for part in raw.split(',') {
+                let name = part.trim_matches([' ', '\t', '\r']);
+                if !name.is_empty() {
+                    names.push(name.to_string());
+                }
             }
-        }
-        names
+            names
+        })
     })
 }
 

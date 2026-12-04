@@ -43,7 +43,11 @@ fn passenger_skip_gates_the_unload_deploy_path() {
         .board_forced_chain(&[(999, 1.0)]);
     let entity = sim.substrate.entities.get(id).unwrap();
     assert_eq!(entity.passenger_role().passenger_count(), 1);
-    assert!(super::phobos_unload_skips_passengers(&sim.interner, entity, &rules));
+    assert!(super::phobos_unload_skips_passengers(
+        &sim.interner,
+        entity,
+        &rules
+    ));
     assert!(
         super::unit_fires_on_deploy(&sim.interner, entity, &rules),
         "a loaded transport that skips unload takes the deploy-fire arm"
@@ -213,4 +217,23 @@ fn non_simple_deployers_ignore_the_pathfinding_gate() {
         sim.can_deploy_slash_unload(infantry, &rules),
         "the Infantry admission arm never reaches the Unit gate"
     );
+}
+
+/// Every `UnitTypeExt` deploy key is a Phobos reader's, so one of them alone
+/// turns the game-wide switch on (`rules::phobos_switch`). Before P1 these
+/// reads were recorded as stock and the gates above stayed off.
+#[test]
+fn deploy_type_keys_alone_turn_phobos_on() {
+    for key in [
+        "Deploy.SkipPassengerUnload=yes",
+        "Deploy.NoPassenger=yes",
+        "Deploy.NoTiberium=yes",
+        "IsSimpleDeployer.ConsiderPathfinding=yes",
+        "IsSimpleDeployer.DisallowedLandTypes=Clear",
+    ] {
+        let (_, rules) = scene(&format!(
+            "{LISTS}0=DEP\n[DEP]\nStrength=300\nSpeed=6\n{key}\n"
+        ));
+        assert!(rules.phobos(), "{key} turns Phobos on");
+    }
 }

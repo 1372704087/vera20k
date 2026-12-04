@@ -1027,7 +1027,9 @@ impl PhobosObjectProjection {
                 section,
             ),
             phobos_powered_kill_spawns: category == ObjectCategory::Building
-                && section.read_bool("Powered.KillSpawns", false),
+                && crate::rules::phobos_switch::phobos_read(|| {
+                    section.read_bool("Powered.KillSpawns", false)
+                }),
             phobos_start_facing: (category == ObjectCategory::Building)
                 .then(|| section.read_phobos_nullable_int("StartFacing", None))
                 .flatten(),
@@ -1395,7 +1397,9 @@ impl PhobosObjectProjection {
             initial_spawns_number: section.read_phobos_nullable_int("InitialSpawnsNumber", None),
             phobos_debris_types_limit: section
                 .read_phobos_nullable_bool("DebrisTypes.Limit", None),
-            debris_minimums: section.read_int_list("DebrisMinimums").unwrap_or_default(),
+            debris_minimums: crate::rules::phobos_switch::phobos_read(|| {
+                section.read_int_list("DebrisMinimums").unwrap_or_default()
+            }),
             aircraft_docking_dirs: {
                 const MAX_AIRCRAFT_DOCKING_DIRS: i32 = 64;
                 if category == ObjectCategory::Building && number_of_docks > 0 {

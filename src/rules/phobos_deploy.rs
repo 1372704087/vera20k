@@ -62,7 +62,7 @@ impl PhobosDeploy {
     /// `IsSimpleDeployer.*` (`Ext/UnitType/Body.cpp:55-56`) then `Deploy.*`
     /// (`:84-86`).
     pub fn from_section(section: &IniSection) -> Self {
-        Self {
+        crate::rules::phobos_switch::phobos_read(|| Self {
             consider_pathfinding: section
                 .read_ares_bool("IsSimpleDeployer.ConsiderPathfinding", false),
             disallowed_land_types: section.read_phobos_nullable_allow_none_with(
@@ -73,7 +73,7 @@ impl PhobosDeploy {
             skip_passenger_unload: section.read_ares_bool("Deploy.SkipPassengerUnload", false),
             no_passenger: section.read_ares_bool("Deploy.NoPassenger", false),
             no_tiberium: section.read_ares_bool("Deploy.NoTiberium", false),
-        }
+        })
     }
 
     /// The self-cursor passenger skip (`Ext/Unit/Hooks.Unload.cpp:86-88`, hook

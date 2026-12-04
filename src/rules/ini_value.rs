@@ -731,12 +731,21 @@ impl IniSection {
         )
     }
 
+    /// Open the Phobos reader scope for one Phobos key lookup: a key that is
+    /// present and read through a Phobos reader is what turns the per-game
+    /// switch on (`rules::phobos_switch`). Nested Phobos readers keep the
+    /// depth balanced.
+    fn phobos_scope(&self) -> crate::rules::ares_switch::PhobosReads {
+        crate::rules::ares_switch::phobos_reads()
+    }
+
     /// Phobos `ValueableVector<double>` (`detail::parse_values<double>` over
     /// `strtok(",")`): each token through the Phobos `Parser<double>` scan
     /// ([`parse_phobos_double`]: strtod, binary32 store, `%` at 0.01f). A
     /// token that does not convert is skipped. An absent key keeps the
     /// caller's list; a present one replaces it.
     pub fn read_phobos_double_list(&self, key: &str) -> Option<Vec<f64>> {
+        let _phobos = self.phobos_scope();
         Some(
             self.read_list(key, 2048)?
                 .iter()
@@ -878,6 +887,7 @@ impl IniSection {
         current: Option<T>,
         mut parse: impl FnMut(&str) -> Option<T>,
     ) -> Option<T> {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             if raw.eq_ignore_ascii_case("<default>") || is_native_none_type_name(raw) {
                 None
@@ -893,6 +903,7 @@ impl IniSection {
     /// `ReadString` returns zero, so an absent and an empty key are both unset.
     /// Raw tokens; the catalog filter runs at the use site.
     pub(crate) fn read_phobos_nullable_type_list(&self, key: &str) -> Option<Vec<String>> {
+        let _phobos = self.phobos_scope();
         let tokens = self.read_list(key, 2048)?;
         if tokens.len() == 1 && tokens[0].eq_ignore_ascii_case("<default>") {
             return None;
@@ -910,6 +921,7 @@ impl IniSection {
         current: Option<T>,
         mut parse: impl FnMut(&str) -> Option<T>,
     ) -> Option<T> {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             if raw.eq_ignore_ascii_case("<default>") {
                 None
@@ -924,6 +936,7 @@ impl IniSection {
     /// each token straight into the value, so a one-token read changes only X
     /// and a read that converts nothing keeps both.
     pub fn read_phobos_int_pair(&self, key: &str, current: [i32; 2]) -> [i32; 2] {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             let mut fields = current;
             scan_partial_int_fields(raw, &mut fields);
@@ -937,6 +950,7 @@ impl IniSection {
     /// shorter read changes only the leading fields and a read that converts
     /// nothing keeps all three.
     pub fn read_phobos_int_triple(&self, key: &str, current: [i32; 3]) -> [i32; 3] {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             let mut fields = current;
             scan_partial_int_fields(raw, &mut fields);
@@ -953,6 +967,7 @@ impl IniSection {
         key: &str,
         current: Option<[i32; 2]>,
     ) -> Option<[i32; 2]> {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             if raw.eq_ignore_ascii_case("<default>") || is_native_none_type_name(raw) {
                 return None;
@@ -975,6 +990,7 @@ impl IniSection {
     /// Ares (`$%d` included): the [`scan_ares_fields`] scan with one slot.
     /// Absent, empty and failed reads keep the current value.
     pub fn read_phobos_int(&self, key: &str, current: i32) -> i32 {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             let mut value = [current];
             scan_ares_fields(raw, &mut value);
@@ -1021,6 +1037,7 @@ impl IniSection {
     /// [`PhobosGlobals::resolve_ai_chrono_super_names`](crate::rules::phobos_globals::PhobosGlobals::resolve_ai_chrono_super_names),
     /// which folds the per-pass history this reader sees only as one string.
     pub fn read_phobos_type_name(&self, key: &str, current: &str) -> String {
+        let _phobos = self.phobos_scope();
         let Some(name) = self.read_name(key, 2048) else {
             return current.to_owned();
         };
@@ -1041,6 +1058,7 @@ impl IniSection {
         key: &str,
         current: &Option<String>,
     ) -> Option<String> {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current.clone(), |current, raw| {
             if raw.eq_ignore_ascii_case("<default>")
                 || crate::rules::ini_parser::is_native_none_type_name(raw)
@@ -1073,6 +1091,7 @@ impl IniSection {
     /// `R,G,B` needs all three channels inside `0..=255`. Absent, empty and
     /// rejected text keep the current color.
     pub(crate) fn read_phobos_color(&self, key: &str, current: [u8; 3]) -> [u8; 3] {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             parse_phobos_color(raw).unwrap_or(current)
         })
@@ -1099,6 +1118,7 @@ impl IniSection {
         key: &str,
         current: Option<[i32; 3]>,
     ) -> Option<[i32; 3]> {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             if raw.eq_ignore_ascii_case("<default>") || is_native_none_type_name(raw) {
                 return None;
@@ -1166,6 +1186,7 @@ impl IniSection {
     /// then [`parse_phobos_double`]. Absent, empty and failed reads keep the
     /// current value.
     pub fn read_phobos_double(&self, key: &str, current: f64) -> f64 {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             parse_phobos_double(raw).unwrap_or(current)
         })
@@ -1175,6 +1196,7 @@ impl IniSection {
     /// cells, then `Game::F2I(cells * Unsorted::LeptonsPerCell)`. The
     /// `Valueable<Leptons>` field keeps its current leptons on a failed read.
     pub fn read_phobos_leptons(&self, key: &str, current: i32) -> i32 {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             parse_phobos_double(raw).map_or(current, |cells| {
                 crate::util::native_x87::X87Chop53::ftol_f64_low_masked(
@@ -1218,6 +1240,7 @@ impl IniSection {
         key: &str,
         current: PhobosEdgeType,
     ) -> PhobosEdgeType {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             parse_phobos_edge_type(raw).unwrap_or(current)
         })
@@ -1231,6 +1254,7 @@ impl IniSection {
         key: &str,
         current: PhobosDynamicTeamDelayType,
     ) -> PhobosDynamicTeamDelayType {
+        let _phobos = self.phobos_scope();
         self.read_string_with(key, 2048, current, |current, raw| {
             PhobosDynamicTeamDelayType::parse(raw).unwrap_or(current)
         })
@@ -2663,7 +2687,6 @@ impl PhobosDamageableColor {
         self.base
     }
 }
-
 
 #[cfg(all(test, tests_rules_a_n))]
 mod tests {

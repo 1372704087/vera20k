@@ -341,8 +341,11 @@ mod tests {
 
     fn rules(rules: &str, art: &str) -> RuleSet {
         let art = IniFile::from_str(art);
-        let mut rules =
-            RuleSet::from_ini_with_fixed_art_for_test(&IniFile::from_str(rules), &art).unwrap();
+        let mut rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &IniFile::from_str(&format!("[General]\nArtImageSwap=yes\n{rules}")),
+            &art,
+        )
+        .unwrap();
         rules.install_art_data(ArtRegistry::from_ini(&art));
         rules
     }

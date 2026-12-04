@@ -707,6 +707,8 @@ impl RulesLayerStack {
             &processor.ares_reads,
             self.npatch_setting,
         );
+        let phobos_inputs =
+            crate::rules::phobos_switch::PhobosInputs::from_passes(&processor.ares_reads);
         let (ini, native_type_construction_trace) = processor.finish();
         ProcessedRulesLayers {
             ini,
@@ -715,6 +717,7 @@ impl RulesLayerStack {
             ares_inputs,
             kratos_inputs,
             phobos_required: self.phobos_required,
+            phobos_inputs,
             npatch_inputs,
         }
     }
@@ -1072,6 +1075,11 @@ pub struct ProcessedRulesLayers {
     /// loaded game projects the same answer.
     #[serde(default)]
     phobos_required: bool,
+    /// What the passes give the per-game Phobos switch (the extension keys
+    /// their type readers found); saved with the rules for the same reason. A
+    /// rules set saved before the switch existed reads as no Phobos key.
+    #[serde(default)]
+    phobos_inputs: crate::rules::phobos_switch::PhobosInputs,
     /// What the passes give the per-game NPatch switch (the extension keys
     /// they read); saved with the rules for the same reason. A rules set
     /// saved before the switch existed reads as no NPatch key.
@@ -1084,6 +1092,12 @@ impl ProcessedRulesLayers {
     /// (`rules::phobos_switch`).
     pub(crate) fn phobos_required(&self) -> bool {
         self.phobos_required
+    }
+
+    /// What the passes give the per-game Phobos switch
+    /// (`rules::phobos_switch`).
+    pub(crate) fn phobos_inputs(&self) -> &crate::rules::phobos_switch::PhobosInputs {
+        &self.phobos_inputs
     }
 }
 

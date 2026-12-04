@@ -53,7 +53,9 @@ impl RuleSet {
         let mut rules = rules?;
         rules.ares = processed.ares_inputs().decide(&reads);
         rules.ares_kept_off = processed.ares_inputs().kept_off(&reads);
-        rules.phobos = crate::rules::phobos_switch::decide(&reads, processed.phobos_required());
+        rules.phobos = processed
+            .phobos_inputs()
+            .decide(&reads, processed.phobos_required());
         rules.kratos = processed.kratos_inputs().decide(&reads);
         let npatch_inputs = processed.npatch_inputs();
         let npatch_global = rules.general.npatch_enabled;

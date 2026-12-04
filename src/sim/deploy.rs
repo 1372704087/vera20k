@@ -409,6 +409,22 @@ impl Simulation {
     /// its running `DeathFrames=` counter. Aircraft EMP remains outside the
     /// ordinary live ground-victim chain.
     pub fn can_deploy_slash_unload(&self, id: u64, rules: &RuleSet) -> bool {
+        // Phobos `HasAmmoToDeploy` inside `CanDeploySlashUnload`
+        // (hook 0x7010C1, `Ext/Techno/Hooks.cpp:1455-1470`): every admission
+        // (deploy key, `UnitClass::Deploy`, AI/scripted) refuses outside the
+        // `Ammo.DeployUnlock*` band; a bunkered Unit is exempt. Both gates
+        // answer true outside a Unit.
+        if !self.phobos_unit_has_ammo_to_deploy(id, rules) {
+            return false;
+        }
+        // Phobos `SimpleDeployerAllowedToDeploy(pUnit, true, false)` inside the
+        // same `CanShowDeployCursor` hook 0x7010C1
+        // (`Ext/Techno/Hooks.cpp:1471-1473`): a simple deployer whose own cell
+        // fails `IsSimpleDeployer.ConsiderPathfinding` / `.DisallowedLandTypes`
+        // refuses deploy.
+        if !self.phobos_simple_deployer_allowed_to_deploy(id, rules) {
+            return false;
+        }
         can_deploy_slash_unload(
             &self.substrate.occupancy,
             &self.substrate.entities,
@@ -595,6 +611,9 @@ impl Simulation {
         let Some(entity) = self.substrate.entities.get(id) else {
             return true;
         };
+        if entity.category() != EntityCategory::Unit {
+            return true;
+        }
         let Some(object) = self.object_type(entity.type_ref(), rules) else {
             return true;
         };
@@ -604,11 +623,9 @@ impl Simulation {
         let Some(terrain) = self.resolved_terrain() else {
             return true;
         };
-        let Some((x, y)) = crate::sim::deploy::own_map_cell(
-            &self.substrate.entities,
-            self.resolved_terrain(),
-            id,
-        ) else {
+        let Some((x, y)) =
+            crate::sim::deploy::own_map_cell(&self.substrate.entities, self.resolved_terrain(), id)
+        else {
             return true;
         };
         let cell = get_cellclass_fallback(Some(terrain), i32::from(x), i32::from(y));

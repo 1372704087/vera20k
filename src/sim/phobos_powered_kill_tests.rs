@@ -123,6 +123,9 @@ fn arm_pool(sim: &mut Simulation, building: u64) -> [u64; 3] {
         .spawn_manager_mut_for_test()
         .expect("spawn manager")
         .set_target(Some(TargetKind::Entity(building)));
+    // The states above are written on the entity; refresh the substrate's
+    // spawn-manager cache, which the operational edge reads.
+    sim.substrate.rebuild_spawn_managers();
     children
 }
 

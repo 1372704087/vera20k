@@ -2929,8 +2929,9 @@ impl PhobosGlobals {
         // `Ext/Rules/Body.cpp:525`: the weapon key's `[General]` fallback.
         globals.cylinder_rangefinding =
             general.read_bool("CylinderRangefinding", globals.cylinder_rangefinding);
-        globals.debris_conventional =
-            general.read_bool("Debris.Conventional", globals.debris_conventional);
+        globals.debris_conventional = crate::rules::phobos_switch::phobos_read(|| {
+            general.read_bool("Debris.Conventional", globals.debris_conventional)
+        });
         globals.force_weapon_in_range_techno_only = general.read_bool(
             "ForceWeapon.InRange.TechnoOnly",
             globals.force_weapon_in_range_techno_only,

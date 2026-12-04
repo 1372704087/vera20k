@@ -4547,7 +4547,35 @@ fn emit_warhead_debris(
     use crate::sim::voxel_anim::debris_budget;
     use crate::sim::voxel_anim::{ShpDebrisSource, throw_shp_debris, throw_typed_debris};
 
-    let budget = debris_budget(warhead.min_debris, warhead.max_debris, &mut *rng);
+    let phobos = rules.phobos();
+    if phobos
+        && warhead
+            .phobos_debris_conventional
+            .unwrap_or(rules.phobos_globals.debris_conventional)
+    {
+        let water = resolved_terrain.as_ref().is_some_and(|terrain| {
+            let rx = u16::try_from(crate::util::lepton::lepton_to_cell(detonation.impact.x));
+            let ry = u16::try_from(crate::util::lepton::lepton_to_cell(detonation.impact.y));
+            rx.ok()
+                .zip(ry.ok())
+                .and_then(|(rx, ry)| terrain.cell(rx, ry))
+                .is_some_and(|cell| {
+                    crate::rules::terrain_rules::LandType::from_index(cell.land_type)
+                        == Some(crate::rules::terrain_rules::LandType::Water)
+                })
+        });
+        if water {
+            return;
+        }
+    }
+
+    let budget = if warhead.max_debris <= 0 {
+        0
+    } else if phobos {
+        rng.next_range_i32_inclusive(warhead.min_debris, warhead.max_debris)
+    } else {
+        debris_budget(warhead.min_debris, warhead.max_debris, &mut *rng)
+    };
     if budget <= 0 {
         return;
     }
@@ -4556,8 +4584,7 @@ fn emit_warhead_debris(
         .len()
         .min(warhead.debris_maximums.len());
     // Phobos `pOwner = pThis->Owner ? pThis->Owner->Owner : FirerHouse`.
-    let owner_house = rules
-        .phobos()
+    let owner_house = phobos
         .then(|| {
             substrate
                 .entities
@@ -4596,7 +4623,7 @@ fn emit_warhead_debris(
         anims: &mut out.effects.explosion_effects,
         voxels: &mut out.effects.voxel_debris,
     };
-    let result = if rules.phobos() {
+    let result = if phobos {
         let (minimums, limit) = (
             &warhead.phobos_debris_minimums[..],
             warhead.phobos_debris_types_limit,
@@ -4777,11 +4804,7 @@ impl crate::sim::voxel_anim::ShpDebrisHost for WarheadDebrisHost<'_, '_> {
             &mut *self.dirty_cells,
             &mut *self.alpha_shapes,
             self.rules,
-            self.rules
-                .general
-                .metallic_debris
-                .get(index)
-                .map(String::as_str),
+            name.map(String::as_str),
             coord,
             self.anims,
         )

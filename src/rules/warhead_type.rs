@@ -1063,21 +1063,25 @@ impl WarheadType {
             max_debris,
             // Phobos `WarheadTypeExt`'s four debris keys, read in
             // `Ext/WarheadType/Body.cpp:299-302` order.
-            phobos_debris_anims: section.raw_value("DebrisAnims").and_then(|raw| {
-                if raw.trim().eq_ignore_ascii_case("<default>") {
-                    return None;
-                }
-                Some(
-                    section
-                        .read_phobos_nullable_type_list("DebrisAnims")
-                        .unwrap_or_default(),
-                )
+            phobos_debris_anims: crate::rules::phobos_switch::phobos_read(|| {
+                section.raw_value("DebrisAnims").and_then(|raw| {
+                    if raw.trim().eq_ignore_ascii_case("<default>") {
+                        return None;
+                    }
+                    Some(
+                        section
+                            .read_phobos_nullable_type_list("DebrisAnims")
+                            .unwrap_or_default(),
+                    )
+                })
             }),
             phobos_debris_conventional: section
                 .read_phobos_nullable_bool("Debris.Conventional", None),
             phobos_debris_types_limit: section
                 .read_phobos_nullable_bool("DebrisTypes.Limit", None),
-            phobos_debris_minimums: section.read_int_list("DebrisMinimums").unwrap_or_default(),
+            phobos_debris_minimums: crate::rules::phobos_switch::phobos_read(|| {
+                section.read_int_list("DebrisMinimums").unwrap_or_default()
+            }),
             show_me_the_money: crate::rules::kratos_switch::kratos_read(|| {
                 section.read_int("ShowMeTheMoney", 0)
             }),

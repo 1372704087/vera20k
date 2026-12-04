@@ -229,6 +229,12 @@ impl Simulation {
             return;
         };
         let source_id = projectile.source_id();
+        let laser_trail_types = projectile
+            .payload()
+            .projectile_type()
+            .and_then(|id| interner.projectile_type(id, rules))
+            .map(|kind| kind.laser_trail_types.clone())
+            .unwrap_or_default();
         let firers_palette = projectile
             .payload()
             .projectile_type()
@@ -239,6 +245,9 @@ impl Simulation {
             .flatten()
             .map(|owner| owner.owner());
         projectiles.set_firer_house(bullet, house);
+        if let Some(live) = projectiles.get_mut(bullet) {
+            live.initialize_phobos_laser_trails(&laser_trail_types);
+        }
         {
             // `BulletExt::InitializeState` retains the Owner's House for
             // every bullet, not only a `FirersPalette=` one. A re-Construct

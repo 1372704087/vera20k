@@ -368,15 +368,19 @@ impl KeyReads {
         Self::keys(&self.ares).filter(|(section, key)| !self.read_outside_ares(section, key))
     }
 
+    /// Whether a stock, Ares, Kratos or NPatch reader of these reads saw the
+    /// key.
+    pub(super) fn read_outside_phobos(&self, section: &str, key: &str) -> bool {
+        Self::found(&self.stock, section, key)
+            || Self::found(&self.ares, section, key)
+            || Self::found(&self.kratos, section, key)
+            || Self::found(&self.npatch, section, key)
+    }
+
     /// The Phobos readers' keys that no stock, Ares, Kratos or NPatch reader of
     /// these reads saw (`phobos_switch`).
     pub(super) fn phobos_only(&self) -> impl Iterator<Item = (&str, &str)> {
-        Self::keys(&self.phobos).filter(|(section, key)| {
-            !Self::found(&self.stock, section, key)
-                && !Self::found(&self.ares, section, key)
-                && !Self::found(&self.kratos, section, key)
-                && !Self::found(&self.npatch, section, key)
-        })
+        Self::keys(&self.phobos).filter(|(section, key)| !self.read_outside_phobos(section, key))
     }
 
     /// The Kratos readers' keys that no stock, Ares, Phobos or NPatch reader of

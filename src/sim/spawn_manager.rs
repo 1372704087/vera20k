@@ -905,7 +905,7 @@ impl Simulation {
             };
             (
                 object.phobos_powered_kill_spawns,
-                entity.spawn_manager().is_some(),
+                self.substrate.spawn_manager(id).is_some(),
             )
         };
         if !enabled || !has_manager {
@@ -915,9 +915,7 @@ impl Simulation {
         clear_all_spawn_targets(self, id, rules, effects);
         let victims: Vec<(u64, i32)> = self
             .substrate
-            .entities
-            .get(id)
-            .and_then(|entity| entity.spawn_manager())
+            .spawn_manager(id)
             .map(|manager| {
                 manager
                     .slots()

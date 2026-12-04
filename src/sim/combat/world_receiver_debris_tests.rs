@@ -95,7 +95,7 @@ fn emit(
 /// skips the whole block over a Water cell only.
 #[test]
 fn the_bullet_budget_is_min_to_max_and_the_water_key_skips_it() {
-    let dry = rules("", "MinDebris=2\nMaxDebris=2\n");
+    let dry = rules("", "MinDebris=2\nMaxDebris=2\nDebris.Conventional=no\n");
     let (mut sim, detonation) = warhead_detonation(&dry);
     let (names, _) = emit(&mut sim, &dry, &detonation);
     assert_eq!(
@@ -185,7 +185,7 @@ fn the_warhead_debris_anims_list_precedes_the_metallic_fallback() {
     assert_eq!(voxels, 0);
     assert_eq!(names, ["DBRI3"], "the warhead's own anim list wins");
 
-    let metallic = rules("", "MinDebris=1\nMaxDebris=1\n");
+    let metallic = rules("", "MinDebris=1\nMaxDebris=1\nDebris.Conventional=no\n");
     let (mut sim, detonation) = warhead_detonation(&metallic);
     let (names, _) = emit(&mut sim, &metallic, &detonation);
     assert_eq!(names.len(), 1);

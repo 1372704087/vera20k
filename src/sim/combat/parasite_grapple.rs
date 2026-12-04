@@ -268,6 +268,7 @@ fn start_grapple_roll(
         smudge_grid_slot,
         dirty_cells,
         alpha_shapes,
+        owner,
         victim,
         origin,
         rules,
@@ -661,6 +662,7 @@ fn grapple_wakes(
     smudge_grid_slot: &mut Option<SmudgeGrid>,
     dirty_cells: &mut DirtyCells,
     alpha_shapes: &mut AlphaShapes,
+    owner: u64,
     victim: u64,
     origin: AnimWorldCoord,
     rules: &RuleSet,
@@ -670,6 +672,30 @@ fn grapple_wakes(
         .get(victim)
         .unwrap()
         .body_facing_current(session.binary_frame());
+    // Phobos `Wake.Grapple` (hook `0x629FA3`, `Ext/Techno/Hooks.Misc.cpp:395-400`)
+    // reads the predator's type, falling back through its native `Wake=` to
+    // `[General] Wake=`; an unknown name is a null pointer and takes the same
+    // fallback. The override only exists where Phobos is on.
+    let wake_name = if rules.phobos() {
+        substrate
+            .entities
+            .get(owner)
+            .and_then(|entity| crate::sim::world::entity_object_type(interner, entity, rules))
+            .and_then(|object| {
+                object
+                    .phobos_wake_grapple
+                    .clone()
+                    .or_else(|| object.wake.clone())
+            })
+            .filter(|name| {
+                rules
+                    .anim_type_names
+                    .contains(name.to_ascii_uppercase().as_str())
+            })
+            .unwrap_or_else(|| rules.general.wake.name.clone())
+    } else {
+        rules.general.wake.name.clone()
+    };
     for _ in 0..3 {
         let offset = [
             rng.next_range_i32_inclusive(-180, 180),
@@ -701,7 +727,7 @@ fn grapple_wakes(
             smudge_grid_slot,
             dirty_cells,
             alpha_shapes,
-            &rules.general.wake.name,
+            &wake_name,
             position,
             0,
             0,
@@ -915,6 +941,18 @@ impl Simulation {
         let Some(target_type) = self.object_type(target.type_ref(), rules) else {
             return;
         };
+        // Phobos `ParasiteClass_UpdateSquid_SinkableBySquid` (`0x629C67`,
+        // `Ext/Unit/Hooks.Sinking.cpp:21-45`): a Unit victim sinks only under
+        // its `Sinkable.SquidGrab` (else `[General]`); otherwise it takes its
+        // own Strength as C4Warhead damage with defenses ignored. Non-units
+        // always sink.
+        let target_is_unit = target.category() == EntityCategory::Unit;
+        let target_strength = target_type.strength;
+        let sink = !rules.phobos()
+            || !target_is_unit
+            || target_type
+                .phobos_sinkable_squid_grab
+                .unwrap_or(rules.phobos_globals.sinkable_squid_grab);
         let source_cost = cost_of(
             &self.interner,
             &self.houses,
@@ -956,17 +994,34 @@ impl Simulation {
         // own Strength as C4Warhead damage with defenses ignored. Non-units
         // always sink.
         self.parasite_exit_unit(owner, rules, effects);
-        begin_living_ship_sinking(
-            &mut self.substrate.entities,
-            &mut self.substrate.call_follow_ups,
-            &mut self.interner,
-            &self.session,
-            &mut self.sound_events,
-            &self.houses,
-            victim,
-            crate::sim::world::LivingSinkTrigger::ParasiteCull,
-            rules,
-        );
+        if sink {
+            begin_living_ship_sinking(
+                &mut self.substrate.entities,
+                &mut self.substrate.call_follow_ups,
+                &mut self.interner,
+                &self.session,
+                &mut self.sound_events,
+                &self.houses,
+                victim,
+                crate::sim::world::LivingSinkTrigger::ParasiteCull,
+                rules,
+            );
+        } else {
+            let warhead_ref = self.interner.intern(&rules.bridge_warheads.c4_name);
+            let event = crate::sim::combat::EntityDamageEvent::direct_receiver(
+                victim,
+                target_strength,
+                0,
+                owner,
+                None,
+                warhead_ref,
+                crate::sim::combat::ReceiverCallFlags {
+                    ignore_defenses: true,
+                    arg6: false,
+                },
+            );
+            self.commit_direct_damage_receiver(rules, registry, event, effects);
+        }
         self.apply_call_follow_ups(rules, effects);
         reset_parasite_grapple(
             self.object_placement_scope_depth(),

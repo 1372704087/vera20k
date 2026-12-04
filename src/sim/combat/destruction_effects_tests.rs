@@ -212,6 +212,84 @@ fn pick(rng: &mut SimRng, list: &[&str]) -> String {
     list[(rng.next_u32() % list.len() as u32) as usize].to_string()
 }
 
+/// Phobos `DestroyAnim.Random=` (`Ext/TechnoType/Body.cpp:875`, `Nullable`)
+/// with the `[General]` fallback (`Ext/Rules/Body.cpp:220`, default yes).
+fn destroy_anim_pick_rules(global: &str, type_keys: &str) -> RuleSet {
+    let text = format!(
+        "[General]\n{global}\
+         [VehicleTypes]\n0=SINGLE\n1=PAIR\n2=EVEN\n3=ODD\n\
+         [SINGLE]\nStrength=100\nDestroyAnim=S0\n{type_keys}\n\
+         [PAIR]\nStrength=100\nDestroyAnim=P0,P1\n{type_keys}\n\
+         [EVEN]\nStrength=100\nDestroyAnim=E0,E1,E2,E3,E4,E5,E6,E7\n{type_keys}\n\
+         [ODD]\nStrength=100\nDestroyAnim=O0,O1,O2,O3,O4,O5,O6,O7,O8\n{type_keys}"
+    );
+    let names = [
+        "S0", "P0", "P1", "E0", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "O0", "O1", "O2", "O3",
+        "O4", "O5", "O6", "O7", "O8",
+    ];
+    let mut art_text = String::new();
+    for name in names {
+        art_text.push_str(&format!("[{name}]\nEnd=10\n"));
+    }
+    let art_ini = IniFile::from_str(&art_text);
+    let mut rules = RuleSet::from_ini_with_fixed_art_for_test(&IniFile::from_str(&text), &art_ini)
+        .expect("DestroyAnim.Random rules");
+    let mut art = crate::rules::art_data::ArtRegistry::from_ini(&art_ini);
+    for name in names {
+        art.bind_anim_frame_count_for_test(name, 10);
+    }
+    rules.install_art_fixture(art);
+    rules
+}
+
+#[test]
+fn phobos_destroy_anim_random_and_facing_pick_follow_process_destroy_anims() {
+    use crate::sim::movement::FacingClass;
+
+    fn die(rules: &RuleSet, kind: &str, raw_facing: u16) -> (String, bool) {
+        let mut sim = sim(0x0D5A);
+        let unit = spawn(&mut sim, rules, kind, 12, 12);
+        sim.substrate.entities.get_mut(unit).unwrap().body_facing = FacingClass::new(raw_facing, 0);
+        let before = sim.scenario_rng.state();
+        let mut recorded = Vec::new();
+        sim.unit_death_explosion(
+            rules,
+            unit,
+            &mut recorded,
+            None,
+            &mut crate::sim::world::FrameEffects::default(),
+        );
+        (anims(&sim)[0].0.clone(), sim.scenario_rng.state() == before)
+    }
+    let at = |dir: u8| u16::from(dir) * 256;
+
+    let no_random = destroy_anim_pick_rules("DestroyAnim.Random=no\n", "");
+    assert_eq!(die(&no_random, "SINGLE", at(17)), ("S0".into(), true));
+    assert_eq!(die(&no_random, "PAIR", at(200)), ("P0".into(), true));
+    assert_eq!(die(&no_random, "ODD", at(0)), ("O8".into(), true));
+    assert_eq!(die(&no_random, "EVEN", at(64)), ("E1".into(), true));
+    assert_eq!(die(&no_random, "EVEN", at(255)), ("E6".into(), true));
+
+    let type_override = destroy_anim_pick_rules("", "DestroyAnim.Random=no\n");
+    assert_eq!(die(&type_override, "EVEN", at(64)), ("E1".into(), true));
+
+    let random = destroy_anim_pick_rules("", "");
+    let mut sim = sim(0x0D5B);
+    let unit = spawn(&mut sim, &random, "EVEN", 12, 12);
+    let mut replay = sim.scenario_rng.clone();
+    let mut recorded = Vec::new();
+    sim.unit_death_explosion(
+        &random,
+        unit,
+        &mut recorded,
+        None,
+        &mut crate::sim::world::FrameEffects::default(),
+    );
+    let index = replay.next_range_i32_inclusive(0, 7) as usize;
+    assert_eq!(anims(&sim)[0].0, format!("E{index}"));
+    assert_eq!(sim.scenario_rng.state(), replay.state());
+}
+
 /// The Aircraft death arm plays one Explosion= anim and no DestroyAnim=.
 #[test]
 fn a_dying_aircraft_plays_one_explosion_and_no_destroy_anim() {

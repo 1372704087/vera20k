@@ -1188,10 +1188,18 @@ impl PhobosObjectProjection {
                 .then(|| section.read_name("Wake", 0x31).map(str::to_owned))
                 .flatten(),
             phobos_wake_grapple: (category != ObjectCategory::Building)
-                .then(|| section.read_name("Wake.Grapple", 0x31).map(str::to_owned))
+                .then(|| {
+                    crate::rules::phobos_switch::phobos_read(|| {
+                        section.read_name("Wake.Grapple", 0x31).map(str::to_owned)
+                    })
+                })
                 .flatten(),
             phobos_wake_sinking: (category != ObjectCategory::Building)
-                .then(|| section.read_name("Wake.Sinking", 0x31).map(str::to_owned))
+                .then(|| {
+                    crate::rules::phobos_switch::phobos_read(|| {
+                        section.read_name("Wake.Sinking", 0x31).map(str::to_owned)
+                    })
+                })
                 .flatten(),
             phobos_warp_away: crate::rules::phobos_switch::phobos_read(|| {
                 section

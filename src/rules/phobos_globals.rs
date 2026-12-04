@@ -2581,20 +2581,27 @@ impl PhobosGlobals {
             globals.default_landing_anim_carryall,
             |raw| Some(raw.to_owned()),
         );
-        globals.walk_locomotor_makes_wake =
-            audio_visual.read_bool("WalkLocomotorMakesWake", globals.walk_locomotor_makes_wake);
-        globals.drive_locomotor_makes_wake = audio_visual.read_bool(
-            "DriveLocomotorMakesWake",
-            globals.drive_locomotor_makes_wake,
-        );
-        globals.hover_locomotor_makes_wake = audio_visual.read_bool(
-            "HoverLocomotionClassMakesWake",
-            globals.hover_locomotor_makes_wake,
-        );
-        globals.ship_locomotor_makes_wake = audio_visual.read_bool(
-            "ShipLocomotionClassMakesWake",
-            globals.ship_locomotor_makes_wake,
-        );
+        globals.walk_locomotor_makes_wake = crate::rules::phobos_switch::phobos_read(|| {
+            audio_visual.read_bool("WalkLocomotorMakesWake", globals.walk_locomotor_makes_wake)
+        });
+        globals.drive_locomotor_makes_wake = crate::rules::phobos_switch::phobos_read(|| {
+            audio_visual.read_bool(
+                "DriveLocomotorMakesWake",
+                globals.drive_locomotor_makes_wake,
+            )
+        });
+        globals.hover_locomotor_makes_wake = crate::rules::phobos_switch::phobos_read(|| {
+            audio_visual.read_bool(
+                "HoverLocomotionClassMakesWake",
+                globals.hover_locomotor_makes_wake,
+            )
+        });
+        globals.ship_locomotor_makes_wake = crate::rules::phobos_switch::phobos_read(|| {
+            audio_visual.read_bool(
+                "ShipLocomotionClassMakesWake",
+                globals.ship_locomotor_makes_wake,
+            )
+        });
         globals.drain_money_display_houses = crate::rules::phobos_shields::read_affected_house(
             audio_visual,
             "DrainMoneyDisplay.Houses",
@@ -3053,8 +3060,9 @@ impl PhobosGlobals {
             "AlternateFLH.ApplyVehicle",
             globals.alternate_flh_apply_vehicle,
         );
-        globals.destroy_anim_random =
-            general.read_bool("DestroyAnim.Random", globals.destroy_anim_random);
+        globals.destroy_anim_random = crate::rules::phobos_switch::phobos_read(|| {
+            general.read_bool("DestroyAnim.Random", globals.destroy_anim_random)
+        });
         globals.not_human_random_death_sequence = general.read_bool(
             "NotHuman.RandomDeathSequence",
             globals.not_human_random_death_sequence,
@@ -3070,8 +3078,9 @@ impl PhobosGlobals {
             .read_list("DecloakAnims", 0x800)
             .map(|tokens| tokens.into_iter().map(str::to_owned).collect())
             .unwrap_or(globals.decloak_anims);
-        globals.sinkable_squid_grab =
-            general.read_bool("Sinkable.SquidGrab", globals.sinkable_squid_grab);
+        globals.sinkable_squid_grab = crate::rules::phobos_switch::phobos_read(|| {
+            general.read_bool("Sinkable.SquidGrab", globals.sinkable_squid_grab)
+        });
         globals.keep_range_allow_ai =
             general.read_bool("KeepRange.AllowAI", globals.keep_range_allow_ai);
         globals.keep_range_allow_player =
@@ -3156,7 +3165,9 @@ impl PhobosGlobals {
             globals.jumpjet_climb_ignore_building,
         );
         globals.sinkable = general.read_phobos_nullable_bool("Sinkable", globals.sinkable);
-        globals.sink_speed = general.read_int("SinkSpeed", globals.sink_speed);
+        globals.sink_speed = crate::rules::phobos_switch::phobos_read(|| {
+            general.read_int("SinkSpeed", globals.sink_speed)
+        });
         globals.paradrop_mission = crate::rules::phobos_switch::phobos_read(|| {
             general.read_string_with(
                 "ParadropMission",

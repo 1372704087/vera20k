@@ -708,16 +708,24 @@ pub(crate) fn unit_sinks_on_death(
     let Some(object) = interner.object_type(entity.type_ref(), rules) else {
         return false;
     };
+    let water_and_not_warping = resolved_terrain.is_some_and(|terrain| {
+        terrain
+            .cell(entity.position.rx(), entity.position.ry())
+            .is_some_and(|cell| cell.land_type == LandType::Water.as_index())
+    }) && !entity.is_warping_in();
+    // Phobos `UnitClass_ReceiveDamage_Sinkable` (`0x737DE2`,
+    // `Ext/Unit/Hooks.Sinking.cpp:13-23`): the type's `Sinkable` (else the
+    // `[General]` nullable, else the stock type-property gate) decides
+    // whether the water/warp checks are reached; `no` keeps the unit out
+    // of the sinking path entirely while `yes` skips the type properties.
+    if let Some(configured) = object.phobos_sinkable.or(rules.phobos_globals.sinkable) {
+        return configured && water_and_not_warping;
+    }
     object.naval
         && !object.underwater
         && !object.organic
         && object.weight >= rules.general.ship_sinking_weight
-        && resolved_terrain.is_some_and(|terrain| {
-            terrain
-                .cell(entity.position.rx(), entity.position.ry())
-                .is_some_and(|cell| cell.land_type == LandType::Water.as_index())
-        })
-        && !entity.is_warping_in()
+        && water_and_not_warping
 }
 
 impl Simulation {
@@ -815,7 +823,39 @@ impl Simulation {
             }
         }
         if !object.destroy_anims.is_empty() {
-            let anim = pick_death_anim(&mut self.scenario_rng, &object.destroy_anims);
+            // Phobos `UnitClass_Destroy_DestroyAnim` (`0x738807`,
+            // `Ext/Anim/Hooks.AnimCreateUnit.cpp:22-29`) replaces the stock
+            // `Next() % count` pick with `AnimTypeExt::ProcessDestroyAnims`
+            // (`Ext/AnimType/Body.cpp:15-43`).
+            let anim = {
+                let list = object.destroy_anims.as_slice();
+                let random = object
+                    .phobos_destroy_anim_random
+                    .unwrap_or(rules.phobos_globals.destroy_anim_random);
+                if random {
+                    let index = if list.len() == 1 {
+                        0
+                    } else {
+                        self.scenario_rng
+                            .next_range_i32_inclusive(0, list.len() as i32 - 1)
+                            as usize
+                    };
+                    &list[index]
+                } else {
+                    let facing = death_facing.unwrap_or(0);
+                    let index = if list.len() >= 8 {
+                        let last = list.len() - 1;
+                        if list.len() % 2 == 0 {
+                            usize::from(facing) * last / 256
+                        } else {
+                            last
+                        }
+                    } else {
+                        0
+                    };
+                    &list[index]
+                }
+            };
             emit_death_anim(
                 self.object_placement_scope_depth(),
                 &mut self.substrate,

@@ -41,12 +41,12 @@ constructor.
 
 ## Tests
 
-- `src/sim/world/world_tests.rs` — `makes_wake_gates_each_locomotor_wake`:
-  water-going Drive and Ship hulls wake by default, `MakesWake=no` and a
-  global `no` both skip it, and an authored `yes` re-enables a
-  global-disabled hull (including Ship's own global). The gate was mutated red
-  (`if false &&`) and restored. `makes_wake_resolves_each_locomotor_global_and_type_override`
-  covers all four kinds plus a kind with no native hook in the resolver.
+- `src/sim/world/world_tests/unit_presentation_tests.rs` —
+  `phobos_makes_wake_gates_the_moving_drive_wake`: a stock Drive boat wakes on
+  its tenth frame, and `MakesWake=no` alone turns Phobos on and suppresses the
+  same wake.
+- `src/sim/world/sim_frame_upkeep.rs` — `wake_resolver_tests` covers all four
+  locomotor globals, the unset fallback, and type-key precedence.
 
 ## Residuals
 

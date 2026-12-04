@@ -32,6 +32,47 @@ fn feature_keys_alone_turn_phobos_on() {
             "NoManualMove",
             "[VehicleTypes]\n0=MTNK\n[MTNK]\nNoManualMove=yes\n",
         ),
+        (
+            "Wake.Sinking",
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nWake.Sinking=WAKE1\n",
+        ),
+        (
+            "Wake.Grapple",
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nWake.Grapple=WAKE1\n",
+        ),
+        (
+            "MakesWake",
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nMakesWake=yes\n",
+        ),
+        (
+            "SinkSpeed (type)",
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nSinkSpeed=2\n",
+        ),
+        ("SinkSpeed (global)", "[General]\nSinkSpeed=2\n"),
+        (
+            "DestroyAnim.Random (global)",
+            "[General]\nDestroyAnim.Random=no\n",
+        ),
+        (
+            "Sinkable.SquidGrab (global)",
+            "[General]\nSinkable.SquidGrab=no\n",
+        ),
+        (
+            "WalkLocomotorMakesWake",
+            "[AudioVisual]\nWalkLocomotorMakesWake=yes\n",
+        ),
+        (
+            "DriveLocomotorMakesWake",
+            "[AudioVisual]\nDriveLocomotorMakesWake=yes\n",
+        ),
+        (
+            "HoverLocomotionClassMakesWake",
+            "[AudioVisual]\nHoverLocomotionClassMakesWake=yes\n",
+        ),
+        (
+            "ShipLocomotionClassMakesWake",
+            "[AudioVisual]\nShipLocomotionClassMakesWake=yes\n",
+        ),
     ] {
         assert!(rules(text).phobos(), "{key} turns Phobos on");
     }
@@ -40,7 +81,7 @@ fn feature_keys_alone_turn_phobos_on() {
 #[test]
 fn stock_rules_leave_phobos_off() {
     let retail_like = rules(
-        "[General]\n[CombatDamage]\n[VehicleTypes]\n0=MTNK\n\
+        "[General]\nWake=WAKE1\n[CombatDamage]\n[VehicleTypes]\n0=MTNK\n\
          [MTNK]\nStrength=100\nSpeed=6\nPrimary=GUN\n",
     );
     assert!(!retail_like.phobos(), "no Phobos key leaves Phobos off");

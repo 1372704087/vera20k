@@ -537,6 +537,31 @@ impl Simulation {
 /// unchanged) and `SetLocation` (`0x005F6940`), so a Hover's wake starts
 /// at its hovering hull, not on the water below.
 ///
+/// Phobos `TechnoExt::TypeExtData->MakesWake` over each locomotor's
+/// `[AudioVisual] *MakesWake=` global (`Ext/Techno/Hooks.Misc.cpp:360-374`,
+/// `:376-384`, `:425-441`). The caller bypasses this resolver when Phobos is off.
+fn resolves_makes_wake(
+    typed: Option<bool>,
+    kind: Option<crate::rules::locomotor_type::LocomotorKind>,
+    rules: &RuleSet,
+) -> bool {
+    typed.unwrap_or_else(|| match kind {
+        Some(crate::rules::locomotor_type::LocomotorKind::Walk) => {
+            rules.phobos_globals.walk_locomotor_makes_wake
+        }
+        Some(crate::rules::locomotor_type::LocomotorKind::Drive) => {
+            rules.phobos_globals.drive_locomotor_makes_wake
+        }
+        Some(crate::rules::locomotor_type::LocomotorKind::Hover) => {
+            rules.phobos_globals.hover_locomotor_makes_wake
+        }
+        Some(crate::rules::locomotor_type::LocomotorKind::Ship) => {
+            rules.phobos_globals.ship_locomotor_makes_wake
+        }
+        _ => true,
+    })
+}
+
 /// RESIDUAL: this one pass builds every wake after movement, where Drive
 /// (`0x004B078C..0x004B0823`), Hover (`0x00514A21..0x00514AC3`) and Ship
 /// (`0x0069FE97..0x0069FEEB`) build theirs inside each unit's Process. A
@@ -588,6 +613,21 @@ pub(crate) fn spawn_wakes_for_frame(
             let underwater = interner
                 .object_type(entity.type_ref(), rules)
                 .is_some_and(|object| object.underwater);
+            // Phobos `TechnoExt::TypeExtData->MakesWake` over each locomotor's
+            // `*MakesWake` global (`Ext/Techno/Hooks.Misc.cpp:360-374`,
+            // `:376-384`, `:425-441`). Keep the shared anchor helper's stock
+            // API and admit this data gate before its cadence/movement queries.
+            let makes_wake = !rules.phobos()
+                || resolves_makes_wake(
+                    interner
+                        .object_type(entity.type_ref(), rules)
+                        .and_then(|object| object.phobos_makes_wake),
+                    entity.locomotor.as_ref().map(|loco| loco.active_kind()),
+                    rules,
+                );
+            if !makes_wake {
+                return None;
+            }
             wake_anchor_for(entity, rules_context, underwater, terrain, binary_frame)
         })
         .collect();
@@ -796,4 +836,74 @@ pub(crate) fn move_unit_voice(
         unit_voice_visit_interest.insert(to);
     }
     sounds.emit(SimSoundEvent::UnitVoiceMoved { from, to });
+}
+
+#[cfg(all(test, tests_sim_world_p_s))]
+mod wake_resolver_tests {
+    use super::resolves_makes_wake;
+    use crate::rules::ini_parser::IniFile;
+    use crate::rules::locomotor_type::LocomotorKind;
+    use crate::rules::ruleset::RuleSet;
+
+    fn rules(audio_visual: &str) -> RuleSet {
+        RuleSet::from_ini(&IniFile::from_str(&format!(
+            "[AudioVisual]\n{audio_visual}"
+        )))
+        .expect("Phobos wake globals fixture parses")
+    }
+
+    #[test]
+    fn resolves_each_locomotor_global_and_type_override() {
+        let defaults = rules("");
+        for (kind, expected) in [
+            (LocomotorKind::Walk, false),
+            (LocomotorKind::Drive, true),
+            (LocomotorKind::Hover, true),
+            (LocomotorKind::Ship, true),
+        ] {
+            assert_eq!(
+                resolves_makes_wake(None, Some(kind), &defaults),
+                expected,
+                "{kind:?}"
+            );
+        }
+        assert!(resolves_makes_wake(None, None, &defaults));
+
+        let disabled = rules(
+            "WalkLocomotorMakesWake=yes\nDriveLocomotorMakesWake=no\n\
+             HoverLocomotionClassMakesWake=no\nShipLocomotionClassMakesWake=no\n",
+        );
+        assert!(resolves_makes_wake(
+            None,
+            Some(LocomotorKind::Walk),
+            &disabled
+        ));
+        assert!(!resolves_makes_wake(
+            None,
+            Some(LocomotorKind::Drive),
+            &disabled
+        ));
+        assert!(!resolves_makes_wake(
+            None,
+            Some(LocomotorKind::Hover),
+            &disabled
+        ));
+        assert!(!resolves_makes_wake(
+            None,
+            Some(LocomotorKind::Ship),
+            &disabled
+        ));
+
+        // A type key wins over either global value.
+        assert!(resolves_makes_wake(
+            Some(true),
+            Some(LocomotorKind::Ship),
+            &disabled
+        ));
+        assert!(!resolves_makes_wake(
+            Some(false),
+            Some(LocomotorKind::Drive),
+            &defaults
+        ));
+    }
 }

@@ -27,7 +27,8 @@ fn fixture_with(
 ) -> (Simulation, RuleSet, u64) {
     let naval = if naval { "yes" } else { "no" };
     let mut rules = RuleSet::from_ini(&IniFile::from_str(&format!(
-        "[General]\nWake=WAKE1\n{general_extra}\
+        "[Animations]\n0=WAKE1\n1=WAKE2\n\
+         [General]\nWake=WAKE1\n{general_extra}\
          [VehicleTypes]\n0=TEST\n\
          [TEST]\nStrength=800\nNaval={naval}\nWeight=4\nCrewed=no\n\
          Speed=4\nSpeedType=Float\nMovementZone=Water\n{type_extra}\n\
@@ -35,9 +36,10 @@ fn fixture_with(
     )))
     .unwrap();
     rules.replace_art_registry_for_test(crate::rules::art_data::ArtRegistry::from_ini(
-        &IniFile::from_str("[WAKE1]\nEnd=10\nRate=100\n"),
+        &IniFile::from_str("[WAKE1]\nEnd=10\nRate=100\n[WAKE2]\nEnd=10\nRate=100\n"),
     ));
     rules.bind_anim_frame_count_for_test("WAKE1", 10);
+    rules.bind_anim_frame_count_for_test("WAKE2", 10);
     let mut sim = Simulation::new();
     super::super::lifecycle_tests::install_common_raw_terrain(&mut sim, 128, 82, 2, None);
     let owner = sim.interner.intern("Americans");
@@ -667,6 +669,29 @@ fn phobos_sink_speed_replaces_the_stock_five_leptons() {
             "{general:?}{ty:?}"
         );
     }
+}
+
+/// Phobos `Wake.Sinking` (`Ext/Techno/Hooks.Misc.cpp:404-422`): the type key
+/// alone selects that animation over the stock `[General] Wake=` fallback.
+#[test]
+fn phobos_wake_sinking_key_alone_selects_the_type_wake() {
+    let (mut sim, rules, id) = fixture_with("", "Wake.Sinking=WAKE2\n", true, 0);
+    assert!(rules.phobos(), "Wake.Sinking turns Phobos on");
+    sim.session.set_binary_frame_for_test(0);
+    let terminal = sim.tick_ship_sinking(
+        id,
+        &rules,
+        None,
+        &mut crate::sim::world::FrameEffects::default(),
+    );
+    assert!(!terminal);
+    let (_, anim) = sim
+        .substrate
+        .anims
+        .iter()
+        .next()
+        .expect("the sink tick constructs a wake");
+    assert_eq!(sim.interner.resolve(anim.type_id()), "WAKE2");
 }
 
 /// Phobos `UnitClass_ReceiveDamage_Sinkable` (`0x737DE2`): the type's

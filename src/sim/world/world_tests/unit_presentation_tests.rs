@@ -53,9 +53,13 @@ fn a_jumpjet_cruising_over_water_leaves_no_wake() {
 }
 
 fn moving_drive_boat() -> (Simulation, RuleSet, u64) {
+    moving_drive_boat_with("")
+}
+
+fn moving_drive_boat_with(type_extra: &str) -> (Simulation, RuleSet, u64) {
     // A drive-family boat: the native wake gate is the drive locomotor's
     // `Is_Moving_Now` slot, so the fixture names the Drive locomotor.
-    let ini: IniFile = IniFile::from_str(
+    let ini: IniFile = IniFile::from_str(&format!(
         "[General]
 Wake=WAKE1
 
@@ -75,9 +79,10 @@ Speed=6
 MovementZone=Water
 SpeedType=Float
 Naval=yes
-         Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}
-",
-    );
+{type_extra}
+         Locomotor={{4A582741-9839-11d1-B709-00A024DDAFD1}}
+"
+    ));
     // Stock artmd.ini [WAKE1]: ground layer, sorted under the hull.
     let art = IniFile::from_str(
         "[WAKE1]
@@ -132,6 +137,47 @@ Rate=120
     }
 
     (sim, rules, boat_id)
+}
+
+#[test]
+fn phobos_makes_wake_gates_the_moving_drive_wake() {
+    // Stock Drive wakes every tenth frame.
+    let (mut stock, stock_rules, _) = moving_drive_boat();
+    crate::sim::arena_fixture::supply_native_map(&mut stock);
+    stock.session.set_binary_frame_for_test(10);
+    stock.advance_tick(
+        &[],
+        Some(&stock_rules),
+        None,
+        Some(stock_rules.overlay_registry()),
+        33,
+    );
+    assert!(
+        stock
+            .anims()
+            .any(|(_, anim)| stock.interner.resolve(anim.type_id()) == "WAKE1"),
+        "the stock Drive wake is the baseline"
+    );
+
+    // Phobos `MakesWake=no` on the type alone turns Phobos on and skips the
+    // same Drive wake (`Ext/Techno/Hooks.Misc.cpp:360-366`).
+    let (mut gated, gated_rules, _) = moving_drive_boat_with("MakesWake=no\n");
+    crate::sim::arena_fixture::supply_native_map(&mut gated);
+    assert!(gated_rules.phobos(), "MakesWake turns Phobos on");
+    gated.session.set_binary_frame_for_test(10);
+    gated.advance_tick(
+        &[],
+        Some(&gated_rules),
+        None,
+        Some(gated_rules.overlay_registry()),
+        33,
+    );
+    assert!(
+        gated
+            .anims()
+            .all(|(_, anim)| gated.interner.resolve(anim.type_id()) != "WAKE1"),
+        "MakesWake=no suppresses the Drive wake"
+    );
 }
 
 #[test]

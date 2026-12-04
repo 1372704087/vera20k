@@ -21,6 +21,18 @@ turns the game-wide switch on.
 > are the pre-P1 snapshot; the remaining gaps are the families not named here,
 > ART-only activation for `LaserTrail.Types`, and the untouched app/save layout
 > modules.
+>
+> **P1b sinking/wake update (2026-12-04, `a2b416d5b8`).** This family now
+> registers `SinkSpeed` (type and `[General]`), `Sinkable.SquidGrab` (type and
+> `[General]`), `DestroyAnim.Random` (`[General]`), `Wake.Sinking`,
+> `Wake.Grapple`, `MakesWake`, and the four `[AudioVisual]
+> *LocomotorMakesWake=` globals. The same commit restores five merge-dropped
+> consumers: the `Sinkable` death gate, `DestroyAnim.Random`'s facing pick, the
+> `Wake.Grapple` type override, the `Sinkable.SquidGrab` cull branch, and the
+> `MakesWake` resolver behind `spawn_wakes_for_frame`. Focused tests cover each
+> behavior and key-only activation. Residual: no Walk movement wake pass exists,
+> so `WalkLocomotorMakesWake=yes` and a type `MakesWake=yes` on a walker remain
+> dormant, as recorded in `phobos-makes-wake.md`.
 
 ## Result
 

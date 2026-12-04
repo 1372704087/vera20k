@@ -1336,7 +1336,9 @@ impl PhobosObjectProjection {
                 section.read_phobos_nullable_int("RevealToAll.Radius", None)
             }),
             phobos_psychic_detectable: section.read_bool("PsychicDetectable", true),
-            phobos_no_manual_move: section.read_bool("NoManualMove", false),
+            phobos_no_manual_move: crate::rules::phobos_switch::phobos_read(|| {
+                section.read_bool("NoManualMove", false)
+            }),
             phobos_ignore_for_base_center: section.read_bool("IgnoreForBaseCenter", false),
             phobos_sinkable: section.read_phobos_nullable_bool("Sinkable", None),
             phobos_sink_speed: section.read_phobos_nullable_int("SinkSpeed", None),

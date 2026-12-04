@@ -3235,18 +3235,20 @@ impl PhobosGlobals {
             "BuildLimitGroup.NotBuildableIfQueueMatch",
             globals.build_limit_group_not_buildable_if_queue_match,
         );
-        globals.attack_move_aggressive =
-            general.read_bool("AttackMove.Aggressive", globals.attack_move_aggressive);
-        globals.attack_move_update_target =
-            general.read_bool("AttackMove.UpdateTarget", globals.attack_move_update_target);
-        globals.approach_target_stop_when_in_range = general.read_bool(
-            "ApproachTarget.StopWhenInRange",
-            globals.approach_target_stop_when_in_range,
-        );
-        globals.attack_move_ignore_weapon_check = general.read_bool(
-            "AttackMove.IgnoreWeaponCheck",
-            globals.attack_move_ignore_weapon_check,
-        );
+        crate::rules::phobos_switch::phobos_read(|| {
+            globals.attack_move_aggressive =
+                general.read_bool("AttackMove.Aggressive", globals.attack_move_aggressive);
+            globals.attack_move_update_target =
+                general.read_bool("AttackMove.UpdateTarget", globals.attack_move_update_target);
+            globals.approach_target_stop_when_in_range = general.read_bool(
+                "ApproachTarget.StopWhenInRange",
+                globals.approach_target_stop_when_in_range,
+            );
+            globals.attack_move_ignore_weapon_check = general.read_bool(
+                "AttackMove.IgnoreWeaponCheck",
+                globals.attack_move_ignore_weapon_check,
+            );
+        });
         globals.spawner_attack_immediately = general.read_bool(
             "Spawner.AttackImmediately",
             globals.spawner_attack_immediately,

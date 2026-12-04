@@ -176,37 +176,39 @@ impl Default for CritGlobals {
 
 impl CritGlobals {
     pub(crate) fn from_ini(ini: &crate::rules::ini_parser::IniFile) -> Self {
-        let defaults = Self::default();
-        let combat = ini.section_or_empty("CombatDamage");
-        let general = ini.section_or_empty("General");
-        Self {
-            apply_chance_per_target: combat.read_bool(
-                "Crit.ApplyChancePerTarget",
-                defaults.apply_chance_per_target,
-            ),
-            extra_damage_apply_firepower_mult: combat.read_bool(
-                "Crit.ExtraDamage.ApplyFirepowerMult",
-                defaults.extra_damage_apply_firepower_mult,
-            ),
-            anim_on_affected_targets: combat.read_bool(
-                "Crit.AnimOnAffectedTargets",
-                defaults.anim_on_affected_targets,
-            ),
-            suppress_when_intercepted: combat.read_bool(
-                "Crit.SuppressWhenIntercepted",
-                defaults.suppress_when_intercepted,
-            ),
-            apply_per_target_effects_on_detonate: combat.read_bool(
-                "ApplyPerTargetEffectsOnDetonate",
-                defaults.apply_per_target_effects_on_detonate,
-            ),
-            return_warhead_apply_chance_per_target: combat.read_bool(
-                "ReturnWarhead.ApplyChancePerTarget",
-                defaults.return_warhead_apply_chance_per_target,
-            ),
-            veteran_crit_chance: general
-                .read_phobos_double("VeteranCritChance", defaults.veteran_crit_chance),
-        }
+        crate::rules::phobos_switch::phobos_read(|| {
+            let defaults = Self::default();
+            let combat = ini.section_or_empty("CombatDamage");
+            let general = ini.section_or_empty("General");
+            Self {
+                apply_chance_per_target: combat.read_bool(
+                    "Crit.ApplyChancePerTarget",
+                    defaults.apply_chance_per_target,
+                ),
+                extra_damage_apply_firepower_mult: combat.read_bool(
+                    "Crit.ExtraDamage.ApplyFirepowerMult",
+                    defaults.extra_damage_apply_firepower_mult,
+                ),
+                anim_on_affected_targets: combat.read_bool(
+                    "Crit.AnimOnAffectedTargets",
+                    defaults.anim_on_affected_targets,
+                ),
+                suppress_when_intercepted: combat.read_bool(
+                    "Crit.SuppressWhenIntercepted",
+                    defaults.suppress_when_intercepted,
+                ),
+                apply_per_target_effects_on_detonate: combat.read_bool(
+                    "ApplyPerTargetEffectsOnDetonate",
+                    defaults.apply_per_target_effects_on_detonate,
+                ),
+                return_warhead_apply_chance_per_target: combat.read_bool(
+                    "ReturnWarhead.ApplyChancePerTarget",
+                    defaults.return_warhead_apply_chance_per_target,
+                ),
+                veteran_crit_chance: general
+                    .read_phobos_double("VeteranCritChance", defaults.veteran_crit_chance),
+            }
+        })
     }
 
     pub fn apply_chance_per_target(&self) -> bool {
@@ -291,65 +293,71 @@ impl Default for CritRules {
 
 impl CritRules {
     pub(crate) fn from_section(section: &crate::rules::ini_parser::IniSection) -> Self {
-        use crate::rules::phobos_shields::AffectedHouse;
-        let mut crit = Self::default();
-        crit.chance = section.read_phobos_double("Crit.Chance", crit.chance);
-        crit.apply_chance_per_target = section
-            .read_phobos_nullable_bool("Crit.ApplyChancePerTarget", crit.apply_chance_per_target);
-        crit.extra_damage = section.read_int("Crit.ExtraDamage", crit.extra_damage);
-        crit.extra_damage_apply_firepower_mult = section.read_phobos_nullable_bool(
-            "Crit.ExtraDamage.ApplyFirepowerMult",
-            crit.extra_damage_apply_firepower_mult,
-        );
-        if let Some(name) = section.read_name("Crit.Warhead", 0x80) {
-            crit.warhead = Some(name.to_owned());
-        }
-        crit.warhead_full_detonation =
-            section.read_bool("Crit.Warhead.FullDetonation", crit.warhead_full_detonation);
-        // Deprecated spellings run first; the current key overwrites them.
-        for key in ["Crit.Affects", "Crit.AffectsTarget"] {
-            if let Some(raw) = section.read_name(key, 0x80)
-                && let Some(parsed) = AffectedTarget::parse(raw)
-            {
-                crit.affects_target = parsed;
+        crate::rules::phobos_switch::phobos_read(|| {
+            use crate::rules::phobos_shields::AffectedHouse;
+            let mut crit = Self::default();
+            crit.chance = section.read_phobos_double("Crit.Chance", crit.chance);
+            crit.apply_chance_per_target = section.read_phobos_nullable_bool(
+                "Crit.ApplyChancePerTarget",
+                crit.apply_chance_per_target,
+            );
+            crit.extra_damage = section.read_int("Crit.ExtraDamage", crit.extra_damage);
+            crit.extra_damage_apply_firepower_mult = section.read_phobos_nullable_bool(
+                "Crit.ExtraDamage.ApplyFirepowerMult",
+                crit.extra_damage_apply_firepower_mult,
+            );
+            if let Some(name) = section.read_name("Crit.Warhead", 0x80) {
+                crit.warhead = Some(name.to_owned());
             }
-        }
-        for key in ["Crit.AffectsHouses", "Crit.AffectsHouse"] {
-            if let Some(raw) = section.read_name(key, 0x80)
-                && let Some(parsed) = AffectedHouse::parse(raw)
-            {
-                crit.affects_house = parsed;
+            crit.warhead_full_detonation =
+                section.read_bool("Crit.Warhead.FullDetonation", crit.warhead_full_detonation);
+            // Deprecated spellings run first; the current key overwrites them.
+            for key in ["Crit.Affects", "Crit.AffectsTarget"] {
+                if let Some(raw) = section.read_name(key, 0x80)
+                    && let Some(parsed) = AffectedTarget::parse(raw)
+                {
+                    crit.affects_target = parsed;
+                }
             }
-        }
-        if let Some(tokens) = section.read_list("Crit.AnimList", 0x80) {
-            crit.anim_list = tokens.into_iter().map(str::to_owned).collect();
-        }
-        crit.anim_list_pick_random = section
-            .read_phobos_nullable_bool("Crit.AnimList.PickRandom", crit.anim_list_pick_random);
-        crit.anim_list_create_all =
-            section.read_phobos_nullable_bool("Crit.AnimList.CreateAll", crit.anim_list_create_all);
-        if let Some(tokens) = section.read_list("Crit.ActiveChanceAnims", 0x80) {
-            crit.active_chance_anims = tokens.into_iter().map(str::to_owned).collect();
-        }
-        crit.anim_on_affected_targets = section
-            .read_phobos_nullable_bool("Crit.AnimOnAffectedTargets", crit.anim_on_affected_targets);
-        for key in ["Crit.AffectBelowPercent", "Crit.AffectsBelowPercent"] {
-            crit.affects_below_percent =
-                section.read_phobos_double(key, crit.affects_below_percent);
-        }
-        for key in ["Crit.AffectAbovePercent", "Crit.AffectsAbovePercent"] {
-            crit.affects_above_percent =
-                section.read_phobos_double(key, crit.affects_above_percent);
-        }
-        crit.suppress_when_intercepted = section.read_phobos_nullable_bool(
-            "Crit.SuppressWhenIntercepted",
-            crit.suppress_when_intercepted,
-        );
-        crit.return_warhead_apply_chance_per_target = section.read_phobos_nullable_bool(
-            "ReturnWarhead.ApplyChancePerTarget",
-            crit.return_warhead_apply_chance_per_target,
-        );
-        crit
+            for key in ["Crit.AffectsHouses", "Crit.AffectsHouse"] {
+                if let Some(raw) = section.read_name(key, 0x80)
+                    && let Some(parsed) = AffectedHouse::parse(raw)
+                {
+                    crit.affects_house = parsed;
+                }
+            }
+            if let Some(tokens) = section.read_list("Crit.AnimList", 0x80) {
+                crit.anim_list = tokens.into_iter().map(str::to_owned).collect();
+            }
+            crit.anim_list_pick_random = section
+                .read_phobos_nullable_bool("Crit.AnimList.PickRandom", crit.anim_list_pick_random);
+            crit.anim_list_create_all = section
+                .read_phobos_nullable_bool("Crit.AnimList.CreateAll", crit.anim_list_create_all);
+            if let Some(tokens) = section.read_list("Crit.ActiveChanceAnims", 0x80) {
+                crit.active_chance_anims = tokens.into_iter().map(str::to_owned).collect();
+            }
+            crit.anim_on_affected_targets = section.read_phobos_nullable_bool(
+                "Crit.AnimOnAffectedTargets",
+                crit.anim_on_affected_targets,
+            );
+            for key in ["Crit.AffectBelowPercent", "Crit.AffectsBelowPercent"] {
+                crit.affects_below_percent =
+                    section.read_phobos_double(key, crit.affects_below_percent);
+            }
+            for key in ["Crit.AffectAbovePercent", "Crit.AffectsAbovePercent"] {
+                crit.affects_above_percent =
+                    section.read_phobos_double(key, crit.affects_above_percent);
+            }
+            crit.suppress_when_intercepted = section.read_phobos_nullable_bool(
+                "Crit.SuppressWhenIntercepted",
+                crit.suppress_when_intercepted,
+            );
+            crit.return_warhead_apply_chance_per_target = section.read_phobos_nullable_bool(
+                "ReturnWarhead.ApplyChancePerTarget",
+                crit.return_warhead_apply_chance_per_target,
+            );
+            crit
+        })
     }
 
     pub fn chance(&self) -> f64 {

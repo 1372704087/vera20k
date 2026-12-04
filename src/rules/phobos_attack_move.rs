@@ -75,28 +75,30 @@ impl PhobosAttackMove {
     /// The two `Nullable<bool>` type keys. `None` stays "unset" so the
     /// consumer can see the `[General]` fallback.
     pub fn from_section(section: &IniSection) -> Self {
-        let mut approach_target_stop_when_in_range =
-            section.read_phobos_nullable_bool("AttackMove.StopWhenTargetAcquired", None);
-        approach_target_stop_when_in_range = section.read_phobos_nullable_bool(
-            "ApproachTarget.StopWhenInRange",
-            approach_target_stop_when_in_range,
-        );
-        let mut approach_target_pursuit_target =
-            section.read_bool("AttackMove.PursuitTarget", false);
-        approach_target_pursuit_target = section.read_bool(
-            "ApproachTarget.PursuitTarget",
-            approach_target_pursuit_target,
-        );
-        Self {
-            aggressive: section.read_phobos_nullable_bool("AttackMove.Aggressive", None),
-            update_target: section.read_phobos_nullable_bool("AttackMove.UpdateTarget", None),
-            follow: section.read_bool("AttackMove.Follow", false),
-            follow_include_air: section.read_bool("AttackMove.Follow.IncludeAir", false),
-            follow_if_mind_control_is_full: section
-                .read_bool("AttackMove.Follow.IfMindControlIsFull", false),
-            approach_target_stop_when_in_range,
-            approach_target_pursuit_target,
-        }
+        crate::rules::phobos_switch::phobos_read(|| {
+            let mut approach_target_stop_when_in_range =
+                section.read_phobos_nullable_bool("AttackMove.StopWhenTargetAcquired", None);
+            approach_target_stop_when_in_range = section.read_phobos_nullable_bool(
+                "ApproachTarget.StopWhenInRange",
+                approach_target_stop_when_in_range,
+            );
+            let mut approach_target_pursuit_target =
+                section.read_bool("AttackMove.PursuitTarget", false);
+            approach_target_pursuit_target = section.read_bool(
+                "ApproachTarget.PursuitTarget",
+                approach_target_pursuit_target,
+            );
+            Self {
+                aggressive: section.read_phobos_nullable_bool("AttackMove.Aggressive", None),
+                update_target: section.read_phobos_nullable_bool("AttackMove.UpdateTarget", None),
+                follow: section.read_bool("AttackMove.Follow", false),
+                follow_include_air: section.read_bool("AttackMove.Follow.IncludeAir", false),
+                follow_if_mind_control_is_full: section
+                    .read_bool("AttackMove.Follow.IfMindControlIsFull", false),
+                approach_target_stop_when_in_range,
+                approach_target_pursuit_target,
+            }
+        })
     }
 
     /// `AttackMove_Aggressive.Get(RulesExt::Global()->AttackMove_Aggressive)`

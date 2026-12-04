@@ -33,6 +33,16 @@ turns the game-wide switch on.
 > behavior and key-only activation. Residual: no Walk movement wake pass exists,
 > so `WalkLocomotorMakesWake=yes` and a type `MakesWake=yes` on a walker remain
 > dormant, as recorded in `phobos-makes-wake.md`.
+>
+> **P1c harvester guard update (2026-12-04).** `PhobosHarvesterGuard::from_section`
+> now opens a `phobos_read` scope, so `Harvester.CanGuardArea` and
+> `Harvester.CanGuardArea.RequireTarget` alone turn the switch on. The merge had
+> also dropped the consumer: `evaluate_foot_area_guard` no longer checked the
+> key before its stock `Queue(Harvest, 0)`. The gate is restored with the native
+> split (`0x4D6D34`): a human-owned Unit harvester whose type sets the key keeps
+> Area Guard, and `RequireTarget` keeps it only when the Area Guard threat scan
+> finds a target. `phobos_harvester_guard_tests` covers key-only activation,
+> no-threat fallback and the retail positive arm.
 
 ## Result
 
@@ -145,11 +155,11 @@ but not recorded; the gate still runs if another family's key or
 | Attack move | 4 in `sim/mission` | No | `AttackMove.*` read in `src/rules/phobos_attack_move.rs:85-96`; gate `src/sim/mission/mega_mission.rs:419` |
 | Powered kill | 1 in `sim/spawn_manager.rs` | No | `Powered.KillSpawns` read with `read_bool` at `src/rules/object_type.rs:1030`; gate `src/sim/spawn_manager.rs:887` |
 | Laser trail | presentation/sim trail | No | `LaserTrail.Types` read with `read_string_with` at `src/rules/phobos_laser_trail.rs:196` |
-| Simple deployer pathfinding | 3 in `sim/unit_simple_deploy` | No | `IsSimpleDeployer.ConsiderPathfinding` read with `read_ares_bool` at `src/rules/phobos_deploy.rs:67`; `DisallowedLandTypes` at `:69` |
+| Simple deployer pathfinding | 3 in `sim/unit_simple_deploy` | Yes (`Deploy.*`, `IsSimpleDeployer.*`) | P1, `6b1963ec0c`; `phobos_deploy_gates_tests` covers key-only activation |
 | Fly no wobbles | presentation | No | key read at `src/rules/object_type/reader.rs:305` and `ruleset/loading.rs:1642`; gate `src/app/presentation/instances/units.rs:480` |
 | Interceptor / bullet interception | 12 in `sim/world/techno_ai*` | No | `phobos_interceptor` has no `phobos_read` |
-| Sinking / wake | 2 in `sim/world` | No | `SinkSpeed`, `Wake` readers in `phobos_*` modules without a scope |
-| Harvester skip / guard | 2 in `sim/miner` | No | `phobos_harvester_guard` has no scope |
+| Sinking / wake | 2 in `sim/world` | Yes (`SinkSpeed`, `Sinkable.SquidGrab`, `DestroyAnim.Random`, `Wake.*`, `MakesWake`) | P1b, `a2b416d5b8` |
+| Harvester skip / guard | 2 in `sim/miner` | Yes (`Harvester.CanGuardArea*`) | `PhobosHarvesterGuard::from_section` has a `phobos_read` scope; P1c |
 | Bunker | 1 in `sim/docking/building_dock` | No (the second gate there is unit repair, covered) | bunker keys read in `phobos_*` modules without a scope |
 | Capture / mind control | 3 in `sim/capture_manager` | No | `phobos_*` readers without a scope |
 | Production placement / voice | 3 in `sim/production` | No | `VoiceCreated` and placement keys read without a scope |

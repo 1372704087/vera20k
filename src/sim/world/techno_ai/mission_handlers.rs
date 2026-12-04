@@ -2936,11 +2936,45 @@ pub(super) fn evaluate_foot_area_guard(
         &sim.ext_modules,
         id,
     );
-    if sim
-        .substrate
-        .entities
-        .get(id)
-        .is_some_and(|entity| entity.category() == EntityCategory::Unit && entity.is_harvester())
+    // Phobos `FootClass_MissionAreaGuard_Miner @ 0x4D6D34`
+    // (`Ext/Unit/Hooks.Harvester.cpp:71-90`): a human-owned Unit harvester
+    // whose type sets `Harvester.CanGuardArea` jumps past the stock Harvest
+    // switch; `RequireTarget` asks `TargetAndEstimateDamage(Location,
+    // ThreatType::Area)`, the Area Guard threat scan, first.
+    let keep_area_guard = {
+        let key = sim.substrate.entities.get(id).is_some_and(|entity| {
+            // The hook sits inside the stock harvester arm: only a Unit whose
+            // type is `Harvester=` reaches it (`0x4D6D24`, `0x4D6D2C`).
+            entity.category() == EntityCategory::Unit
+                && entity.is_harvester()
+                && sim.owner_is_human(entity.owner())
+                && sim
+                    .object_type(entity.type_ref(), rules)
+                    .is_some_and(|object| object.phobos_harvester_guard.can_guard_area)
+        });
+        let require_target = sim.substrate.entities.get(id).is_some_and(|entity| {
+            sim.object_type(entity.type_ref(), rules)
+                .is_some_and(|object| object.phobos_harvester_guard.require_target)
+        });
+        let location = sim.substrate.entities.get(id).map(|entity| {
+            let coord =
+                crate::sim::movement::ground_pose::object_location(entity, sim.resolved_terrain());
+            [coord.x, coord.y, coord.z]
+        });
+        key && (!require_target
+            || super::target_scan::scan(
+                sim,
+                id,
+                rules,
+                crate::sim::combat::ScanMission::AreaGuard,
+                ctx,
+                location,
+            ))
+    };
+    if !keep_area_guard
+        && sim.substrate.entities.get(id).is_some_and(|entity| {
+            entity.category() == EntityCategory::Unit && entity.is_harvester()
+        })
     {
         // Foot4D6D34..4D6D68: Queue(Harvest,0), unconditional Commence,
         // then Scenario RandomRanged(1,10)+1. Commence is deliberately not

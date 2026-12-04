@@ -28,10 +28,10 @@ pub struct PhobosHarvesterGuard {
 
 impl PhobosHarvesterGuard {
     pub fn from_section(section: &IniSection) -> Self {
-        Self {
+        crate::rules::phobos_switch::phobos_read(|| Self {
             // `Valueable<bool>`: an absent or invalid value keeps `false`.
             can_guard_area: section.read_ares_bool("Harvester.CanGuardArea", false),
             require_target: section.read_ares_bool("Harvester.CanGuardArea.RequireTarget", false),
-        }
+        })
     }
 }

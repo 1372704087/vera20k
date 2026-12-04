@@ -121,17 +121,17 @@ fn require_target_keeps_area_guard_with_a_threat_on_retail_rules() {
         return;
     };
     let rules = retail.rules;
-    let mut sim = Simulation::new();
-    crate::sim::arena_fixture::flat_ground(&mut sim, &rules);
-    for (name, side, human) in [("Americans", 0, true), ("Russians", 1, false)] {
-        let id = sim.intern(name);
-        sim.houses
-            .register(HouseState::new(id, side, None, human, 0, 10));
-    }
-    sim.spawn_object("HTNK", "Russians", 12, 10, 0, &rules)
-        .expect("HTNK spawns");
+    let mut sim = crate::sim::arena_fixture::rival_arena_with_size(&rules, 1, 64);
+    crate::sim::world::intern_rule_type_ids(&mut sim.interner, &rules);
+    sim.resolve_type_handles(&rules);
+    let enemy = sim
+        .spawn_object("HTNK", "Russians", 12, 10, 64, &rules)
+        .expect("enemy HTNK spawns");
+    // A campaign-mode human scanner acquires only what it owns or has
+    // discovered (`Evaluate_Candidate 0x006F81BE..0x006F81F4`).
+    crate::sim::arena_fixture::discover(&mut sim, enemy);
     let miner = sim
-        .spawn_object("MTNK", "Americans", 10, 10, 0, &rules)
+        .spawn_object("MTNK", "Americans", 10, 10, 64, &rules)
         .expect("MTNK spawns");
     area_guard(&mut sim, miner);
     crate::sim::world::dispatch_foot_mission(&mut sim, miner, &rules, &mut ObjectAiCtx::default())

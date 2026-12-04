@@ -73,6 +73,14 @@ fn feature_keys_alone_turn_phobos_on() {
             "ShipLocomotionClassMakesWake",
             "[AudioVisual]\nShipLocomotionClassMakesWake=yes\n",
         ),
+        (
+            "Harvester.CanGuardArea",
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nHarvester.CanGuardArea=yes\n",
+        ),
+        (
+            "Harvester.CanGuardArea.RequireTarget",
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nHarvester.CanGuardArea.RequireTarget=yes\n",
+        ),
     ] {
         assert!(rules(text).phobos(), "{key} turns Phobos on");
     }

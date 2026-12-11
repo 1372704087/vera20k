@@ -291,22 +291,26 @@ const ON_PARACHUTED: (&str, &[&str]) = ("ObjectFallState", &["on_parachuted"]);
 // gather animation it played. Empty lists are zero bytes and need no fill.
 const PHOBOS_ORE_GATHERING: u32 = 0x9991_E97E;
 const PROCESSED_TYPE_ORE_GATHERING: (&str, &[&str]) = ("ProcessedType", &["ore_gathering"]);
-// Phobos' crate improvements keep four `[CrateRules]` values on `CrateRules`:
-// whether `FreeMCV` was written, `CrateOnlyOnLand`, `UnitCrateVehicleCap` and
-// `FreeMCV.CreditsThreshold`. No earlier writer stored them, so older worlds
-// convert with the Phobos constructor values: absent, off, 50 and 1500.
-const PHOBOS_CRATE_IMPROVEMENTS: u32 = 0xA0BB_A6FD;
+// Phobos' crate improvements keep five `[CrateRules]` values on `CrateRules`:
+// whether `FreeMCV` was written, `CrateOnlyOnLand`, `UnitCrateVehicleCap`,
+// `HealBaseNoScatter` and `FreeMCV.CreditsThreshold`. No earlier writer stored
+// them, so older worlds convert with the Phobos constructor values: absent, off,
+// 50, absent (true under Phobos) and 1500.
+const PHOBOS_HEAL_BASE_NO_SCATTER: u32 = 0xE73C_0D54;
 const CRATE_RULES_FIELDS: (&str, &[&str]) = (
     "CrateRules",
     &[
         "free_mcv_present",
         "crate_only_on_land",
         "unit_crate_vehicle_cap",
+        "heal_base_no_scatter",
         "free_mcv_credits_threshold",
     ],
 );
 /// `UnitCrateVehicleCap=`'s Phobos default, 50.
 const VEHICLE_CAP_FIFTY: &[u8] = &[50, 0, 0, 0];
+/// An absent `HealBaseNoScatter`: `Option::None`, which plays as true.
+const HEAL_BASE_NO_SCATTER_ABSENT: &[u8] = &[0];
 /// `FreeMCV.CreditsThreshold=`'s Phobos default, 1500.
 const CREDITS_THRESHOLD_1500: &[u8] = &[0xDC, 0x05, 0, 0];
 
@@ -357,7 +361,7 @@ pub fn supports(header: &GameSnapshotHeader) -> bool {
         && previous_layout(header.layout).is_some()
         && header.compatibility().matches_build()
         && SNAPSHOT_ENVELOPE_VERSION == MIGRATION_ENVELOPE_VERSION
-        && snapshot_layout() == PHOBOS_CRATE_IMPROVEMENTS
+        && snapshot_layout() == PHOBOS_HEAL_BASE_NO_SCATTER
 }
 
 pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout> {
@@ -2445,6 +2449,11 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
             ("CrateRules", "unit_crate_vehicle_cap", VEHICLE_CAP_FIFTY),
             (
                 "CrateRules",
+                "heal_base_no_scatter",
+                HEAL_BASE_NO_SCATTER_ABSENT,
+            ),
+            (
+                "CrateRules",
                 "free_mcv_credits_threshold",
                 CREDITS_THRESHOLD_1500,
             ),
@@ -2546,7 +2555,7 @@ pub fn migrate(bytes: &mut Vec<u8>) -> Result<(), MigrationError> {
     crate::sim::game_entity::clear_legacy_slave_manager_decode();
     let target = snapshot_layout();
     if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
-        || target != PHOBOS_CRATE_IMPROVEMENTS
+        || target != PHOBOS_HEAL_BASE_NO_SCATTER
     {
         return Err(MigrationError::UnsupportedTarget(target));
     }
@@ -2705,7 +2714,7 @@ pub fn migrate_named(mut bytes: Vec<u8>, description: &str) -> Result<Vec<u8>, M
         let preamble = GameSnapshot::read_preamble(&bytes)?;
         GameSnapshot::validate_version(preamble.envelope_version)?;
         if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
-            || snapshot_layout() != PHOBOS_CRATE_IMPROVEMENTS
+            || snapshot_layout() != PHOBOS_HEAL_BASE_NO_SCATTER
         {
             return Err(MigrationError::UnsupportedTarget(snapshot_layout()));
         }
@@ -2810,7 +2819,7 @@ mod tests {
 
     #[test]
     fn the_current_writer_layout_is_the_audited_migration_target() {
-        assert_eq!(snapshot_layout(), PHOBOS_CRATE_IMPROVEMENTS);
+        assert_eq!(snapshot_layout(), PHOBOS_HEAL_BASE_NO_SCATTER);
     }
 
     #[test]
@@ -3012,8 +3021,9 @@ mod tests {
         assert_eq!(decoded, empty);
     }
 
-    /// The ore-gathering writer lacks only the four Phobos crate-rule values,
-    /// and converts them with the constructor defaults: absent, off, 50, 1500.
+    /// The ore-gathering writer lacks only the five Phobos crate-rule values,
+    /// and converts them with the constructor defaults: absent, off, 50,
+    /// absent and 1500.
     #[test]
     fn the_ore_gathering_writer_lacks_only_the_crate_rules_improvements() {
         let previous = previous_layout(PHOBOS_ORE_GATHERING).unwrap();
@@ -3028,11 +3038,16 @@ mod tests {
             save_codec::serialize(&1500i32).unwrap(),
             CREDITS_THRESHOLD_1500
         );
+        assert_eq!(
+            save_codec::serialize(&Option::<bool>::None).unwrap(),
+            HEAL_BASE_NO_SCATTER_ABSENT
+        );
 
         let mut current = crate::rules::crate_rules::CrateRules::default();
         current.free_mcv_present = true;
         current.crate_only_on_land = true;
         current.unit_crate_vehicle_cap = 7;
+        current.heal_base_no_scatter = Some(true);
         current.free_mcv_credits_threshold = 9;
         let older = save_codec::serialize_previous(&current, &previous).unwrap();
         let mut missing = Vec::new();
@@ -3041,12 +3056,13 @@ mod tests {
         assert!(rest.is_empty());
         assert_eq!(
             missing.len(),
-            4,
-            "only the four crate-rule values are absent"
+            5,
+            "only the five crate-rule values are absent"
         );
         assert!(!decoded.free_mcv_present);
         assert!(!decoded.crate_only_on_land);
         assert_eq!(decoded.unit_crate_vehicle_cap, 50);
+        assert_eq!(decoded.heal_base_no_scatter, None);
         assert_eq!(decoded.free_mcv_credits_threshold, 1500);
     }
 
@@ -3609,7 +3625,7 @@ mod tests {
             let mut updated = original.to_vec();
             migrate(&mut updated).unwrap();
             let migrated = GameSnapshot::read_preamble(&updated).unwrap();
-            assert_eq!(migrated.layout, PHOBOS_CRATE_IMPROVEMENTS);
+            assert_eq!(migrated.layout, PHOBOS_HEAL_BASE_NO_SCATTER);
             GameSnapshot::load_with_resources(&updated).unwrap();
         });
     }
@@ -3701,7 +3717,7 @@ mod tests {
         let error = migrate(&mut bytes).unwrap_err();
         assert_eq!(bytes, original);
         if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
-            || snapshot_layout() != PHOBOS_CRATE_IMPROVEMENTS
+            || snapshot_layout() != PHOBOS_HEAL_BASE_NO_SCATTER
         {
             assert!(matches!(error, MigrationError::UnsupportedTarget(_)));
             return;

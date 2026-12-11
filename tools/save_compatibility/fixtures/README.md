@@ -72,7 +72,7 @@ and executes the saved command before it accepts the fixture.
 | `per-factory-5b310138a.sav` | `5b310138a` (experimental per-factory production queues) | `skirmish` |
 | `phobos-falling-damage-868d0ea91.sav` | `868d0ea91` (Phobos custom falling damage, PR #6031) | `skirmish` |
 | `phobos-ore-gathering-b60ed8ef4.sav` | `b60ed8ef4` (Phobos custom harvester gather animations, PR #6054) | `skirmish` |
-| `phobos-heal-base-no-scatter-ad76909e5.sav` | `ad76909e5` (Phobos crate improvements with `HealBaseNoScatter`) | `skirmish` |
+| `phobos-heal-base-no-scatter.sav` | `e186c919c9` (Phobos crate improvements with `HealBaseNoScatter`) | `skirmish` |
 
 The Kratos writer revision is in PR #5080. In a fresh clone, fetch it with
 `git fetch origin pull/5080/head` before checking out `bc55c35e7`. The Wasm

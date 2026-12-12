@@ -12,7 +12,8 @@ use crate::util::time::{Duration, Instant};
 
 /// The colours a theme draws its rows in: the panel's header, labels, values,
 /// the hot spots on the Most CPU row, the three loads a core bar takes, the
-/// empty part of a bar and the GPU's bar.
+/// empty part of a track or bar (and how solid it is), the GPU's track and
+/// the hairlines between the card's sections.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Palette {
     pub(super) header: [u8; 3],
@@ -23,15 +24,16 @@ pub(super) struct Palette {
     pub(super) bar_low: [u8; 3],
     pub(super) bar_mid: [u8; 3],
     pub(super) bar_high: [u8; 3],
-    pub(super) track: [u8; 3],
+    pub(super) track: [u8; 4],
     pub(super) gpu: [u8; 3],
+    pub(super) rule: [u8; 4],
 }
 
-/// The glass theme: the light text and the six hot spots of the panel's
-/// coloured card.
+/// The glass theme: the light text, the six hot spots and the faint
+/// translucent tracks of the panel's coloured card.
 pub(super) const GLASS: Palette = Palette {
     header: [244, 247, 255],
-    label: [210, 222, 255],
+    label: [206, 220, 255],
     value: [244, 247, 255],
     areas: [
         [106, 168, 255],
@@ -44,8 +46,9 @@ pub(super) const GLASS: Palette = Palette {
     bar_low: [79, 195, 255],
     bar_mid: [183, 155, 255],
     bar_high: [255, 107, 95],
-    track: [70, 84, 150],
+    track: [176, 196, 255, 56],
     gpu: [63, 214, 198],
+    rule: [255, 255, 255, 40],
 };
 
 /// The native theme: the plain grey card, where only an overloaded core
@@ -65,8 +68,9 @@ pub(super) const NATIVE: Palette = Palette {
     bar_low: [190, 196, 208],
     bar_mid: [255, 209, 102],
     bar_high: [255, 107, 95],
-    track: [58, 62, 72],
+    track: [58, 62, 72, 255],
     gpu: [190, 196, 208],
+    rule: [58, 62, 72, 255],
 };
 
 /// A core bar turns violet from this load and red from the overload one, in
@@ -291,108 +295,168 @@ fn most_cpu(
     areas
 }
 
-/// One stretch of a row: text in a color, one bar per core, or the GPU's
-/// bar.
+/// One of the panel's rows, as the card's sections lay them out.
+#[derive(Debug, PartialEq)]
+pub(super) enum Row {
+    /// The frame's rates: the FPS figure at the card's left, its unit beside
+    /// it, and the frame's other readings at the card's right.
+    Rates {
+        fps: String,
+        unit: String,
+        readings: Vec<Part>,
+    },
+    /// A label, and the hot spots that took the most of the last second:
+    /// three to a line, each with its share's track under its reading.
+    Spots { label: String, spots: Vec<Spot> },
+    /// A label, one bar per core, and the loads' average at the card's right.
+    Cores {
+        label: String,
+        loads: Vec<f32>,
+        summary: String,
+    },
+    /// A label and its readings on one line.
+    Line { label: String, parts: Vec<Part> },
+    /// A label, one track across the card and its reading at the right end.
+    Gauge {
+        label: String,
+        load: f32,
+        color: [u8; 3],
+        reading: String,
+    },
+}
+
+impl Row {
+    /// The label the row draws in the card's label column, when it has one.
+    pub(super) fn label(&self) -> Option<&str> {
+        match self {
+            Row::Rates { .. } => None,
+            Row::Spots { label, .. }
+            | Row::Cores { label, .. }
+            | Row::Line { label, .. }
+            | Row::Gauge { label, .. } => Some(label),
+        }
+    }
+}
+
+/// A hot spot on the Most CPU section: the area, its share of the last
+/// second, the colour it draws in and how full its track is.
+#[derive(Debug, PartialEq)]
+pub(super) struct Spot {
+    pub(super) name: String,
+    pub(super) value: String,
+    pub(super) color: [u8; 3],
+    pub(super) share: f32,
+}
+
+/// A stretch of a row's readings: text in a colour, or one bar per core.
 #[derive(Debug, PartialEq)]
 pub(super) enum Part {
     Text(String, [u8; 3]),
     /// One bar per core, in the load's colour.
     Bars(Vec<f32>),
-    /// The GPU's share of the time between frames, in the theme's own
-    /// colour.
-    Gpu(f32),
 }
 
-/// The panel's rows in the language in use ([`crate::i18n`]): rates and
-/// units, Most CPU, Cores and the GPU, each row only once it has something
-/// to say, and with `thread_rows` (the Thread Stats key) Threads and a
-/// match's Ticks. `compact` leaves the rates and units alone. The rows are
-/// drawn in `palette`.
-pub(super) fn rows(
-    shown: &Shown,
-    thread_rows: bool,
-    palette: &Palette,
-    compact: bool,
-) -> Vec<Vec<Part>> {
-    let mut rows = vec![vec![Part::Text(first_row(shown), palette.header)]];
+/// The hot spots the Most CPU section shows: two lines of three.
+pub(super) const SPOTS: usize = 6;
+
+/// The panel's rows in the language in use ([`crate::i18n`]): the rates, the
+/// hot spots, the cores, the GPU, and with `thread_rows` (the Thread Stats
+/// key) the Threads and a match's Ticks. `compact` leaves the rates alone.
+/// The rows are drawn in `palette`.
+pub(super) fn rows(shown: &Shown, thread_rows: bool, palette: &Palette, compact: bool) -> Vec<Row> {
+    let mut rows = vec![rates(shown, palette)];
     if compact {
         return rows;
     }
     if !shown.areas.is_empty() {
-        let mut row = vec![Part::Text(
-            format!("{}  ", tr("VERA:FpsPanelMostCpu")),
-            palette.label,
-        )];
-        // Each area is its own part, so the row shows them in the hot spots'
-        // colours and a row too wide drops the costliest-last ones whole.
-        for (rank, entry) in shown.areas.iter().enumerate() {
-            let separator = if rank == 0 { "" } else { DOT };
-            row.push(Part::Text(
-                format!("{separator}{}", area(entry)),
-                palette.areas[rank % palette.areas.len()],
-            ));
-        }
-        rows.push(row);
+        let spots = shown
+            .areas
+            .iter()
+            .take(SPOTS)
+            .enumerate()
+            .map(|(rank, &(key, percent))| Spot {
+                name: tr(key).to_owned(),
+                value: format!("{percent:.0}%"),
+                color: palette.areas[rank % palette.areas.len()],
+                share: (percent / 100.0).clamp(0.0, 1.0),
+            })
+            .collect();
+        rows.push(Row::Spots {
+            label: tr("VERA:FpsPanelMostCpu").to_owned(),
+            spots,
+        });
     }
     if let Some(loads) = shown.core_loads.as_ref().filter(|loads| !loads.is_empty()) {
         let average = format!("{:.0}", loads.iter().sum::<f32>() / loads.len() as f32);
-        let average = tr_fill("VERA:FpsPanelAverage", &[("percent", &average)]);
-        let mut row = vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelCores")), palette.label),
-            Part::Bars(loads.clone()),
-            Part::Text(format!("   {average}"), palette.value),
-        ];
+        let mut summary = tr_fill("VERA:FpsPanelAverage", &[("percent", &average)]);
         // Only when the system holds the game to fewer cores than it has.
         if let Some((allowed, total)) = shown
             .allowed_cores
             .filter(|(allowed, total)| allowed < total)
         {
-            let allowed = tr_fill(
+            let note = tr_fill(
                 "VERA:FpsPanelCoresAllowed",
                 &[
                     ("allowed", &allowed.to_string()),
                     ("total", &total.to_string()),
                 ],
             );
-            row.push(Part::Text(format!("{DOT}{allowed}"), palette.bar_mid));
+            summary.push_str(&format!("{DOT}{note}"));
         }
-        rows.push(row);
+        rows.push(Row::Cores {
+            label: tr("VERA:FpsPanelCores").to_owned(),
+            loads: loads.clone(),
+            summary,
+        });
     }
     // Which of the game's threads the cores' load is: a share of one core
     // each, so the rest of the threads together can pass 100.
     if let Some(threads) = shown.threads.filter(|_| thread_rows) {
         let load = |key, percent: f32| tr_fill(key, &[("percent", &format!("{percent:.0}"))]);
-        rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelThreads")), palette.label),
-            Part::Text(
-                format!(
-                    "{}{DOT}{}{DOT}{}",
-                    load("VERA:FpsPanelMainThread", threads.main),
-                    load("VERA:FpsPanelSimThread", threads.simulation),
-                    load("VERA:FpsPanelOtherThreads", threads.others),
+        rows.push(Row::Line {
+            label: tr("VERA:FpsPanelThreads").to_owned(),
+            parts: vec![
+                Part::Text(load("VERA:FpsPanelMainThread", threads.main), palette.value),
+                Part::Text(
+                    format!(
+                        "{DOT}{}",
+                        load("VERA:FpsPanelSimThread", threads.simulation)
+                    ),
+                    palette.value,
                 ),
-                palette.value,
-            ),
-        ]);
+                Part::Text(
+                    format!("{DOT}{}", load("VERA:FpsPanelOtherThreads", threads.others)),
+                    palette.value,
+                ),
+            ],
+        });
     }
     // Where a match's ticks ran, and how often the event loop turned.
     if let Some(rates) = shown.loop_rates.filter(|_| thread_rows) {
         let count = |key, rate: f32| tr_fill(key, &[("count", &thousands(rate.round() as usize))]);
-        rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelTicks")), palette.label),
-            Part::Text(
-                format!(
-                    "{}{DOT}{}{DOT}{}",
+        rows.push(Row::Line {
+            label: tr("VERA:FpsPanelTicks").to_owned(),
+            parts: vec![
+                Part::Text(
                     count("VERA:FpsPanelTicksMain", rates.main_ticks),
-                    count("VERA:FpsPanelTicksSim", rates.simulation_ticks),
-                    count("VERA:FpsPanelLoopTurns", rates.turns),
+                    palette.value,
                 ),
-                palette.value,
-            ),
-        ]);
+                Part::Text(
+                    format!(
+                        "{DOT}{}",
+                        count("VERA:FpsPanelTicksSim", rates.simulation_ticks)
+                    ),
+                    palette.value,
+                ),
+                Part::Text(
+                    format!("{DOT}{}", count("VERA:FpsPanelLoopTurns", rates.turns)),
+                    palette.value,
+                ),
+            ],
+        });
     }
-    // The GPU's busy share of the time between frames, under one bar like a
-    // core's, then its time per frame.
+    // The GPU's busy share of the time between frames, on one track across
+    // the card, then its time per frame at the track's right end.
     let frame_ms = Some(shown.frame_ms).filter(|ms| ms.is_finite() && *ms > 0.0);
     if let Some((gpu_ms, frame_ms)) = shown.gpu_ms.zip(frame_ms) {
         let load = (gpu_ms * 100.0 / frame_ms).min(100.0);
@@ -401,13 +465,48 @@ pub(super) fn rows(
             &[("percent", &format!("{load:.0}"))],
         );
         let time = tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(gpu_ms))]);
-        rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelGpu")), palette.label),
-            Part::Gpu(load),
-            Part::Text(format!("   {percent}{DOT}{time}"), palette.value),
-        ]);
+        rows.push(Row::Gauge {
+            label: tr("VERA:FpsPanelGpu").to_owned(),
+            load,
+            color: palette.gpu,
+            reading: format!("{percent}{DOT}{time}"),
+        });
     }
     rows
+}
+
+/// The card's header: the FPS figure and its unit, then the frame's other
+/// readings, the ones the header has figures for.
+fn rates(shown: &Shown, palette: &Palette) -> Row {
+    let frame_ms = shown.frame_ms;
+    let (fps, mut readings) = if frame_ms.is_finite() && frame_ms > 0.0 {
+        (
+            format!("{:.0}", 1000.0 / frame_ms),
+            vec![Part::Text(
+                tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(frame_ms))]),
+                palette.value,
+            )],
+        )
+    } else {
+        ("--".to_owned(), Vec::new())
+    };
+    if let Some(tps) = shown.tps {
+        readings.push(Part::Text(
+            tr_fill("VERA:FpsPanelSim", &[("tps", &format!("{tps:.0}"))]),
+            palette.value,
+        ));
+    }
+    if let Some(units) = shown.units {
+        readings.push(Part::Text(
+            tr_fill("VERA:FpsPanelUnits", &[("count", &thousands(units))]),
+            palette.value,
+        ));
+    }
+    Row::Rates {
+        fps,
+        unit: tr("VERA:FpsPanelFpsUnit").to_owned(),
+        readings,
+    }
 }
 
 /// The colour a bar's load draws in: the theme's low colour under half, its
@@ -431,38 +530,6 @@ fn milliseconds(ms: f32) -> String {
     }
 }
 
-fn first_row(shown: &Shown) -> String {
-    let frame_ms = shown.frame_ms;
-    let mut row = if frame_ms.is_finite() && frame_ms > 0.0 {
-        let fps = format!("{:.0}", 1000.0 / frame_ms);
-        format!(
-            "{}{DOT}{}",
-            tr_fill("VERA:FpsPanelFps", &[("fps", &fps)]),
-            tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(frame_ms))])
-        )
-    } else {
-        tr_fill("VERA:FpsPanelFps", &[("fps", &"--")])
-    };
-    if let Some(tps) = shown.tps {
-        let tps = format!("{tps:.0}");
-        let sim = tr_fill("VERA:FpsPanelSim", &[("tps", &tps)]);
-        row.push_str(&format!("{DOT}{sim}"));
-    }
-    if let Some(units) = shown.units {
-        let units = tr_fill("VERA:FpsPanelUnits", &[("count", &thousands(units))]);
-        row.push_str(&format!("{DOT}{units}"));
-    }
-    row
-}
-
-fn area(&(key, percent): &(&str, f32)) -> String {
-    let percent = format!("{percent:.0}");
-    tr_fill(
-        "VERA:FpsPanelArea",
-        &[("area", &tr(key)), ("percent", &percent)],
-    )
-}
-
 fn thousands(value: usize) -> String {
     let digits = value.to_string();
     let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
@@ -482,7 +549,29 @@ mod tests {
     fn text(part: &Part) -> &str {
         match part {
             Part::Text(text, _) => text,
-            Part::Bars(_) | Part::Gpu(_) => "",
+            Part::Bars(_) => "",
+        }
+    }
+
+    /// A row's readings as one string, for the rows that have them.
+    fn readings(row: &Row) -> String {
+        match row {
+            Row::Rates {
+                fps,
+                unit,
+                readings,
+            } => format!(
+                "{fps}{unit}|{}",
+                readings.iter().map(text).collect::<Vec<_>>().join("|")
+            ),
+            Row::Line { parts, .. } => parts.iter().map(text).collect::<Vec<_>>().join(""),
+            Row::Cores { summary, .. } => summary.clone(),
+            Row::Gauge { reading, .. } => reading.clone(),
+            Row::Spots { spots, .. } => spots
+                .iter()
+                .map(|spot| format!("{} {}", spot.name, spot.value))
+                .collect::<Vec<_>>()
+                .join("|"),
         }
     }
 
@@ -501,37 +590,75 @@ mod tests {
             ..Shown::default()
         };
         let rows = rows(&shown, false, &GLASS, false);
+        // The header leads with the rate, then the rest of the frame.
         assert_eq!(
-            text(&rows[0][0]),
-            "FPS 60  ·  17 ms  ·  Sim 30 TPS  ·  Units 12,345"
+            rows[0],
+            Row::Rates {
+                fps: "60".to_owned(),
+                unit: "FPS".to_owned(),
+                readings: vec![
+                    Part::Text("17 ms".to_owned(), GLASS.value),
+                    Part::Text("Sim 30 TPS".to_owned(), GLASS.value),
+                    Part::Text("Units 12,345".to_owned(), GLASS.value),
+                ],
+            }
         );
-        // Each area is a part of its own, in the hot spots' colours.
-        assert_eq!(rows[1][1], Part::Text("Movement 38%".to_owned(), GLASS.areas[0]));
+        // One hot spot per area, in the hot spots' colours, its track as
+        // full as its share.
         assert_eq!(
-            rows[1][2],
-            Part::Text(format!("{DOT}Draw world 27%"), GLASS.areas[1])
+            rows[1],
+            Row::Spots {
+                label: "CPU".to_owned(),
+                spots: vec![
+                    Spot {
+                        name: "Movement".to_owned(),
+                        value: "38%".to_owned(),
+                        color: GLASS.areas[0],
+                        share: 0.384,
+                    },
+                    Spot {
+                        name: "Draw world".to_owned(),
+                        value: "27%".to_owned(),
+                        color: GLASS.areas[1],
+                        share: 0.27,
+                    },
+                    Spot {
+                        name: "Vision".to_owned(),
+                        value: "11%".to_owned(),
+                        color: GLASS.areas[2],
+                        share: 0.11,
+                    },
+                ],
+            }
         );
         assert_eq!(
-            rows[1][3],
-            Part::Text(format!("{DOT}Vision 11%"), GLASS.areas[2])
+            rows[2],
+            Row::Cores {
+                label: "Cores".to_owned(),
+                loads: vec![90.0, 10.0],
+                summary: "avg 50%".to_owned(),
+            }
         );
-        assert_eq!(rows[2][1], Part::Bars(vec![90.0, 10.0]));
-        assert_eq!(text(&rows[2][2]), "   avg 50%");
         assert_eq!(rows.len(), 3);
-        // The compact panel shows the rates and units alone.
+        // The compact panel shows the header alone.
         let compact = super::rows(&shown, false, &GLASS, true);
         assert_eq!(compact.len(), 1);
         assert_eq!(compact[0], rows[0]);
         // Shell screens: no match figures, no measured areas or cores yet.
-        let shell = rows_of(Shown {
-            frame_ms: 4.0,
-            ..Shown::default()
-        });
-        assert_eq!(shell, ["FPS 250  ·  4.0 ms"]);
+        let shell = super::rows(
+            &Shown {
+                frame_ms: 4.0,
+                ..Shown::default()
+            },
+            false,
+            &GLASS,
+            false,
+        );
+        assert_eq!(readings(&shell[0]), "250FPS|4.0 ms");
     }
 
     #[test]
-    fn the_gpu_row_reads_the_gpus_share_of_the_time_between_frames() {
+    fn the_gpu_row_is_one_track_across_the_card() {
         let gpu = |gpu_ms, frame_ms| {
             rows(
                 &Shown {
@@ -546,20 +673,35 @@ mod tests {
             .pop()
             .expect("a first row")
         };
-        let row = gpu(5.0, 20.0);
-        assert_eq!(text(&row[0]), "GPU  ");
-        assert_eq!(row[1], Part::Gpu(25.0));
-        assert_eq!(text(&row[2]), "   25%  ·  5.0 ms");
-        // A GPU-bound frame fills the bar, and no frame rate yet means no row.
-        assert_eq!(gpu(30.0, 20.0)[1], Part::Gpu(100.0));
-        assert_eq!(gpu(5.0, f32::NAN).len(), 1);
+        assert_eq!(
+            gpu(5.0, 20.0),
+            Row::Gauge {
+                label: "GPU".to_owned(),
+                load: 25.0,
+                color: GLASS.gpu,
+                reading: "25%  ·  5.0 ms".to_owned(),
+            }
+        );
+        // A GPU-bound frame fills the track, and no frame rate yet means no
+        // GPU row.
+        let Row::Gauge { load, .. } = gpu(30.0, 20.0) else {
+            panic!("the GPU row is a gauge");
+        };
+        assert_eq!(load, 100.0);
+        assert!(!matches!(gpu(5.0, f32::NAN), Row::Gauge { .. }));
     }
 
-    /// The rows' text with the thread rows on.
+    /// Every row's text with the thread rows on.
     fn rows_of(shown: Shown) -> Vec<String> {
         rows(&shown, true, &GLASS, false)
             .iter()
-            .map(|row| row.iter().map(text).collect())
+            .map(|row| {
+                let label = row
+                    .label()
+                    .map(|label| format!("{label}:  "))
+                    .unwrap_or_default();
+                format!("{label}{}", readings(row))
+            })
             .collect()
     }
 
@@ -587,9 +729,12 @@ mod tests {
             }),
             ..Shown::default()
         });
-        assert_eq!(rows[0], "FPS --  ·  Sim 30 TPS");
-        assert!(rows[1].starts_with("Most CPU:  Commands in 1%  ·  Commands 1%"));
-        assert_eq!(rows[2], "Cores     avg 40%  ·  1 of 2 allowed");
+        assert_eq!(rows[0], "--FPS|Sim 30 TPS");
+        assert_eq!(
+            rows[1],
+            "CPU:  Commands in 1%|Commands 1%|Triggers 1%|Shroud 1%|Lighting 1%|Ore growth 1%"
+        );
+        assert_eq!(rows[2], "Cores:  avg 40%  ·  1 of 2 allowed");
         assert_eq!(rows.len(), 5);
         for text in &rows {
             assert!(!text.contains("MISSING:"), "{text}");
@@ -625,14 +770,14 @@ mod tests {
         };
         assert_eq!(super::rows(&shown, false, &GLASS, false).len(), 2);
         let rows = rows_of(shown);
-        assert_eq!(rows[1], "Cores     avg 55%  ·  1 of 8 allowed");
+        assert_eq!(rows[1], "Cores:  avg 55%  ·  1 of 8 allowed");
         assert_eq!(
             rows[2],
-            "Threads  Main 97%  ·  Simulation 0%  ·  Others 112%"
+            "Threads:  Main 97%  ·  Simulation 0%  ·  Others 112%"
         );
         assert_eq!(
             rows[3],
-            "Ticks  14 on main  ·  0 on simulation  ·  1,240 loop turns"
+            "Ticks:  14 on main  ·  0 on simulation  ·  1,240 loop turns"
         );
         // Every core allowed: nothing to say. A pacer that started over: no row.
         let rows = rows_of(Shown {
@@ -644,7 +789,7 @@ mod tests {
                 .and_then(|counts| loop_rates(Duration::from_secs(1), counts)),
             ..Shown::default()
         });
-        assert_eq!(rows, ["FPS 20  ·  50 ms", "Cores     avg 55%"]);
+        assert_eq!(rows, ["20FPS|50 ms", "Cores:  avg 55%"]);
     }
 
     #[test]
@@ -669,7 +814,18 @@ mod tests {
                 ("VERA:CpuDrawOther", 2.0)
             ]
         );
-        let labels: Vec<_> = areas.iter().map(area).collect();
+        let shown = Shown {
+            frame_ms: 20.0,
+            areas,
+            ..Shown::default()
+        };
+        let Row::Spots { spots, .. } = &rows(&shown, false, &GLASS, false)[1] else {
+            panic!("the hot spots are their own section");
+        };
+        let labels: Vec<_> = spots
+            .iter()
+            .map(|spot| format!("{} {}", spot.name, spot.value))
+            .collect();
         assert_eq!(
             labels,
             [

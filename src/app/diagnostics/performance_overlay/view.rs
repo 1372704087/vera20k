@@ -85,10 +85,11 @@ impl PanelView {
         text: &str,
         color: [u8; 3],
         fit: Fit,
+        scale: f32,
     ) {
         let draw = NodeDraw {
             position: Some(at),
-            text_scale: Some(self.scale),
+            text_scale: Some(self.scale * scale),
             fit,
             ..Default::default()
         };

@@ -32,34 +32,53 @@ use crate::render::bit_font::BitFont;
 use crate::render::frame_readback::{AsyncTextureReadback, PendingTextureReadback};
 use crate::render::gpu::GpuContext;
 use crate::render::hud_paint::Material;
+use crate::render::text_engine::Fit;
 
 use super::state::FrameTimer;
 pub use panel::MatchSample;
-use panel::{DOT, NATIVE, Palette, Part, PanelStats};
+use panel::{Palette, PanelStats, Part, Row};
 use view::PanelView;
 
 /// The gap between the panel and the battlefield's or window's top and left
 /// edges, and below it to the match's messages, in font pixels.
 pub const EDGE: f32 = 2.0;
-/// The card's inset from its text, in font pixels.
-const PAD_X: f32 = 6.0;
-const PAD_Y: f32 = 4.0;
+/// The card's inset from its edges, in font pixels.
+const PAD_X: f32 = 10.0;
+const PAD_Y: f32 = 8.0;
+/// The gap between two sections of the card, in font pixels.
+const ROW_GAP: f32 = 6.0;
+/// The gap between the label column and the content beside it.
+const LABEL_GAP: f32 = 10.0;
+/// The hot spots on the Most CPU section: three to a line.
+const SPOT_COLUMNS: usize = 3;
+/// The gap between two hot spot columns, and between a spot's name and its
+/// reading.
+const SPOT_GAP: f32 = 10.0;
+const SPOT_PAIR_GAP: f32 = 6.0;
+/// A track's thickness and its drop below the reading it belongs to.
+const TRACK: f32 = 3.0;
+const TRACK_DROP: f32 = 3.0;
+/// The card's header sets its FPS figure this many times the rows' size, with
+/// this gap before the unit beside it, before the readings after it and
+/// between those readings.
+const HERO: f32 = 2.0;
+const HERO_GAP: f32 = 5.0;
+const READING_GAP: f32 = 7.0;
+/// The gap a gauge keeps between its track and its reading, and the shortest
+/// track it draws.
+const GAUGE_READING_GAP: f32 = 10.0;
+const GAUGE_MIN: f32 = 40.0;
 /// The card's corner radius, in font pixels, for the full rows and for the
 /// compact row alone.
 const RADIUS: f32 = 10.0;
 const RADIUS_COMPACT: f32 = 9.0;
-/// The native card's colours: a near-black ground, a lighter rim and the
-/// hairlines between its sections.
+/// The native card's rim and ground: a near-black ground inside a lighter
+/// rim.
 const NATIVE_RIM: [u8; 4] = [84, 90, 104, 255];
 const NATIVE_GROUND: [u8; 4] = [16, 18, 24, 236];
-const NATIVE_RULE: [u8; 4] = [58, 62, 72, 255];
-/// The glass card's hairlines between sections, over its own picture.
-const GLASS_RULE: [u8; 4] = [255, 255, 255, 30];
-/// A core bar, in font pixels: its width, the gap to the next, its height and
-/// its drop below the row's text top.
-const BAR_WIDTH: f32 = 6.0;
-const BAR_GAP: f32 = 2.0;
-const BAR_HEIGHT: f32 = 12.0;
+/// A core bar, in font pixels: its width and the gap to the next.
+const BAR_WIDTH: f32 = 5.0;
+const BAR_GAP: f32 = 3.0;
 const BAR_DROP: f32 = 2.0;
 /// How long a bar takes to settle on a new load, in seconds: the share of
 /// the way it covers in that time.
@@ -475,7 +494,7 @@ impl PerformanceOverlay {
             radius: self.radius() * placement.scale,
             breath,
         };
-        let card = layout_rows(font, &mut rows, placement, &mut frame.view, style);
+        let card = draw_card(font, &mut rows, placement, &mut frame.view, style);
         if style.theme == PanelTheme::Glass {
             frame.glass.paint(
                 gpu,
@@ -487,10 +506,10 @@ impl PerformanceOverlay {
                 placement.scale,
                 time,
             );
-            frame.view.ground([card[0] as f32, card[1] as f32], [
-                card[2] as f32,
-                card[3] as f32,
-            ]);
+            frame.view.ground(
+                [card[0] as f32, card[1] as f32],
+                [card[2] as f32, card[3] as f32],
+            );
         }
         frame.message_top = if over_battlefield {
             placement.battlefield_rows(card[1] as f32 + card[3] as f32)
@@ -513,7 +532,7 @@ impl PerformanceOverlay {
     fn palette(&self) -> Palette {
         match self.theme {
             PanelTheme::Glass => panel::GLASS,
-            PanelTheme::Native => NATIVE,
+            PanelTheme::Native => panel::NATIVE,
         }
     }
 
@@ -742,150 +761,142 @@ struct CardStyle {
 /// Ease the bars of `rows` toward their fresh loads, `seconds` after the
 /// last draw. A bar part whose count changed takes the fresh loads as they
 /// are.
-fn ease_bars(rows: &mut [Vec<Part>], eased: &mut Vec<Vec<f32>>, seconds: f32) {
+fn ease_bars(rows: &mut [Row], eased: &mut Vec<Vec<f32>>, seconds: f32) {
     let step = 1.0 - (-seconds / BAR_SETTLE).exp();
-    let mut part = 0;
-    for row in rows.iter_mut() {
-        for entry in row.iter_mut() {
-            let Part::Bars(loads) = entry else {
-                continue;
-            };
-            if part >= eased.len() {
-                eased.push(Vec::new());
-            }
-            let shown = &mut eased[part];
-            if shown.len() != loads.len() {
-                *shown = loads.clone();
-            } else {
-                for (value, &target) in shown.iter_mut().zip(loads.iter()) {
-                    *value += (target - *value) * step;
-                }
-            }
-            loads.clear();
-            loads.extend_from_slice(shown);
-            part += 1;
+    eased.resize(rows.len(), Vec::new());
+    for (row, shown) in rows.iter_mut().zip(eased.iter_mut()) {
+        let Row::Cores { loads, .. } = row else {
+            shown.clear();
+            continue;
+        };
+        if shown.len() != loads.len() {
+            shown.clear();
+            shown.extend_from_slice(loads);
+            continue;
         }
+        if step > 0.0 {
+            for (value, &target) in shown.iter_mut().zip(loads.iter()) {
+                *value += (target - *value) * step;
+            }
+        }
+        loads.clear();
+        loads.extend_from_slice(shown);
     }
-    eased.truncate(part);
 }
 
-/// Lay `rows` out down from `placement.top` in reading order into `view`, on
-/// one card left-aligned at `placement.left`, and return the card's whole
-/// window rectangle `[x, y, width, height]`. A row too wide narrows as long
-/// translations do in VERA's boxes, and [`fit_row`] shortens it only past the
-/// tightest squeeze. The glass theme's card is its own picture, which the
-/// caller draws over the layout; the native one is rectangles and hairlines.
-fn layout_rows(
+/// Lay `rows` out into `view` as the card's sections: a header whose FPS
+/// figure leads, then a label column beside a content column of hot spots
+/// with tracks, a core strip, hairlines and one track across the card, and
+/// return the card's whole window rectangle `[x, y, width, height]`. A card
+/// too wide for `placement.max_width` squeezes its text as VERA's boxes do,
+/// then drops the ends of what still does not fit. The glass theme's card is
+/// its own picture, which the caller draws over the layout; the native one
+/// is rectangles and hairlines.
+fn draw_card(
     font: &BitFont,
-    rows: &mut [Vec<Part>],
+    rows: &mut [Row],
     placement: PanelPlacement,
     view: &mut PanelView,
     style: CardStyle,
 ) -> [u32; 4] {
     let scale = placement.scale;
-    let row_height = font.cell_height() + 2.0;
+    let cell = font.cell_height();
     let left = placement.left.round();
     let top = placement.top.round();
-    let max_width = placement.max_width / scale;
-    let text_max = (max_width - 2.0 * PAD_X).max(1.0);
+    let font_max = (placement.max_width / scale).max(1.0);
+    // A one-row card is the compact panel: it keeps the FPS figure at the
+    // row's own size instead of setting it up as the card's lead.
+    let hero = if rows.len() == 1 { 1.0 } else { HERO };
     view.begin(scale);
-    // Fit each row first: the card is only as wide as its widest row.
-    let mut fitted = Vec::with_capacity(rows.len());
-    for row in rows.iter_mut() {
-        let fit = font
-            .first_fit(|font| row_width(font, row) <= text_max)
-            .unwrap_or_else(|tightest| tightest);
-        let width = font.fitted(fit, |font| {
-            fit_row(font, row, text_max);
-            row_width(font, row)
-        });
-        fitted.push((fit, width));
-    }
-    let text_width = fitted.iter().map(|&(_, width)| width).fold(0.0, f32::max);
-    let card_width = ((text_width + 2.0 * PAD_X) * scale)
+    // The label column takes the widest label, when a row has one.
+    let labels = rows.iter().filter_map(Row::label);
+    let label = labels
+        .filter(|label| !label.is_empty())
+        .map(|label| font.text_width(label) as f32)
+        .fold(0.0, f32::max);
+    let label_width = if label > 0.0 { label + LABEL_GAP } else { 0.0 };
+    // Fit the card into the widest it may draw: squeeze the text, then drop
+    // the ends of a card that still does not fit.
+    let natural = |font: &BitFont| {
+        let content = rows
+            .iter()
+            .map(|row| content_width(font, row, hero))
+            .fold(0.0, f32::max);
+        2.0 * PAD_X + label_width + content
+    };
+    let fit = font
+        .first_fit(|font| natural(font) <= font_max)
+        .unwrap_or_else(|tightest| tightest);
+    let room = (font_max - 2.0 * PAD_X - label_width).max(1.0);
+    let content = font.fitted(fit, |font| {
+        for row in rows.iter_mut() {
+            shorten(font, row, room, hero);
+        }
+        rows.iter()
+            .map(|row| content_width(font, row, hero))
+            .fold(0.0, f32::max)
+    });
+    let card_width = ((2.0 * PAD_X + label_width + content) * scale)
         .min(placement.max_width)
         .max(1.0)
         .ceil();
-    let card_height = ((rows.len() as f32 * row_height + 2.0 * PAD_Y) * scale).ceil();
+    // The label and content columns, in window pixels.
+    let inner_left = left + PAD_X * scale;
+    let content_left = inner_left + label_width * scale;
+    let inner_right = left + card_width - PAD_X * scale;
+    let content_room = (inner_right - content_left).max(1.0);
+    let heights: Vec<f32> = rows.iter().map(|row| row_height(row, cell, hero)).collect();
+    let gaps = ROW_GAP * (rows.len() as f32 - 1.0).max(0.0);
+    let card_height = ((2.0 * PAD_Y + heights.iter().sum::<f32>() + gaps) * scale).ceil();
     let palette = match style.theme {
         PanelTheme::Glass => panel::GLASS,
-        PanelTheme::Native => NATIVE,
-    };
-    let rule = match style.theme {
-        PanelTheme::Glass => GLASS_RULE,
-        PanelTheme::Native => NATIVE_RULE,
+        PanelTheme::Native => panel::NATIVE,
     };
     if style.theme == PanelTheme::Native {
         // The rim and the ground inside it.
         view.solid_rgba([left, top], [card_width, card_height], NATIVE_RIM);
         view.solid_rgba(
             [left + scale, top + scale],
-            [(card_width - 2.0 * scale).max(0.0), (card_height - 2.0 * scale).max(0.0)],
+            [
+                (card_width - 2.0 * scale).max(0.0),
+                (card_height - 2.0 * scale).max(0.0),
+            ],
             NATIVE_GROUND,
         );
     }
-    // Hairlines sit on the row boundaries, inset from the card's sides.
-    for index in 1..rows.len() {
-        let y = top + (PAD_Y + index as f32 * row_height) * scale;
-        view.solid_rgba(
-            [left + 3.0 * scale, y],
-            [(card_width - 6.0 * scale).max(0.0), scale.max(1.0)],
-            rule,
-        );
-    }
-    for (index, row) in rows.iter().enumerate() {
-        let (fit, _) = fitted[index];
-        let text_top = top + (PAD_Y + index as f32 * row_height) * scale + scale;
+    let mut y = top + PAD_Y * scale;
+    for (index, (row, height)) in rows.iter().zip(&heights).enumerate() {
+        // A hairline closes the section above this one, inset from the card's
+        // sides.
+        if index > 0 {
+            let rule = y - (ROW_GAP / 2.0) * scale;
+            view.solid_rgba(
+                [inner_left, rule],
+                [(card_width - 2.0 * PAD_X * scale).max(0.0), scale.max(1.0)],
+                palette.rule,
+            );
+        }
         font.fitted(fit, |font| {
-            let mut x = left + PAD_X * scale;
-            for part in row.iter() {
-                match part {
-                    Part::Text(text, rgb) => {
-                        let width = font.text_width(text) as f32 * scale;
-                        let size = [width, font.cell_height() * scale];
-                        view.text([x, text_top], size, text, *rgb, fit);
-                        x += width;
-                    }
-                    Part::Bars(loads) => {
-                        for (bar, &load) in loads.iter().enumerate() {
-                            let bar_x = x + bar as f32 * (BAR_WIDTH + BAR_GAP) * scale;
-                            let size = [BAR_WIDTH * scale, BAR_HEIGHT * scale];
-                            view.solid([bar_x, text_top + BAR_DROP * scale], size, palette.track);
-                            let filled = (BAR_HEIGHT * load.clamp(0.0, 100.0) / 100.0)
-                                .round()
-                                .max(1.0);
-                            let color = panel::bar_color(&palette, load);
-                            let bar_top = text_top + (BAR_DROP + BAR_HEIGHT - filled) * scale;
-                            // An overloaded bar breathes in the glass theme.
-                            let breathing = style.theme == PanelTheme::Glass
-                                && load >= panel::BAR_BREATHING_LOAD;
-                            let alpha = if breathing {
-                                (255.0 * (0.55 + 0.45 * style.breath)).round() as u8
-                            } else {
-                                255
-                            };
-                            view.solid_rgba(
-                                [bar_x, bar_top],
-                                [size[0], filled * scale],
-                                [color[0], color[1], color[2], alpha],
-                            );
-                        }
-                        x += bars_width(loads.len()) * scale;
-                    }
-                    // The GPU's own bar, in the theme's GPU colour.
-                    Part::Gpu(load) => {
-                        let size = [BAR_WIDTH * scale, BAR_HEIGHT * scale];
-                        view.solid([x, text_top + BAR_DROP * scale], size, palette.track);
-                        let filled = (BAR_HEIGHT * load.clamp(0.0, 100.0) / 100.0)
-                            .round()
-                            .max(1.0);
-                        let bar_top = text_top + (BAR_DROP + BAR_HEIGHT - filled) * scale;
-                        view.solid([x, bar_top], [size[0], filled * scale], palette.gpu);
-                        x += bars_width(1) * scale;
-                    }
-                }
-            }
+            draw_row(
+                font,
+                row,
+                RowFrame {
+                    scale,
+                    cell,
+                    hero,
+                    left: inner_left,
+                    content_left,
+                    right: inner_right,
+                    room: content_room,
+                },
+                y,
+                *height * scale,
+                &palette,
+                style,
+                view,
+            )
         });
+        y += (*height + ROW_GAP) * scale;
     }
     [
         left.max(0.0) as u32,
@@ -895,15 +906,98 @@ fn layout_rows(
     ]
 }
 
-/// A row's width in font pixels.
-fn row_width(font: &BitFont, row: &[Part]) -> f32 {
-    row.iter()
-        .map(|part| match part {
-            Part::Text(text, _) => font.text_width(text) as f32,
-            Part::Bars(loads) => bars_width(loads.len()),
-            Part::Gpu(_) => bars_width(1),
+/// Where a row draws: the card's two columns in window pixels, its scale and
+/// its lead line's size in font pixels.
+#[derive(Clone, Copy)]
+struct RowFrame {
+    scale: f32,
+    cell: f32,
+    hero: f32,
+    left: f32,
+    content_left: f32,
+    right: f32,
+    room: f32,
+}
+
+/// The font pixels a row takes.
+fn row_height(row: &Row, cell: f32, hero: f32) -> f32 {
+    match row {
+        Row::Rates { .. } => cell * hero,
+        Row::Spots { spots, .. } => {
+            let lines = spots.len().div_ceil(SPOT_COLUMNS) as f32;
+            lines * (cell + TRACK_DROP + TRACK)
+        }
+        Row::Cores { .. } | Row::Line { .. } | Row::Gauge { .. } => cell,
+    }
+}
+
+/// The font pixels a row's content column needs.
+fn content_width(font: &BitFont, row: &Row, hero: f32) -> f32 {
+    match row {
+        Row::Rates {
+            fps,
+            unit,
+            readings,
+        } => {
+            let lead = font.text_width(fps) as f32 * hero + HERO_GAP + font.text_width(unit) as f32;
+            lead + readings_after(font, readings)
+        }
+        Row::Spots { spots, .. } => spots_width(font, spots),
+        Row::Cores { loads, summary, .. } => {
+            bars_width(loads.len()) + LABEL_GAP + font.text_width(summary) as f32
+        }
+        Row::Line { parts, .. } => parts_width(font, parts),
+        Row::Gauge { reading, .. } => {
+            font.text_width(reading) as f32 + GAUGE_READING_GAP + GAUGE_MIN
+        }
+    }
+}
+
+/// The font pixels the readings after the header's FPS figure take, with the
+/// gap between them and it.
+fn readings_after(font: &BitFont, readings: &[Part]) -> f32 {
+    if readings.is_empty() {
+        0.0
+    } else {
+        HERO_GAP + readings_width(font, readings)
+    }
+}
+
+/// The readings side by side with their gaps.
+fn readings_width(font: &BitFont, readings: &[Part]) -> f32 {
+    if readings.is_empty() {
+        return 0.0;
+    }
+    parts_width(font, readings) + (readings.len() - 1) as f32 * READING_GAP
+}
+
+fn parts_width(font: &BitFont, parts: &[Part]) -> f32 {
+    parts.iter().map(|part| part_width(font, part)).sum()
+}
+
+fn part_width(font: &BitFont, part: &Part) -> f32 {
+    match part {
+        Part::Text(text, _) => font.text_width(text) as f32,
+        Part::Bars(loads) => bars_width(loads.len()),
+    }
+}
+
+/// One hot spot's cell in font pixels: room for its name, a gap and its
+/// reading.
+fn spot_cell(font: &BitFont, spots: &[panel::Spot]) -> f32 {
+    spots
+        .iter()
+        .map(|spot| {
+            font.text_width(&spot.name) as f32 + SPOT_PAIR_GAP + font.text_width(&spot.value) as f32
         })
-        .sum()
+        .fold(0.0, f32::max)
+}
+
+/// The hot spots' grid in font pixels.
+fn spots_width(font: &BitFont, spots: &[panel::Spot]) -> f32 {
+    let cell = spot_cell(font, spots);
+    let columns = spots.len().min(SPOT_COLUMNS) as f32;
+    columns * cell + (columns - 1.0).max(0.0) * SPOT_GAP
 }
 
 /// `count` core bars side by side, in font pixels.
@@ -911,33 +1005,313 @@ fn bars_width(count: usize) -> f32 {
     (count as f32 * (BAR_WIDTH + BAR_GAP) - BAR_GAP).max(0.0)
 }
 
-/// Cut the end of a row wider than `max_width` font pixels: whole parts drop
-/// from its end, the least costly areas on the Most CPU row, then its last
-/// text drops whole entries, and only then loses characters behind an
-/// ellipsis.
-fn fit_row(font: &BitFont, row: &mut Vec<Part>, max_width: f32) {
-    while row.len() > 1 && row_width(font, row) > max_width {
-        row.pop();
-    }
-    let width = row_width(font, row);
-    if width <= max_width {
+/// Cut a row's content down to `room` font pixels: hot spots drop from the
+/// end, whole readings drop from the end of a line, and only then does the
+/// last text lose its end behind an ellipsis.
+fn shorten(font: &BitFont, row: &mut Row, room: f32, hero: f32) {
+    if content_width(font, row, hero) <= room {
         return;
     }
-    let Some(Part::Text(text, _)) = row.last_mut() else {
-        return;
-    };
-    let others = width - font.text_width(text) as f32;
-    while others + font.text_width(text) as f32 > max_width {
-        let Some(entry) = text.rfind(DOT) else {
-            break;
-        };
-        text.truncate(entry);
+    match row {
+        Row::Spots { spots, .. } => {
+            while spots.len() > 1 && spots_width(font, spots) > room {
+                spots.pop();
+            }
+        }
+        Row::Line { parts, .. } => {
+            while parts.len() > 1 && parts_width(font, parts) > room {
+                parts.pop();
+            }
+            let before: f32 = parts
+                .iter()
+                .rev()
+                .skip(1)
+                .map(|part| part_width(font, part))
+                .sum();
+            if let Some(Part::Text(text, _)) = parts.last_mut() {
+                cut(font, text, room - before);
+            }
+        }
+        Row::Cores { loads, summary, .. } => {
+            let others = bars_width(loads.len()) + LABEL_GAP;
+            cut(font, summary, room - others);
+        }
+        Row::Rates {
+            fps,
+            unit,
+            readings,
+            ..
+        } => {
+            let lead = font.text_width(fps) as f32 * hero + HERO_GAP + font.text_width(unit) as f32;
+            let room = room - lead - HERO_GAP;
+            while readings.len() > 1 && readings_width(font, readings) > room {
+                readings.pop();
+            }
+            let before = if readings.len() > 1 {
+                readings_width(font, &readings[..readings.len() - 1]) + READING_GAP
+            } else {
+                0.0
+            };
+            if let Some(Part::Text(text, _)) = readings.last_mut() {
+                cut(font, text, room - before);
+            }
+        }
+        // A gauge's track takes whatever room its reading leaves.
+        Row::Gauge { .. } => {}
     }
-    if others + font.text_width(text) as f32 <= max_width {
+}
+
+/// Cut `text` down to `room` font pixels behind an ellipsis.
+fn cut(font: &BitFont, text: &mut String, room: f32) {
+    if font.text_width(text) as f32 <= room {
         return;
     }
-    crate::render::text_audit::cut_off(text, max_width as u32);
-    *text = font.truncate_with_ellipsis(text, (max_width - others).max(0.0) as u32, ELLIPSIS);
+    crate::render::text_audit::cut_off(text, room as u32);
+    *text = font.truncate_with_ellipsis(text, room.max(0.0) as u32, ELLIPSIS);
+}
+
+/// Draw one row's label and content at (`y`, `height`) in window pixels.
+fn draw_row(
+    font: &BitFont,
+    row: &Row,
+    frame: RowFrame,
+    y: f32,
+    height: f32,
+    palette: &panel::Palette,
+    style: CardStyle,
+    view: &mut PanelView,
+) {
+    let RowFrame {
+        scale,
+        cell,
+        hero,
+        left,
+        content_left,
+        right,
+        room,
+    } = frame;
+    // A label sits on the row's last line, level with the readings beside it.
+    if let Some(label) = row.label().filter(|label| !label.is_empty()) {
+        let baseline = y + height - cell * scale;
+        view.text(
+            [left, baseline],
+            [font.text_width(label) as f32 * scale, cell * scale],
+            label,
+            palette.label,
+            Fit::NONE,
+            1.0,
+        );
+    }
+    match row {
+        Row::Rates {
+            fps,
+            unit,
+            readings,
+        } => {
+            let hero_size = cell * hero * scale;
+            let fps_width = font.text_width(fps) as f32 * hero * scale;
+            // The lead figure, its unit level with its foot.
+            view.text(
+                [left, y],
+                [fps_width, hero_size],
+                fps,
+                palette.header,
+                Fit::NONE,
+                hero,
+            );
+            view.text(
+                [
+                    left + fps_width + HERO_GAP * scale,
+                    y + (hero - 1.0) * cell * scale,
+                ],
+                [font.text_width(unit) as f32 * scale, cell * scale],
+                unit,
+                palette.label,
+                Fit::NONE,
+                1.0,
+            );
+            // The rest of the header, right-aligned at the card's right edge.
+            let widths: Vec<f32> = readings
+                .iter()
+                .map(|part| part_width(font, part) * scale)
+                .collect();
+            let gaps = readings.len().saturating_sub(1) as f32 * READING_GAP * scale;
+            let total: f32 = widths.iter().sum::<f32>() + gaps;
+            let mut x = (right - total).max(content_left);
+            for (part, width) in readings.iter().zip(&widths) {
+                draw_part(
+                    font,
+                    part,
+                    [x, y + height - cell * scale],
+                    [*width, cell * scale],
+                    palette,
+                    style,
+                    scale,
+                    view,
+                );
+                x += width + READING_GAP * scale;
+            }
+        }
+        Row::Spots { spots, .. } => {
+            let cell_width =
+                (room - (SPOT_COLUMNS - 1) as f32 * SPOT_GAP * scale) / SPOT_COLUMNS as f32;
+            for (index, spot) in spots.iter().enumerate() {
+                let (line, column) = (index / SPOT_COLUMNS, index % SPOT_COLUMNS);
+                let x = content_left + column as f32 * (cell_width + SPOT_GAP * scale);
+                let line_height = (cell + TRACK_DROP + TRACK) * scale;
+                let top = y + line as f32 * line_height;
+                let value = font.text_width(&spot.value) as f32 * scale;
+                let name_width = (cell_width - value - SPOT_PAIR_GAP * scale).max(0.0);
+                view.text(
+                    [x, top],
+                    [name_width, cell * scale],
+                    &spot.name,
+                    palette.label,
+                    Fit::NONE,
+                    1.0,
+                );
+                view.text(
+                    [x + cell_width - value, top],
+                    [value, cell * scale],
+                    &spot.value,
+                    spot.color,
+                    Fit::NONE,
+                    1.0,
+                );
+                // Its track: the whole cell, filled to its share.
+                let track_y = top + (cell + TRACK_DROP) * scale;
+                let track = [x, track_y, cell_width, TRACK * scale];
+                view.solid_rgba([track[0], track[1]], [track[2], track[3]], palette.track);
+                let filled = (cell_width * spot.share).round().max(1.0);
+                view.solid([track[0], track[1]], [filled, track[3]], spot.color);
+            }
+        }
+        Row::Cores { loads, summary, .. } => {
+            let bar_height = (cell - BAR_DROP * 2.0).max(4.0) * scale;
+            let top = y + BAR_DROP * scale;
+            for (bar, &load) in loads.iter().enumerate() {
+                let x = content_left + bar as f32 * (BAR_WIDTH + BAR_GAP) * scale;
+                let width = BAR_WIDTH * scale;
+                view.solid_rgba([x, top], [width, bar_height], palette.track);
+                let filled = (bar_height * load.clamp(0.0, 100.0) / 100.0)
+                    .round()
+                    .max(1.0);
+                let color = panel::bar_color(palette, load);
+                let bar_top = top + bar_height - filled;
+                // An overloaded bar breathes in the glass theme.
+                let breathing =
+                    style.theme == PanelTheme::Glass && load >= panel::BAR_BREATHING_LOAD;
+                let alpha = if breathing {
+                    (255.0 * (0.55 + 0.45 * style.breath)).round() as u8
+                } else {
+                    255
+                };
+                view.solid_rgba(
+                    [x, bar_top],
+                    [width, filled],
+                    [color[0], color[1], color[2], alpha],
+                );
+            }
+            let summary_width = font.text_width(summary) as f32 * scale;
+            view.text(
+                [
+                    (right - summary_width).max(content_left),
+                    y + height - cell * scale,
+                ],
+                [summary_width, cell * scale],
+                summary,
+                palette.value,
+                Fit::NONE,
+                1.0,
+            );
+        }
+        Row::Line { parts, .. } => {
+            let mut x = content_left;
+            for part in parts {
+                let width = part_width(font, part) * scale;
+                draw_part(
+                    font,
+                    part,
+                    [x, y + height - cell * scale],
+                    [width, cell * scale],
+                    palette,
+                    style,
+                    scale,
+                    view,
+                );
+                x += width;
+            }
+        }
+        Row::Gauge {
+            load,
+            color,
+            reading,
+            ..
+        } => {
+            let reading_width = font.text_width(reading) as f32 * scale;
+            let reading_left = (right - reading_width).max(content_left);
+            let track_left = content_left;
+            let track_width = (reading_left - GAUGE_READING_GAP * scale - track_left).max(1.0);
+            let track_y = y + height / 2.0 - TRACK * scale / 2.0;
+            view.solid_rgba(
+                [track_left, track_y],
+                [track_width, TRACK * scale],
+                palette.track,
+            );
+            let filled = (track_width * load.clamp(0.0, 100.0) / 100.0)
+                .round()
+                .max(1.0);
+            view.solid([track_left, track_y], [filled, TRACK * scale], *color);
+            view.text(
+                [reading_left, y + height - cell * scale],
+                [reading_width, cell * scale],
+                reading,
+                palette.value,
+                Fit::NONE,
+                1.0,
+            );
+        }
+    }
+}
+
+/// Draw one reading: its text, or its core bars.
+fn draw_part(
+    font: &BitFont,
+    part: &Part,
+    at: [f32; 2],
+    size: [f32; 2],
+    palette: &panel::Palette,
+    style: CardStyle,
+    scale: f32,
+    view: &mut PanelView,
+) {
+    match part {
+        Part::Text(text, color) => view.text(at, size, text, *color, Fit::NONE, 1.0),
+        Part::Bars(loads) => {
+            let cell = size[1] / scale;
+            let bar_height = (cell - BAR_DROP * 2.0).max(4.0) * scale;
+            for (bar, &load) in loads.iter().enumerate() {
+                let x = at[0] + bar as f32 * (BAR_WIDTH + BAR_GAP) * scale;
+                view.solid_rgba([x, at[1]], [BAR_WIDTH * scale, bar_height], palette.track);
+                let filled = (bar_height * load.clamp(0.0, 100.0) / 100.0)
+                    .round()
+                    .max(1.0);
+                let color = panel::bar_color(palette, load);
+                let breathing =
+                    style.theme == PanelTheme::Glass && load >= panel::BAR_BREATHING_LOAD;
+                let alpha = if breathing {
+                    (255.0 * (0.55 + 0.45 * style.breath)).round() as u8
+                } else {
+                    255
+                };
+                view.solid_rgba(
+                    [x, at[1] + bar_height - filled],
+                    [BAR_WIDTH * scale, filled],
+                    [color[0], color[1], color[2], alpha],
+                );
+            }
+        }
+    }
 }
 
 #[cfg(all(test, tests_app_leaf))]
@@ -945,15 +1319,17 @@ mod tests {
     use super::*;
     use crate::render::batch::SpriteInstance;
 
+    use super::panel::DOT;
+
     /// Lay out and paint as `encode` does: the card, and the solid quads.
     fn painted(
         font: &BitFont,
-        rows: &mut [Vec<Part>],
+        rows: &mut [Row],
         placement: PanelPlacement,
         style: CardStyle,
     ) -> ([u32; 4], Vec<SpriteInstance>) {
         let mut view = PanelView::new();
-        let card = layout_rows(font, rows, placement, &mut view, style);
+        let card = draw_card(font, rows, placement, &mut view, style);
         let paint = view.paint(font);
         let solids = paint
             .runs()
@@ -961,7 +1337,18 @@ mod tests {
             .find(|(material, _)| *material == Material::Solid)
             .map(|(_, range)| range.clone())
             .expect("the native card's quads");
-        (card, paint.instances()[solids.start as usize..solids.end as usize].to_vec())
+        (
+            card,
+            paint.instances()[solids.start as usize..solids.end as usize].to_vec(),
+        )
+    }
+
+    /// A row of readings with no label of its own.
+    fn line(parts: Vec<Part>) -> Row {
+        Row::Line {
+            label: String::new(),
+            parts,
+        }
     }
 
     fn native() -> CardStyle {
@@ -991,14 +1378,17 @@ mod tests {
             &[(u16::from(b'a'), 4), (u16::from(b'.'), 1)],
             3,
         );
-        let mut row = vec![Part::Text("aaaaaaaa".to_owned(), NATIVE.value)];
-        let fits = row_width(&font, &row) - 9.0;
-        fit_row(&font, &mut row, fits);
-        assert!(row_width(&font, &row) <= fits);
-        let Part::Text(text, _) = &row[0] else {
+        let mut row = line(vec![Part::Text("aaaaaaaa".to_owned(), panel::NATIVE.value)]);
+        let fits = font.text_width("aaaaaaaa") as f32 - 9.0;
+        shorten(&font, &mut row, fits, 1.0);
+        let Row::Line { parts, .. } = &row else {
+            panic!("the row stays a line");
+        };
+        let Part::Text(text, _) = &parts[0] else {
             panic!("the row stays text");
         };
         assert!(text.ends_with(ELLIPSIS) && text.len() < "aaaaaaaa...".len());
+        assert!(font.text_width(text) as f32 <= fits);
     }
 
     #[test]
@@ -1007,28 +1397,48 @@ mod tests {
             &[(u16::from(b'a'), 4), (0xB7, 2), (u16::from(b'.'), 1)],
             3,
         );
-        let two = format!("aa{DOT}aaaa");
-        let mut row = vec![Part::Text(format!("{two}{DOT}aaaaaa"), NATIVE.value)];
-        fit_row(&font, &mut row, font.text_width(&two) as f32 + 1.0);
-        assert_eq!(row[0], Part::Text(two, NATIVE.value));
+        // Room for the first entry, not for the second: the second goes whole
+        // instead of both losing their ends.
+        let mut row = line(vec![
+            Part::Text("aaaa".to_owned(), panel::NATIVE.value),
+            Part::Text(format!("aa{DOT}aa"), panel::NATIVE.label),
+        ]);
+        let fits = font.text_width("aaaa") as f32 + 1.0;
+        shorten(&font, &mut row, fits, 1.0);
+        let Row::Line { parts, .. } = &row else {
+            panic!("the row stays a line");
+        };
+        assert_eq!(
+            parts.as_slice(),
+            [Part::Text("aaaa".to_owned(), panel::NATIVE.value)]
+        );
     }
 
     #[test]
-    fn a_row_too_wide_drops_whole_parts_before_it_cuts_the_last_one() {
+    fn the_hot_spot_grid_drops_its_last_spots_before_it_cuts_a_name() {
         let font = crate::render::bit_font::tests::make_test_font(
-            &[(u16::from(b'a'), 4), (0xB7, 2)],
+            &[(u16::from(b'a'), 4), (u16::from(b'.'), 1)],
             3,
         );
-        let mut row = vec![
-            Part::Text("aaaa".to_owned(), NATIVE.label),
-            Part::Text(format!("aa{DOT}aa"), NATIVE.areas[0]),
-            Part::Text(format!("aa{DOT}aa"), NATIVE.areas[1]),
-        ];
-        // Room for the label and one area: the second area goes whole.
-        let fits = font.text_width("aaaa") as f32 + font.text_width(&format!("aa{DOT}aa")) as f32;
-        fit_row(&font, &mut row, fits);
-        assert_eq!(row.len(), 2);
-        assert_eq!(row[1], Part::Text(format!("aa{DOT}aa"), NATIVE.areas[0]));
+        let spot = |color| panel::Spot {
+            name: "aaaa".to_owned(),
+            value: "aaaa".to_owned(),
+            color,
+            share: 0.5,
+        };
+        let mut row = Row::Spots {
+            label: "CPU".to_owned(),
+            spots: (0..SPOT_COLUMNS)
+                .map(|_| spot(panel::GLASS.areas[0]))
+                .collect(),
+        };
+        let full = content_width(&font, &row, 1.0);
+        shorten(&font, &mut row, full - 5.0, 1.0);
+        let Row::Spots { spots, .. } = &row else {
+            panic!("the row stays hot spots");
+        };
+        assert_eq!(spots.len(), SPOT_COLUMNS - 1);
+        assert_eq!(spots[0].name, "aaaa", "the leaders keep their names whole");
     }
 
     #[test]
@@ -1036,7 +1446,7 @@ mod tests {
         let font = crate::render::bit_font::tests::make_vector_test_font();
         let text = "Most CPU:  Objects 38%";
         let natural = font.text_width(text) as f32;
-        let mut rows = vec![vec![Part::Text(text.to_owned(), NATIVE.value)]];
+        let mut rows = vec![line(vec![Part::Text(text.to_owned(), panel::NATIVE.value)])];
         // The card's padding comes out of the text's room, so give the card
         // back the padding and make only the text itself a little too wide.
         let max_width = natural * 0.9 + 2.0 * PAD_X;
@@ -1047,7 +1457,13 @@ mod tests {
             max_width,
         };
         let (card, _) = painted(&font, &mut rows, placement, native());
-        assert_eq!(rows[0][0], Part::Text(text.to_owned(), NATIVE.value));
+        let Row::Line { parts, .. } = &rows[0] else {
+            panic!("the row stays a line");
+        };
+        assert_eq!(
+            parts.as_slice(),
+            [Part::Text(text.to_owned(), panel::NATIVE.value)]
+        );
         assert!(
             card[2] as f32 <= max_width + 1.0,
             "{} <= {}",
@@ -1059,16 +1475,13 @@ mod tests {
     #[test]
     fn rows_hang_from_the_top_left_corner_above_the_messages() {
         let font = crate::render::bit_font::tests::make_test_font(&[(u16::from(b'a'), 4)], 3);
-        let mut rows = vec![
-            vec![Part::Text("aa".to_owned(), NATIVE.value)],
-            vec![Part::Text("aaaa".to_owned(), NATIVE.value)],
-        ];
+        let text = |width: usize| line(vec![Part::Text("a".repeat(width), panel::NATIVE.value)]);
+        let mut rows = vec![text(2), text(4)];
         // A 400-pixel battlefield at (100, 50), zoomed 2x.
         let placement = PanelPlacement::top_left(100.0, 50.0, 400.0, 2.0);
         let (card, boxes) = painted(&font, &mut rows, placement, native());
         // EDGE font pixels in from the top and left, one card around both rows.
-        let row_height = font.cell_height() + 2.0;
-        let card_height = (2.0 * row_height + 2.0 * PAD_Y) * 2.0;
+        let card_height = (2.0 * font.cell_height() + ROW_GAP + 2.0 * PAD_Y) * 2.0;
         let card_width = (font.text_width("aaaa") as f32 + 2.0 * PAD_X) * 2.0;
         assert_eq!(boxes[0].position, [104.0, 54.0]);
         assert_eq!(boxes[0].size, [card_width, card_height]);
@@ -1089,10 +1502,13 @@ mod tests {
     #[test]
     fn the_glass_card_is_one_picture_and_the_native_one_is_rectangles() {
         let font = crate::render::bit_font::tests::make_test_font(&[(u16::from(b'a'), 4)], 3);
-        let mut rows = vec![vec![Part::Text("aaaa".to_owned(), panel::GLASS.value)]];
+        let mut rows = vec![line(vec![Part::Text(
+            "aaaa".to_owned(),
+            panel::GLASS.value,
+        )])];
         let placement = PanelPlacement::top_left(0.0, 0.0, 400.0, 1.0);
         let mut view = PanelView::new();
-        let card = layout_rows(
+        let card = draw_card(
             &font,
             &mut rows,
             placement,
@@ -1105,7 +1521,10 @@ mod tests {
         );
         // The glass ground is the picture the caller draws the card with; the
         // layout itself leaves the card's own quads to it.
-        view.ground([card[0] as f32, card[1] as f32], [card[2] as f32, card[3] as f32]);
+        view.ground(
+            [card[0] as f32, card[1] as f32],
+            [card[2] as f32, card[3] as f32],
+        );
         let paint = view.paint(&font);
         let (material, range) = paint.runs()[0].clone();
         assert_eq!(material, Material::Pictures);
@@ -1125,22 +1544,38 @@ mod tests {
 
     #[test]
     fn bars_ease_toward_their_loads_and_take_a_new_count_as_it_is() {
-        let mut rows = vec![vec![Part::Bars(vec![100.0, 0.0])]];
+        let mut rows = vec![Row::Cores {
+            label: String::new(),
+            loads: vec![100.0, 0.0],
+            summary: String::new(),
+        }];
         let mut eased = Vec::new();
         // The first draw shows the fresh loads.
         ease_bars(&mut rows, &mut eased, 0.0);
-        assert_eq!(rows[0][0], Part::Bars(vec![100.0, 0.0]));
+        let Row::Cores { loads, .. } = &rows[0] else {
+            panic!("the loads stay bars");
+        };
+        assert_eq!(loads, &[100.0, 0.0]);
         // A load that dropped moves part of the way down in a frame.
-        rows[0][0] = Part::Bars(vec![0.0, 0.0]);
+        let Row::Cores { loads, .. } = &mut rows[0] else {
+            panic!("the loads stay bars");
+        };
+        *loads = vec![0.0, 0.0];
         ease_bars(&mut rows, &mut eased, 0.1);
-        let Part::Bars(loads) = &rows[0][0] else {
-            panic!("bars stay bars");
+        let Row::Cores { loads, .. } = &rows[0] else {
+            panic!("the loads stay bars");
         };
         assert!(loads[0] < 100.0 && loads[0] > 0.0, "{loads:?}");
         // A bar count that changed starts over from the fresh loads.
-        rows[0][0] = Part::Bars(vec![50.0, 50.0, 50.0]);
+        let Row::Cores { loads, .. } = &mut rows[0] else {
+            panic!("the loads stay bars");
+        };
+        *loads = vec![50.0, 50.0, 50.0];
         ease_bars(&mut rows, &mut eased, 0.1);
-        assert_eq!(rows[0][0], Part::Bars(vec![50.0, 50.0, 50.0]));
+        let Row::Cores { loads, .. } = &rows[0] else {
+            panic!("the loads stay bars");
+        };
+        assert_eq!(loads, &[50.0, 50.0, 50.0]);
     }
 
     #[test]
@@ -1157,7 +1592,7 @@ mod tests {
     fn a_card_is_as_tall_as_its_rows() {
         let font = crate::render::bit_font::tests::make_test_font(&[(u16::from(b'a'), 4)], 3);
         let placement = PanelPlacement::top_left(0.0, 0.0, 400.0, 1.0);
-        let row = || vec![Part::Text("aaaa".to_owned(), NATIVE.value)];
+        let row = || line(vec![Part::Text("aaaa".to_owned(), panel::NATIVE.value)]);
         let (compact, _) = painted(&font, &mut [row()], placement, native());
         let (full, _) = painted(&font, &mut [row(), row()], placement, native());
         assert!(compact[3] < full[3], "{compact:?} shorter than {full:?}");

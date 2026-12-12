@@ -15,8 +15,7 @@ use crate::ui::game_screen::GameScreen;
 pub struct RendererState {
     pub gpu: GpuContext,
     pub batch_renderer: BatchRenderer,
-    pub performance_overlay:
-        crate::app::diagnostics::performance_overlay::PerformanceOverlay,
+    pub performance_overlay: crate::app::diagnostics::performance_overlay::PerformanceOverlay,
     pub terrain_draw_renderer: crate::render::terrain_draw::TerrainDrawRenderer,
     /// Logs each frame's render pass and submission counts while they are
     /// new or growing, for a player's log of a GPU that cannot keep up.
@@ -48,6 +47,25 @@ pub struct RendererState {
     /// Every interface text's font: GAME.FNT, with the letters it lacks drawn
     /// in its style and the bundled fonts behind them, drawn in whole pixels.
     pub bit_font: BitFont,
+    /// Full-frame post-processing at the presentation boundary. `None` keeps
+    /// the retail 1:1 copy.
+    pub post_chain: Option<crate::render::post_process::PostChain>,
+    /// Water mask the chain binds; the effect-less copy path does not allocate it.
+    pub post_mask: Option<crate::render::water_mask::WaterMask>,
+    /// Intermediate frame for the chain when the source is the swapchain image
+    /// itself (a zoomed match presents into the window before filtering).
+    pub post_output: Option<wgpu::Texture>,
+    /// `.cube` tables the live `[PostProcess]` names, with the source rules
+    /// cached so a frame does not re-read the files.
+    pub post_luts: [Option<crate::render::post_process::PostLut>; 3],
+    /// The `MultiLUT` sheet named by the live rules, or the shipped sheet when
+    /// the section leaves the file empty.
+    pub post_atlas: Option<crate::render::post_process::PostAtlas>,
+    post_lut_source: Option<(
+        Option<crate::rules::post_process::LutRules>,
+        Option<crate::rules::post_process::AtlasLutRules>,
+        Option<std::path::PathBuf>,
+    )>,
     /// A zoomed match's text and cursor at the window's own pixels.
     pub window_ui: crate::app::window_ui_surface::WindowUi,
     /// InitGame52C1EF..52C302's immutable GRFXTXT.SHP/PAL result surface.
@@ -265,8 +283,7 @@ pub struct RendererParts {
     pub status_card_glow: BatchTexture,
     pub terrain_draw_renderer: crate::render::terrain_draw::TerrainDrawRenderer,
     pub combat_light_renderer: crate::render::combat_light::CombatLightRenderer,
-    pub performance_overlay:
-        crate::app::diagnostics::performance_overlay::PerformanceOverlay,
+    pub performance_overlay: crate::app::diagnostics::performance_overlay::PerformanceOverlay,
     pub window_ui: crate::app::window_ui_surface::WindowUi,
     pub depth_view: wgpu::TextureView,
     pub shell_surface_presenter: crate::render::shell_surface_present::ShellSurfacePresenter,
@@ -296,8 +313,7 @@ impl RendererParts {
                 gpu,
                 &batch_renderer,
             );
-        let window_ui =
-            crate::app::window_ui_surface::WindowUi::new(gpu.device(), &batch_renderer);
+        let window_ui = crate::app::window_ui_surface::WindowUi::new(gpu.device(), &batch_renderer);
         let depth_view: wgpu::TextureView = gpu.create_depth_texture();
         let shell_surface_presenter =
             crate::render::shell_surface_present::ShellSurfacePresenter::new(gpu)?;
@@ -357,6 +373,12 @@ impl RendererState {
             status_screen_fill,
             status_card_glow,
             bit_font,
+            post_chain: None,
+            post_mask: None,
+            post_output: None,
+            post_luts: [None, None, None],
+            post_atlas: None,
+            post_lut_source: None,
             window_ui,
             outcome_banner_art,
             unit_frame: Default::default(),
@@ -567,6 +589,350 @@ impl RendererState {
             },
             source.size(),
         );
+    }
+
+    /// Configure the optional full-frame post chain from the active
+    /// `[PostProcess]`. `None` when no effect is configured keeps the retail
+    /// 1:1 copy and allocates nothing.
+    pub fn configure_post_process(
+        &mut self,
+        rules: &crate::rules::post_process::PostProcessRules,
+        size: (u32, u32),
+        viewport: [f32; 4],
+        lut_dir: Option<&std::path::Path>,
+    ) {
+        let color_grade = rules
+            .color_grade
+            .map(|grade| [grade.brightness, grade.contrast, grade.saturation]);
+        let filmic = rules.filmic_pass.map(|filmic| {
+            [
+                filmic.strength,
+                filmic.fade,
+                filmic.contrast,
+                filmic.linearization,
+                filmic.bleach,
+                filmic.saturation,
+            ]
+        });
+        let colourfulness = rules
+            .colourfulness
+            .map(|colour| [colour.amount, colour.lim_luma]);
+        let sepia = rules
+            .sepia
+            .map(|sepia| [sepia.strength, sepia.tint[0], sepia.tint[1], sepia.tint[2]]);
+        let fxaa = rules
+            .fxaa
+            .map(|fxaa| [fxaa.subpix, fxaa.edge_threshold, fxaa.edge_threshold_min]);
+        let blur = rules.blur.map(|blur| [blur.radius, blur.strength]);
+        let sharpen = rules
+            .sharpen
+            .map(|sharpen| [sharpen.strength, sharpen.clamp]);
+        let super_resolution = rules
+            .super_resolution
+            .map(|super_resolution| super_resolution.sharpness);
+        let bloom = rules
+            .bloom
+            .map(|bloom| [bloom.threshold, bloom.intensity, bloom.radius]);
+        let tonemap = rules
+            .tonemap
+            .map(|tonemap| [tonemap.operator.lane(), tonemap.exposure]);
+        let lut_source = (
+            rules.lut.clone(),
+            rules.lut_atlas.clone(),
+            lut_dir.map(std::path::Path::to_path_buf),
+        );
+        if self.post_lut_source.as_ref() != Some(&lut_source) {
+            let mut luts: [Option<crate::render::post_process::PostLut>; 3] = [None, None, None];
+            if let Some(lut) = rules.lut.as_ref() {
+                let tables = [
+                    (&lut.file, lut.strength),
+                    (&lut.file2, lut.strength2),
+                    (&lut.file3, lut.strength3),
+                ];
+                for (slot, (file, strength)) in luts.iter_mut().zip(tables) {
+                    if file.is_empty() || strength <= 0.0 {
+                        continue;
+                    }
+                    let Some(directory) = lut_dir else {
+                        log::warn!("[PostProcess] {} needs the game folder", file);
+                        continue;
+                    };
+                    match std::fs::read_to_string(directory.join(file)) {
+                        Ok(text) => {
+                            let table = crate::render::post_process::PostLut::from_cube(
+                                self.gpu.device(),
+                                self.gpu.queue(),
+                                &text,
+                            );
+                            if table.is_none() {
+                                log::warn!(
+                                    "[PostProcess] {} is not a readable .cube table",
+                                    file
+                                );
+                            }
+                            *slot = table;
+                        }
+                        Err(error) => log::warn!(
+                            "[PostProcess] cannot read {}: {error}",
+                            directory.join(file).display()
+                        ),
+                    }
+                }
+            }
+            self.post_atlas = rules.lut_atlas.as_ref().and_then(|atlas| {
+                if atlas.file.is_empty() {
+                    return crate::render::post_process::PostAtlas::builtin(
+                        self.gpu.device(),
+                        self.gpu.queue(),
+                    );
+                }
+                let directory = lut_dir?;
+                let bytes = std::fs::read(directory.join(&atlas.file)).ok()?;
+                crate::render::post_process::PostAtlas::from_png(
+                    self.gpu.device(),
+                    self.gpu.queue(),
+                    &bytes,
+                )
+            });
+            self.post_luts = luts;
+            self.post_lut_source = Some(lut_source);
+        }
+        let lut_strengths = [
+            self.post_luts[0]
+                .is_some()
+                .then(|| rules.lut.as_ref().map_or(0.0, |lut| lut.strength))
+                .unwrap_or(0.0),
+            self.post_luts[1]
+                .is_some()
+                .then(|| rules.lut.as_ref().map_or(0.0, |lut| lut.strength2))
+                .unwrap_or(0.0),
+            self.post_luts[2]
+                .is_some()
+                .then(|| rules.lut.as_ref().map_or(0.0, |lut| lut.strength3))
+                .unwrap_or(0.0),
+        ];
+        let lut_atlas = rules
+            .lut_atlas
+            .as_ref()
+            .map(|atlas| [atlas.selector as f32, atlas.chroma, atlas.luma]);
+        let smaa = rules.smaa.map(|smaa| [smaa.threshold, smaa.search_steps]);
+        let deband = rules
+            .deband
+            .map(|deband| [deband.radius, deband.threshold, deband.grain]);
+        let clarity = rules
+            .clarity
+            .map(|clarity| [clarity.radius, clarity.strength]);
+        let curve = rules
+            .curve
+            .map(|curve| [curve.method as f32, curve.strength]);
+        let vibrance = rules.vibrance.map(|vibrance| vibrance.amount);
+        let fsr = rules
+            .super_resolution
+            .is_some_and(|super_resolution| super_resolution.fsr);
+        let depth_effects = crate::render::post_process::DepthEffects {
+            scale: [1.0, 1.0],
+            depth_of_field: rules
+                .depth_of_field
+                .map(|dof| [dof.focus, dof.range, dof.strength]),
+            ssao: rules
+                .ssao
+                .map(|ssao| [ssao.radius, ssao.intensity, ssao.bias]),
+        };
+        let params = crate::render::post_process::PostParams::from_effects(
+            color_grade,
+            filmic,
+            colourfulness,
+            sepia,
+            fxaa,
+            blur,
+            sharpen,
+            super_resolution,
+            depth_effects,
+            bloom,
+            false,
+            viewport,
+        )
+        .map(|params| {
+            params
+                .with_color(tonemap, lut_strengths)
+                .with_atlas_lut(lut_atlas)
+                .with_smaa(smaa)
+                .with_quality(deband, clarity, vibrance)
+                .with_curve(curve)
+                .with_rcas(fsr)
+        })
+        .or_else(|| {
+            let presentation =
+                crate::render::post_process::PostParams::presentation_configures_chain(
+                    tonemap,
+                    lut_strengths,
+                    smaa,
+                );
+            (presentation
+                || lut_atlas.is_some()
+                || deband.is_some()
+                || clarity.is_some()
+                || vibrance.is_some()
+                || curve.is_some()
+                || rules.arcane_bloom.is_some()
+                || rules.pirate_bloom.is_some()
+                || rules.magic_bloom.is_some()
+                || rules.ambient_light.is_some()
+                || rules.dlaa.is_some())
+            .then(|| {
+                crate::render::post_process::PostParams::identity()
+                    .with_color(tonemap, lut_strengths)
+                    .with_atlas_lut(lut_atlas)
+                    .with_smaa(smaa)
+                    .with_quality(deband, clarity, vibrance)
+                    .with_curve(curve)
+                    .with_rcas(fsr)
+                    .with_viewport(viewport)
+            })
+        });
+        let Some(params) = params else {
+            self.post_chain = None;
+            self.post_mask = None;
+            self.post_output = None;
+            return;
+        };
+        let format = self.gpu.surface_format();
+        if self
+            .post_chain
+            .as_ref()
+            .is_none_or(|chain| chain.format() != format)
+        {
+            self.post_chain = Some(crate::render::post_process::PostChain::new(
+                self.gpu.device(),
+                self.gpu.queue(),
+                format,
+                params,
+            ));
+        }
+        let views = [
+            self.post_luts[0].as_ref().map(|lut| lut.view().clone()),
+            self.post_luts[1].as_ref().map(|lut| lut.view().clone()),
+            self.post_luts[2].as_ref().map(|lut| lut.view().clone()),
+        ];
+        let atlas = self.post_atlas.as_ref().map(|atlas| atlas.view().clone());
+        let chain = self.post_chain.as_mut().expect("chain just created");
+        chain.set_params(self.gpu.queue(), params);
+        chain.set_luts(views);
+        chain.set_atlas(atlas);
+        chain.set_arcane_bloom(rules.arcane_bloom);
+        chain.set_pirate_bloom(rules.pirate_bloom);
+        chain.set_magic_bloom(rules.magic_bloom);
+        chain.set_ambient_light(rules.ambient_light);
+        chain.set_dlaa(rules.dlaa);
+        let size = (size.0.max(1), size.1.max(1));
+        match self.post_mask.as_mut() {
+            Some(mask) if mask.size() == size => {}
+            Some(mask) => {
+                mask.resize(self.gpu.device(), self.gpu.queue(), size);
+            }
+            None => {
+                self.post_mask = Some(crate::render::water_mask::WaterMask::new(
+                    self.gpu.device(),
+                    self.gpu.queue(),
+                    size,
+                ));
+            }
+        }
+    }
+
+    /// The completed match frame into `destination`, through the configured
+    /// chain when one is active and the retail copy otherwise.
+    pub fn present_game_frame(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        destination: &wgpu::Texture,
+    ) {
+        let source = self.game_frame_texture().clone();
+        if self.draw_post_chain(encoder, &source, destination) {
+            return;
+        }
+        self.copy_game_frame_to(encoder, destination);
+    }
+
+    /// A zoomed match has already presented into `destination`; filter it in
+    /// place through an intermediate frame. Used only when a chain is active.
+    pub fn present_post_process_in_place(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        destination: &wgpu::Texture,
+    ) {
+        let size = destination.size();
+        let format = destination.format();
+        let needs_output = self
+            .post_output
+            .as_ref()
+            .is_none_or(|texture| texture.size() != size || texture.format() != format);
+        if needs_output {
+            self.post_output = Some(self.gpu.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("Post process output"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }));
+        }
+        let output = self.post_output.as_ref().expect("output allocated").clone();
+        if !self.draw_post_chain(encoder, destination, &output) {
+            return;
+        }
+        encoder.copy_texture_to_texture(
+            output.as_image_copy(),
+            wgpu::TexelCopyTextureInfo {
+                texture: destination,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            size,
+        );
+    }
+
+    /// Draw the chain from `source` into `destination`; false when no chain or
+    /// no mask exists, leaving the caller on the retail copy path.
+    fn draw_post_chain(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        destination: &wgpu::Texture,
+    ) -> bool {
+        let size = source.size();
+        if destination.size() != size || destination.format() != source.format() {
+            return false;
+        }
+        let Some(chain) = self.post_chain.as_mut() else {
+            return false;
+        };
+        let Some(mask) = self.post_mask.as_ref() else {
+            return false;
+        };
+        if chain.format() != source.format() {
+            return false;
+        }
+        let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
+        let destination_view = destination.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = self.depth_target.view().clone();
+        chain.draw_with_depth(
+            self.gpu.device(),
+            self.gpu.queue(),
+            encoder,
+            &source_view,
+            mask.view(),
+            Some(&depth),
+            &destination_view,
+            (size.width, size.height),
+        );
+        true
     }
 }
 

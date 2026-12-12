@@ -1,0 +1,49 @@
+# Optionales Full-Frame-Post-Processing
+
+VERA20K kann eine Effektkette im ReShade-Stil über das fertige Match-Bild
+legen. Sie ist reine Darstellung: Simulation, Determinismus und der originale
+1:1-Kopierpfad bleiben unverändert, und jeder Effekt ist standardmäßig aus.
+Die Kette ist in jedem Build enthalten und wird über den Abschnitt
+`[PostProcess]` der Spieldaten eingeschaltet; Retail-Daten behalten das
+Originalbild und seine Kosten.
+
+```ini
+[PostProcess]
+ColorGrade=no
+ColorGrade.Brightness=0
+ColorGrade.Contrast=1
+ColorGrade.Saturation=1
+FilmicPass=no
+FXAA=no
+SMAA=no
+DLAA=no
+Bloom=no
+Bloom.Threshold=0.3
+Bloom.Intensity=0.6
+Bloom.Radius=1.5
+Blur=no
+Sharpen=no
+Tonemap=no
+Deband=no
+Clarity=no
+Vibrance=no
+```
+
+`ColorGrade` arbeitet in linearem RGB; `FilmicPass`, `Colourfulness` und
+`Sepia` arbeiten wie ihre ReShade-Quellen im Gamma-Raum. `FXAA`, `SMAA` und
+`DLAA` glätten die Darstellung, `Bloom` ist eine vierstufige Bright-Pass-Kette,
+und `Deband`, `Clarity`, `Vibrance` sowie `Tonemap` schließen das Bild ab.
+Sind alle Effekte aus, gibt der Shader das Quelltexel unverändert zurück, und
+der Renderer bleibt bei der Retail-Texturkopie. `ArcaneBloom`, `AmbientLight`,
+`MagicBloom`, `PirateBloom`, `DLAA`, `Curve`, `DepthOfField`, `SSAO`, `Lut`
+und `Lut.Atlas` werden aus demselben Abschnitt gelesen; die vollständige
+Schlüsselliste mit Standardwerten steht oben in `src/rules/post_process.rs`.
+`.cube`-Tabellen und ein eigenes `MultiLUT`-PNG werden aus dem Spielordner
+neben `RULESMD.INI` geladen; ein leeres `Lut.AtlasFile` nutzt das eingebettete
+Blatt.
+
+Die Kette läuft nach der Match-Komposition und erhält das Rechteck des
+taktischen Viewports; die Sidebar-Spalte und der untere Streifen außerhalb
+bleiben dadurch native Pixel. Fenster-UI und Software-Cursor werden erst nach
+der Kette gezeichnet und bleiben unverändert. Ein gezoomtes Match wird nach
+dem Zoom-Pass über ein Zwischenbild direkt im Ziel gefiltert.

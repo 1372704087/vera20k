@@ -295,6 +295,7 @@ pub mod projectile_type;
 pub mod radar_event_config;
 pub mod recoil;
 pub mod secret_lab;
+pub mod post_process;
 pub mod retail_sources;
 pub mod room_inis;
 pub mod rule_policy;

@@ -926,6 +926,8 @@ pub struct RuleSet {
     pub production: ProductionRules,
     /// Global gameplay constants (vision, gap generator, etc.).
     pub general: GeneralRules,
+    /// VERA-only `[PostProcess]` presentation effects; every effect defaults off.
+    pub post_process: crate::rules::post_process::PostProcessRules,
     /// `[General] RevealTriggerRadius`, Rules+62C: ctor665EDE stores5;
     /// ReadGeneral67181C..671836 uses ReadInt5276D0 over the retained field,
     /// without clamping. Ordered rule passes use the shared typed projection.

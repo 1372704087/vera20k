@@ -3457,6 +3457,34 @@ impl App {
                 );
                 #[cfg(not(feature = "video"))]
                 let (hide_ui, hide_cursor) = (false, false);
+                // `[PostProcess]` is presentation-only and off by default:
+                // every frame hands it the active match rules and the window's
+                // size, and a set with no effects drops back to the retail copy.
+                {
+                    let post_rules = state
+                        .match_state
+                        .sim_runtime
+                        .rules()
+                        .map(|rules| rules.post_process.clone())
+                        .unwrap_or_default();
+                    let window = state.renderer.gpu.config();
+                    let (width, height) = (window.width.max(1), window.height.max(1));
+                    let lut_dir =
+                        crate::app::config::ra2_dir(&state.config, &state.process_assets);
+                    let (vx, vy, vw, vh) = crate::app::input::camera::tactical_viewport_px(
+                        &state.platform,
+                        &state.renderer,
+                        state.frontend.chrome.screen(),
+                        state.match_state.match_presentation.sidebar_layout_spec(),
+                        &state.settings,
+                    );
+                    state.renderer.configure_post_process(
+                        &post_rules,
+                        (width, height),
+                        [vx as f32, vy as f32, vw as f32, vh as f32],
+                        lut_dir,
+                    );
+                }
                 // The Surrender box paints from its nodes, kept on its layout.
                 crate::app::input::surrender::sync(
                     &state.renderer,
@@ -3498,6 +3526,9 @@ impl App {
                         renderer.game_frame_texture(),
                         &output.texture,
                     );
+                    state
+                        .renderer
+                        .present_post_process_in_place(&mut encoder, &output.texture);
                     if !hide_ui {
                         let cheat_overlay = (!state.match_state.menus.is_open()
                             && state.match_state.cheat_panel().admitted()
@@ -3566,7 +3597,7 @@ impl App {
                     } else {
                         state
                             .renderer
-                            .copy_game_frame_to(&mut encoder, &output.texture);
+                            .present_game_frame(&mut encoder, &output.texture);
                         if !hide_ui
                             && !state.match_state.menus.is_open()
                             && state.match_state.cheat_panel().admitted()

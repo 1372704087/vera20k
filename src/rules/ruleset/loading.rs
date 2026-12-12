@@ -2181,6 +2181,7 @@ impl RuleSet {
             color_add,
             production,
             general,
+            post_process: crate::rules::post_process::PostProcessRules::from_ini(ini),
             reveal_trigger_radius: ini
                 .section_or_empty("General")
                 .read_int("RevealTriggerRadius", 5),

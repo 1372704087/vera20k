@@ -20,6 +20,8 @@
 //! - render/ does NOT depend on: app/, audio/, net/
 
 pub mod aircraft_shadow;
+pub mod ambient_light;
+pub mod arcane_bloom;
 pub mod area_scale;
 pub mod atlas_growth;
 #[cfg(all(test, tests_render_a_r))]
@@ -37,6 +39,11 @@ pub mod chrono_screen;
 pub mod color_vision;
 pub mod combat_light;
 pub mod cursor_atlas;
+pub mod dlaa;
+pub mod magic_bloom;
+pub mod pirate_bloom;
+pub mod post_process;
+pub mod water_mask;
 // The GPU harnesses, which the client's tests share.
 #[cfg(any(test, feature = "test-support"))]
 pub mod depth_gpu_tests;

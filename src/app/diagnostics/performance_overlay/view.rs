@@ -2,7 +2,7 @@
 //! frame and change only where a part does. At a match zoom a part falls
 //! between whole pixels, so each also keeps its exact place.
 
-use vera20k_gui::{Layer, Origin, Rect};
+use vera20k_gui::{Layer, Origin, Rect, Rgba};
 
 use crate::render::bit_font::BitFont;
 use crate::render::hud_paint::{HudPaint, HudSpace, NodeDraw};
@@ -40,13 +40,22 @@ impl PanelView {
     }
 
     pub(super) fn solid(&mut self, at: [f32; 2], size: [f32; 2], color: [u8; 3]) {
+        self.solid_rgba(at, size, [color[0], color[1], color[2], 255]);
+    }
+
+    /// A fill that may keep the battlefield visible through it.
+    pub(super) fn solid_rgba(&mut self, at: [f32; 2], size: [f32; 2], color: [u8; 4]) {
         let draw = NodeDraw {
             position: Some(at),
             size: Some(size),
             ..Default::default()
         };
         self.nodes.select(SOLIDS);
-        self.nodes.fill(whole(at, size), rgb(color), draw);
+        self.nodes.fill(
+            whole(at, size),
+            Rgba(color[0], color[1], color[2], color[3]),
+            draw,
+        );
     }
 
     pub(super) fn text(

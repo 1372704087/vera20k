@@ -1,17 +1,17 @@
 //! Final-window Performance Stats panel, hidden at every launch until
 //! Ctrl+Alt+F or the Options page's Performance Stats box shows it.
 //!
-//! The panel reads like the game's message line: rows of text on black
-//! boxes, at the top left of the battlefield at the match zoom, or of the
-//! window elsewhere. While it shows, the match's message list starts below
-//! it. Its rows are in [`panel`]: rates and units, the
-//! engine areas that took the most of the last second, the load on each core
-//! and the GPU's share of each frame ([`crate::render::gpu_timer`], which
-//! times the GPU only while the panel shows). The rows are localized text
-//! ([`crate::i18n`]), so they draw with the process font, which draws
-//! GAME.FNT's style without GAME.FNT until it loads ([`BitFont::without_fnt`]).
-//! The panel is independent of tactical cameras,
-//! optional dev overlays, and shell/offscreen composition. It is a
+//! The panel is one compact, translucent card at the top left of the
+//! battlefield at the match zoom, or of the window elsewhere: a dark green
+//! ground, a bright top rule, a tinted header row and thin rules between
+//! sections. Its rows are in [`panel`]: rates and units, the engine areas
+//! that took the most of the last second, the load on each core and the GPU's
+//! share of each frame ([`crate::render::gpu_timer`], which times the GPU only
+//! while the panel shows). The rows are localized text ([`crate::i18n`]), so
+//! they draw with the process font, which draws GAME.FNT's style without
+//! GAME.FNT until it loads ([`BitFont::without_fnt`]). While it shows, the
+//! match's message list starts below it. The panel is independent of tactical
+//! cameras, optional dev overlays, and shell/offscreen composition. It is a
 //! [`vera20k_gui::Gui`] tree ([`view`]).
 
 mod panel;
@@ -26,13 +26,27 @@ use crate::render::gpu::GpuContext;
 use crate::render::hud_paint::Material;
 
 use super::state::FrameTimer;
-use panel::{DOT, GREEN, HOT, PanelStats, Part, TRACK, WARM};
 pub use panel::MatchSample;
+use panel::{DOT, GREEN, HOT, PanelStats, Part, TRACK, WARM};
 use view::PanelView;
 
 /// The gap between the panel and the battlefield's or window's top and left
 /// edges, and below it to the match's messages, in font pixels.
 pub const EDGE: f32 = 4.0;
+/// The card's inset from its text and the tinted header band above the first
+/// row, in font pixels.
+const PAD_X: f32 = 6.0;
+const PAD_Y: f32 = 4.0;
+const HEADER_RULE: f32 = 2.0;
+const SHADOW_OFFSET: f32 = 2.0;
+/// The card's colours: a near-black green ground, a brighter rim, a lifted
+/// header and the hairlines between sections.
+const CARD_SHADOW: [u8; 4] = [0, 0, 0, 120];
+const CARD_RIM: [u8; 4] = [48, 116, 54, 255];
+const CARD_GROUND: [u8; 4] = [5, 14, 8, 238];
+const CARD_HEADER: [u8; 4] = [13, 30, 15, 248];
+const CARD_RULE: [u8; 4] = [34, 70, 36, 210];
+const CARD_ACCENT: [u8; 4] = [62, 216, 48, 255];
 /// A core bar, in font pixels: its width, the gap to the next, its height and
 /// its drop below the row's text top.
 const BAR_WIDTH: f32 = 6.0;
@@ -50,7 +64,7 @@ pub struct PerformanceOverlay {
     startup_probe: bool,
     /// Whether the panel also draws its Threads and Ticks rows.
     thread_rows: bool,
-    /// One white texel, tinted into the row boxes and the core bars.
+    /// One white texel, tinted into the card and the core bars.
     white: BatchTexture,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
@@ -121,13 +135,13 @@ impl SimulationRate {
 /// Where the panel draws, in window pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelPlacement {
-    /// The left edge of every row's box.
+    /// The left edge of the panel's card.
     pub left: f32,
-    /// The top edge of the first row's box.
+    /// The top edge of the panel's card.
     pub top: f32,
     /// Window pixels per font pixel: the match zoom, as the game's messages.
     pub scale: f32,
-    /// The widest a row may draw; a longer row loses its end.
+    /// The widest the card may draw; a longer row loses its end.
     pub max_width: f32,
 }
 
@@ -196,10 +210,7 @@ impl PerformanceOverlay {
     }
 
     /// One finished in-game render's phase spans, for the Most CPU row.
-    pub fn record_render_phases(
-        &self,
-        phases: crate::app::diagnostics::state::RenderPhases,
-    ) {
+    pub fn record_render_phases(&self, phases: crate::app::diagnostics::state::RenderPhases) {
         if self.visible {
             self.frame.borrow_mut().stats.record_render(phases);
         }
@@ -327,21 +338,19 @@ impl PerformanceOverlay {
                 let scale =
                     crate::ui::shell::geom::shell_scale_for_window(size[0] as i32, size[1] as i32)
                         .factor();
-                (PanelPlacement::top_left(dx, dy, size[0] as f32, scale), None)
+                (
+                    PanelPlacement::top_left(dx, dy, size[0] as f32, scale),
+                    None,
+                )
             }
         };
         if frame.stats.due(now) {
             let frame_ms = frame.timer.frame_ms_mean();
             let tps = frame.simulation_rate.tps;
             let gpu_ms = gpu.timer().take_frame_ms();
-            frame.stats.close_window(
-                now,
-                frame_ms,
-                tps,
-                sample,
-                simulation_cpu,
-                gpu_ms,
-            );
+            frame
+                .stats
+                .close_window(now, frame_ms, tps, sample, simulation_cpu, gpu_ms);
         }
         let frame = &mut *frame;
         let mut rows = panel::rows(&frame.stats.shown, self.thread_rows);
@@ -397,7 +406,9 @@ impl PerformanceOverlay {
         };
         gpu.queue()
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
-        frame.pool.upload(gpu, POOL_KEY, frame.view.painted().instances());
+        frame
+            .pool
+            .upload(gpu, POOL_KEY, frame.view.painted().instances());
         let view = destination.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Window FPS"),
@@ -423,7 +434,7 @@ impl PerformanceOverlay {
             multiview_mask: None,
         });
         // The passthrough pipeline compares Always and writes no depth, so
-        // the runs paint in order: boxes and bars under the text.
+        // the runs paint in order: the card and bars under the text.
         if let Some((buffer, _)) = frame.pool.get(POOL_KEY) {
             for (material, range) in frame.view.painted().runs() {
                 let texture = match material {
@@ -452,11 +463,11 @@ impl PerformanceOverlay {
     }
 }
 
-/// Lay `rows` out down from `placement.top` in reading order into `view`,
-/// each on its own black box as the game's message line draws text,
-/// left-aligned at `placement.left`, and return the last box's bottom edge. A
-/// row too wide narrows as long translations do in VERA's boxes, and
-/// [`fit_row`] shortens it only past the tightest squeeze.
+/// Lay `rows` out down from `placement.top` in reading order into `view`, on
+/// one translucent card with a lifted header and hairlines between sections,
+/// left-aligned at `placement.left`, and return the card's bottom edge. A row
+/// too wide narrows as long translations do in VERA's boxes, and [`fit_row`]
+/// shortens it only past the tightest squeeze.
 fn layout_rows(
     font: &BitFont,
     rows: &mut [Vec<Part>],
@@ -464,21 +475,75 @@ fn layout_rows(
     view: &mut PanelView,
 ) -> f32 {
     let scale = placement.scale;
-    let row_height = (font.cell_height() + 2.0) * scale;
+    let row_height = font.cell_height() + 2.0;
     let left = placement.left.round();
-    let mut box_top = placement.top.round();
+    let top = placement.top.round();
     let max_width = placement.max_width / scale;
+    let text_max = (max_width - 2.0 * PAD_X).max(1.0);
     view.begin(scale);
+    // Fit each row first: the card is only as wide as its widest row.
+    let mut fitted = Vec::with_capacity(rows.len());
     for row in rows.iter_mut() {
         let fit = font
-            .first_fit(|font| row_width(font, row) <= max_width)
+            .first_fit(|font| row_width(font, row) <= text_max)
             .unwrap_or_else(|tightest| tightest);
+        let width = font.fitted(fit, |font| {
+            fit_row(font, row, text_max);
+            row_width(font, row)
+        });
+        fitted.push((fit, width));
+    }
+    let text_width = fitted.iter().map(|&(_, width)| width).fold(0.0, f32::max);
+    let card_width = ((text_width + 2.0 * PAD_X) * scale)
+        .min(placement.max_width)
+        .max(1.0);
+    let card_height = (rows.len() as f32 * row_height + 2.0 * PAD_Y) * scale;
+    let bottom = top + card_height;
+    let inner_width = (card_width - 2.0 * scale).max(0.0);
+    let inner_height = (card_height - 2.0 * scale).max(0.0);
+    // A short shadow, the rim and the glass ground.
+    view.solid_rgba(
+        [left + SHADOW_OFFSET * scale, top + SHADOW_OFFSET * scale],
+        [card_width, card_height],
+        CARD_SHADOW,
+    );
+    view.solid_rgba([left, top], [card_width, card_height], CARD_RIM);
+    view.solid_rgba(
+        [left + scale, top + scale],
+        [inner_width, inner_height],
+        CARD_GROUND,
+    );
+    // The first row sits on a lifted header band under the bright top rule.
+    let header_bottom = top + (PAD_Y + row_height) * scale;
+    view.solid_rgba(
+        [left + scale, top + scale],
+        [inner_width, (header_bottom - top - scale).max(0.0)],
+        CARD_HEADER,
+    );
+    view.solid_rgba(
+        [left + scale, top + scale],
+        [inner_width, HEADER_RULE * scale],
+        CARD_ACCENT,
+    );
+    // Hairlines sit on the row boundaries, inset from the card's sides.
+    for index in 1..rows.len() {
+        let y = top + (PAD_Y + index as f32 * row_height) * scale;
+        view.solid_rgba(
+            [left + 3.0 * scale, y],
+            [(card_width - 6.0 * scale).max(0.0), scale.max(1.0)],
+            CARD_RULE,
+        );
+    }
+    view.solid_rgba(
+        [left + 3.0 * scale, bottom - scale],
+        [(card_width - 6.0 * scale).max(0.0), scale.max(1.0)],
+        CARD_RULE,
+    );
+    for (index, row) in rows.iter().enumerate() {
+        let (fit, _) = fitted[index];
+        let text_top = top + (PAD_Y + index as f32 * row_height) * scale + scale;
         font.fitted(fit, |font| {
-            fit_row(font, row, max_width);
-            let width = row_width(font, row) * scale + 2.0 * scale;
-            view.solid([left, box_top], [width, row_height], [0; 3]);
-            let text_top = box_top + scale;
-            let mut x = left + scale;
+            let mut x = left + PAD_X * scale;
             for part in row.iter() {
                 match part {
                     Part::Text(text, rgb) => {
@@ -488,11 +553,10 @@ fn layout_rows(
                         x += width;
                     }
                     Part::Bars(loads) => {
-                        let bar_top = text_top + BAR_DROP * scale;
-                        for (index, &load) in loads.iter().enumerate() {
-                            let bar_x = x + index as f32 * (BAR_WIDTH + BAR_GAP) * scale;
+                        for (bar, &load) in loads.iter().enumerate() {
+                            let bar_x = x + bar as f32 * (BAR_WIDTH + BAR_GAP) * scale;
                             let size = [BAR_WIDTH * scale, BAR_HEIGHT * scale];
-                            view.solid([bar_x, bar_top], size, TRACK);
+                            view.solid([bar_x, text_top + BAR_DROP * scale], size, TRACK);
                             let filled = (BAR_HEIGHT * load.clamp(0.0, 100.0) / 100.0)
                                 .round()
                                 .max(1.0);
@@ -504,7 +568,7 @@ fn layout_rows(
                                 GREEN
                             };
                             view.solid(
-                                [bar_x, bar_top + (BAR_HEIGHT - filled) * scale],
+                                [bar_x, text_top + (BAR_DROP + BAR_HEIGHT - filled) * scale],
                                 [size[0], filled * scale],
                                 color,
                             );
@@ -514,9 +578,8 @@ fn layout_rows(
                 }
             }
         });
-        box_top += row_height;
     }
-    box_top
+    bottom
 }
 
 /// A row's width in font pixels.
@@ -630,19 +693,23 @@ mod tests {
         let text = "Most CPU:  Objects 38%";
         let natural = font.text_width(text) as f32;
         let mut rows = vec![vec![Part::Text(text.to_owned(), GREEN)]];
+        // The card's padding comes out of the text's room, so give the card
+        // back the padding and make only the text itself a little too wide.
+        let max_width = natural * 0.9 + 2.0 * PAD_X;
         let placement = PanelPlacement {
             left: 0.0,
             top: 0.0,
             scale: 1.0,
-            max_width: natural * 0.9,
+            max_width,
         };
         let (_, boxes) = painted(&font, &mut rows, placement);
         assert_eq!(rows[0][0], Part::Text(text.to_owned(), GREEN));
-        // The box holds the narrowed text and its 1-pixel margins.
+        // The lifted shadow reaches two pixels past the card.
         assert!(
-            boxes[0].size[0] <= natural * 0.9 + 2.0,
-            "{}",
-            boxes[0].size[0]
+            boxes[0].size[0] <= max_width + 2.0,
+            "{} <= {}",
+            boxes[0].size[0],
+            max_width + 2.0
         );
     }
 
@@ -656,14 +723,19 @@ mod tests {
         // A 400-pixel battlefield at (100, 50), zoomed 2x.
         let placement = PanelPlacement::top_left(100.0, 50.0, 400.0, 2.0);
         let (bottom, boxes) = painted(&font, &mut rows, placement);
-        // EDGE font pixels in from the top and left, the first row on top.
-        let row_height = (font.cell_height() + 2.0) * 2.0;
-        for (index, quad) in boxes.iter().enumerate() {
-            assert_eq!(quad.position, [108.0, 58.0 + index as f32 * row_height]);
-        }
-        assert!(boxes[0].size[0] < boxes[1].size[0]);
-        assert_eq!(bottom, 58.0 + 2.0 * row_height);
-        // The message list starts an EDGE below the last row.
+        // EDGE font pixels in from the top and left, one card around both rows.
+        let row_height = font.cell_height() + 2.0;
+        let card_height = (2.0 * row_height + 2.0 * PAD_Y) * 2.0;
+        let card_width = (font.text_width("aaaa") as f32 + 2.0 * PAD_X) * 2.0;
+        assert_eq!(boxes[0].position, [112.0, 62.0]);
+        assert_eq!(boxes[0].size, [card_width, card_height]);
+        assert_eq!(boxes[1].position, [108.0, 58.0]);
+        assert_eq!(boxes[1].size, [card_width, card_height]);
+        // The ground sits inside the rim on all four sides.
+        assert_eq!(boxes[2].position, [110.0, 60.0]);
+        assert_eq!(boxes[2].size, [card_width - 4.0, card_height - 4.0]);
+        assert_eq!(bottom, 58.0 + card_height);
+        // The message list starts an EDGE below the card.
         let message_top = 50.0 + placement.battlefield_rows(bottom) as f32 * 2.0;
         assert_eq!(message_top, bottom + EDGE * 2.0);
     }

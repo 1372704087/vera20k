@@ -10,7 +10,10 @@ use crate::i18n::{tr, tr_fill};
 use crate::sim::frame_profile::PHASE_COUNT;
 use crate::util::time::{Duration, Instant};
 
-/// The panel's green, and the yellow and red it marks hot spots with.
+/// The panel's header, labels, green values, and the yellow and red it marks
+/// hot spots with.
+pub(super) const HEADER: [u8; 3] = [232, 255, 226];
+pub(super) const LABEL: [u8; 3] = [126, 205, 116];
 pub(super) const GREEN: [u8; 3] = [60, 210, 45];
 pub(super) const WARM: [u8; 3] = [249, 255, 0];
 pub(super) const HOT: [u8; 3] = [255, 0, 0];
@@ -244,10 +247,10 @@ pub(super) enum Part {
 /// to say, and with `thread_rows` (the Thread Stats key) Threads and a
 /// match's Ticks.
 pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
-    let mut rows = vec![vec![Part::Text(first_row(shown), GREEN)]];
+    let mut rows = vec![vec![Part::Text(first_row(shown), HEADER)]];
     if let Some((first, rest)) = shown.areas.split_first() {
         let mut row = vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelMostCpu")), GREEN),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelMostCpu")), LABEL),
             Part::Text(area(first), WARM),
         ];
         if !rest.is_empty() {
@@ -260,7 +263,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
         let average = format!("{:.0}", loads.iter().sum::<f32>() / loads.len() as f32);
         let average = tr_fill("VERA:FpsPanelAverage", &[("percent", &average)]);
         let mut row = vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelCores")), GREEN),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelCores")), LABEL),
             Part::Bars(loads.clone()),
             Part::Text(format!("   {average}"), GREEN),
         ];
@@ -285,7 +288,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
     if let Some(threads) = shown.threads.filter(|_| thread_rows) {
         let load = |key, percent: f32| tr_fill(key, &[("percent", &format!("{percent:.0}"))]);
         rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelThreads")), GREEN),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelThreads")), LABEL),
             Part::Text(
                 format!(
                     "{}{DOT}{}{DOT}{}",
@@ -301,7 +304,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
     if let Some(rates) = shown.loop_rates.filter(|_| thread_rows) {
         let count = |key, rate: f32| tr_fill(key, &[("count", &thousands(rate.round() as usize))]);
         rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelTicks")), GREEN),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelTicks")), LABEL),
             Part::Text(
                 format!(
                     "{}{DOT}{}{DOT}{}",
@@ -324,7 +327,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
         );
         let time = tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(gpu_ms))]);
         rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelGpu")), GREEN),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelGpu")), LABEL),
             Part::Bars(vec![load]),
             Part::Text(format!("   {percent}{DOT}{time}"), GREEN),
         ]);

@@ -52,6 +52,28 @@ pub struct PendingTextureReadback {
 }
 
 impl PendingTextureReadback {
+    /// Encode a copy of one rectangle of the final production BGRA8 texture
+    /// into a mappable buffer, such as the ground under a HUD panel that
+    /// blurs what it sits on. The same submission rule applies.
+    pub fn encode_bgra_rect(
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+        format: wgpu::TextureFormat,
+        origin: [u32; 2],
+        size: [u32; 2],
+    ) -> Result<Self, FrameReadbackError> {
+        Self::encode_rect(
+            device,
+            encoder,
+            texture,
+            origin,
+            size,
+            BGRA8_BYTES_PER_PIXEL,
+            swizzles_rgba(format)?,
+        )
+    }
+
     /// Encode a copy from the final production BGRA8 texture into a mappable
     /// buffer.
     ///
@@ -64,22 +86,7 @@ impl PendingTextureReadback {
         width: u32,
         height: u32,
     ) -> Result<Self, FrameReadbackError> {
-        let swizzle_rgba = match format {
-            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => false,
-            // Android configures the surface as RGBA; its red and blue bytes
-            // are swapped below so every caller keeps reading BGRA.
-            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => true,
-            other => return Err(FrameReadbackError::UnsupportedFormat(other)),
-        };
-        Self::encode_rect(
-            device,
-            encoder,
-            texture,
-            [0, 0],
-            [width, height],
-            BGRA8_BYTES_PER_PIXEL,
-            swizzle_rgba,
-        )
+        Self::encode_bgra_rect(device, encoder, texture, format, [0, 0], [width, height])
     }
 
     /// Encode a copy of one rectangle of a one-byte-per-texel texture, such
@@ -289,6 +296,18 @@ fn align_up(value: u32, alignment: u32) -> Option<u32> {
     value
         .checked_add(alignment - 1)
         .map(|sum| sum & !(alignment - 1))
+}
+
+/// Whether a surface format's bytes come out red first, so that every caller
+/// keeps reading BGRA.
+fn swizzles_rgba(format: wgpu::TextureFormat) -> Result<bool, FrameReadbackError> {
+    match format {
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => Ok(false),
+        // Android configures the surface as RGBA; its red and blue bytes are
+        // swapped below so every caller keeps reading BGRA.
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => Ok(true),
+        other => Err(FrameReadbackError::UnsupportedFormat(other)),
+    }
 }
 
 fn strip_row_padding(

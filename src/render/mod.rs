@@ -36,6 +36,7 @@ pub mod chrome_atlas;
 pub mod chrono_screen;
 pub mod color_vision;
 pub mod combat_light;
+pub mod cpu_blur;
 pub mod cursor_atlas;
 // The GPU harnesses, which the client's tests share.
 #[cfg(any(test, feature = "test-support"))]

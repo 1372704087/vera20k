@@ -602,69 +602,13 @@ fn blurred(
     to: (usize, usize),
     brightness: u32,
 ) -> Vec<u8> {
-    let mut pixels = averaged(rgba, from, to);
-    let mut scratch = pixels.clone();
-    for _ in 0..BLUR_PASSES {
-        box_blur(&pixels, &mut scratch, to, (1, 0));
-        box_blur(&scratch, &mut pixels, to, (0, 1));
-    }
-    pixels
+    super::cpu_blur::blurred(rgba, from, to, BLUR_PASSES, BLUR_RADIUS)
         .iter()
         .flat_map(|rgb| {
             let [r, g, b] = rgb.map(|value| (value * brightness / 256) as u8);
             [r, g, b, 255]
         })
         .collect()
-}
-
-/// Each texel is the mean of the source pixels under it. `to` is no larger
-/// than `from` on either axis, so every texel has some.
-fn averaged(rgba: &[u8], from: (usize, usize), to: (usize, usize)) -> Vec<[u32; 3]> {
-    let mut out = Vec::with_capacity(to.0 * to.1);
-    for ty in 0..to.1 {
-        let rows = ty * from.1 / to.1..(ty + 1) * from.1 / to.1;
-        for tx in 0..to.0 {
-            let columns = tx * from.0 / to.0..(tx + 1) * from.0 / to.0;
-            let mut sum = [0u32; 3];
-            for y in rows.clone() {
-                let row = &rgba[(y * from.0 + columns.start) * 4..(y * from.0 + columns.end) * 4];
-                for pixel in row.chunks_exact(4) {
-                    for (total, &value) in sum.iter_mut().zip(pixel) {
-                        *total += u32::from(value);
-                    }
-                }
-            }
-            let count = (rows.len() * columns.len()).max(1) as u32;
-            out.push(sum.map(|total| total / count));
-        }
-    }
-    out
-}
-
-/// One box blur along `step`, the edge texels repeated past the edge.
-fn box_blur(
-    from: &[[u32; 3]],
-    to: &mut [[u32; 3]],
-    (width, height): (usize, usize),
-    step: (usize, usize),
-) {
-    let radius = BLUR_RADIUS as isize;
-    let at = |base: usize, offset: isize, step: usize, len: usize| {
-        (base as isize + offset * step as isize).clamp(0, len as isize - 1) as usize
-    };
-    for y in 0..height {
-        for x in 0..width {
-            let mut sum = [0u32; 3];
-            for offset in -radius..=radius {
-                let column = at(x, offset, step.0, width);
-                let row = at(y, offset, step.1, height);
-                for (total, value) in sum.iter_mut().zip(from[row * width + column]) {
-                    *total += value;
-                }
-            }
-            to[y * width + x] = sum.map(|total| total / (2 * BLUR_RADIUS as u32 + 1));
-        }
-    }
 }
 
 #[cfg(all(test, tests_render_a_r))]

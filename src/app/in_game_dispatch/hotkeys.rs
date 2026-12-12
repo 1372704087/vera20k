@@ -1164,6 +1164,7 @@ pub(crate) fn dispatch_retail_hotkey(
         // a typing key reaches here, after the chat edit.
         HotkeyCommand::PerformanceStats
         | HotkeyCommand::ThreadStats
+        | HotkeyCommand::PerformanceTheme
         | HotkeyCommand::LockCursor
         | HotkeyCommand::FullScreen
         | HotkeyCommand::StringKeys => run_window_command(
@@ -1425,8 +1426,19 @@ pub(crate) fn run_window_command(
             crate::app::App::set_full_screen(platform, options_profile, full_screen);
         }
         HotkeyCommand::PerformanceStats => {
-            let shown = performance_overlay.toggle();
-            follow_performance_stats(frontend, &mut match_state.menus, shown);
+            let mode = performance_overlay.cycle();
+            follow_performance_stats(
+                frontend,
+                &mut match_state.menus,
+                performance_overlay.is_visible(),
+            );
+            log::info!("Performance panel: {mode:?}");
+        }
+        // The theme key only changes how the panel draws; a hidden panel
+        // keeps the new theme for its next showing.
+        HotkeyCommand::PerformanceTheme => {
+            let theme = performance_overlay.toggle_theme();
+            log::info!("Performance panel theme: {theme:?}");
         }
         // The rows are the panel's: asking for them while it is hidden
         // shows it.

@@ -10,15 +10,71 @@ use crate::i18n::{tr, tr_fill};
 use crate::sim::frame_profile::PHASE_COUNT;
 use crate::util::time::{Duration, Instant};
 
-/// The panel's header, labels, green values, and the yellow and red it marks
-/// hot spots with.
-pub(super) const HEADER: [u8; 3] = [232, 255, 226];
-pub(super) const LABEL: [u8; 3] = [126, 205, 116];
-pub(super) const GREEN: [u8; 3] = [60, 210, 45];
-pub(super) const WARM: [u8; 3] = [249, 255, 0];
-pub(super) const HOT: [u8; 3] = [255, 0, 0];
-/// A core bar's empty part.
-pub(super) const TRACK: [u8; 3] = [30, 84, 24];
+/// The colours a theme draws its rows in: the panel's header, labels, values,
+/// the hot spots on the Most CPU row, the three loads a core bar takes, the
+/// empty part of a bar and the GPU's bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Palette {
+    pub(super) header: [u8; 3],
+    pub(super) label: [u8; 3],
+    pub(super) value: [u8; 3],
+    /// The costliest areas first, one colour each, cycling.
+    pub(super) areas: [[u8; 3]; 6],
+    pub(super) bar_low: [u8; 3],
+    pub(super) bar_mid: [u8; 3],
+    pub(super) bar_high: [u8; 3],
+    pub(super) track: [u8; 3],
+    pub(super) gpu: [u8; 3],
+}
+
+/// The glass theme: the light text and the six hot spots of the panel's
+/// coloured card.
+pub(super) const GLASS: Palette = Palette {
+    header: [244, 247, 255],
+    label: [210, 222, 255],
+    value: [244, 247, 255],
+    areas: [
+        [106, 168, 255],
+        [183, 155, 255],
+        [79, 227, 210],
+        [255, 209, 102],
+        [255, 154, 98],
+        [255, 122, 184],
+    ],
+    bar_low: [79, 195, 255],
+    bar_mid: [183, 155, 255],
+    bar_high: [255, 107, 95],
+    track: [70, 84, 150],
+    gpu: [63, 214, 198],
+};
+
+/// The native theme: the plain grey card, where only an overloaded core
+/// stands out.
+pub(super) const NATIVE: Palette = Palette {
+    header: [240, 242, 246],
+    label: [158, 166, 178],
+    value: [214, 219, 228],
+    areas: [
+        [240, 242, 246],
+        [214, 219, 228],
+        [190, 196, 208],
+        [170, 177, 190],
+        [158, 166, 178],
+        [146, 154, 168],
+    ],
+    bar_low: [190, 196, 208],
+    bar_mid: [255, 209, 102],
+    bar_high: [255, 107, 95],
+    track: [58, 62, 72],
+    gpu: [190, 196, 208],
+};
+
+/// A core bar turns violet from this load and red from the overload one, in
+/// both themes.
+pub(super) const BAR_MID_LOAD: f32 = 45.0;
+pub(super) const BAR_HIGH_LOAD: f32 = 60.0;
+/// A core at or above this load breathes in the glass theme.
+pub(super) const BAR_BREATHING_LOAD: f32 = 90.0;
 
 const WINDOW: Duration = Duration::from_secs(1);
 /// The gap between a row's entries.
@@ -235,27 +291,46 @@ fn most_cpu(
     areas
 }
 
-/// One stretch of a row: text in a color, or one bar per core.
+/// One stretch of a row: text in a color, one bar per core, or the GPU's
+/// bar.
 #[derive(Debug, PartialEq)]
 pub(super) enum Part {
     Text(String, [u8; 3]),
+    /// One bar per core, in the load's colour.
     Bars(Vec<f32>),
+    /// The GPU's share of the time between frames, in the theme's own
+    /// colour.
+    Gpu(f32),
 }
 
 /// The panel's rows in the language in use ([`crate::i18n`]): rates and
 /// units, Most CPU, Cores and the GPU, each row only once it has something
 /// to say, and with `thread_rows` (the Thread Stats key) Threads and a
-/// match's Ticks.
-pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
-    let mut rows = vec![vec![Part::Text(first_row(shown), HEADER)]];
-    if let Some((first, rest)) = shown.areas.split_first() {
-        let mut row = vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelMostCpu")), LABEL),
-            Part::Text(area(first), WARM),
-        ];
-        if !rest.is_empty() {
-            let rest = rest.iter().map(|other| format!("{DOT}{}", area(other)));
-            row.push(Part::Text(rest.collect(), GREEN));
+/// match's Ticks. `compact` leaves the rates and units alone. The rows are
+/// drawn in `palette`.
+pub(super) fn rows(
+    shown: &Shown,
+    thread_rows: bool,
+    palette: &Palette,
+    compact: bool,
+) -> Vec<Vec<Part>> {
+    let mut rows = vec![vec![Part::Text(first_row(shown), palette.header)]];
+    if compact {
+        return rows;
+    }
+    if !shown.areas.is_empty() {
+        let mut row = vec![Part::Text(
+            format!("{}  ", tr("VERA:FpsPanelMostCpu")),
+            palette.label,
+        )];
+        // Each area is its own part, so the row shows them in the hot spots'
+        // colours and a row too wide drops the costliest-last ones whole.
+        for (rank, entry) in shown.areas.iter().enumerate() {
+            let separator = if rank == 0 { "" } else { DOT };
+            row.push(Part::Text(
+                format!("{separator}{}", area(entry)),
+                palette.areas[rank % palette.areas.len()],
+            ));
         }
         rows.push(row);
     }
@@ -263,9 +338,9 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
         let average = format!("{:.0}", loads.iter().sum::<f32>() / loads.len() as f32);
         let average = tr_fill("VERA:FpsPanelAverage", &[("percent", &average)]);
         let mut row = vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelCores")), LABEL),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelCores")), palette.label),
             Part::Bars(loads.clone()),
-            Part::Text(format!("   {average}"), GREEN),
+            Part::Text(format!("   {average}"), palette.value),
         ];
         // Only when the system holds the game to fewer cores than it has.
         if let Some((allowed, total)) = shown
@@ -279,7 +354,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
                     ("total", &total.to_string()),
                 ],
             );
-            row.push(Part::Text(format!("{DOT}{allowed}"), WARM));
+            row.push(Part::Text(format!("{DOT}{allowed}"), palette.bar_mid));
         }
         rows.push(row);
     }
@@ -288,7 +363,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
     if let Some(threads) = shown.threads.filter(|_| thread_rows) {
         let load = |key, percent: f32| tr_fill(key, &[("percent", &format!("{percent:.0}"))]);
         rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelThreads")), LABEL),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelThreads")), palette.label),
             Part::Text(
                 format!(
                     "{}{DOT}{}{DOT}{}",
@@ -296,7 +371,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
                     load("VERA:FpsPanelSimThread", threads.simulation),
                     load("VERA:FpsPanelOtherThreads", threads.others),
                 ),
-                GREEN,
+                palette.value,
             ),
         ]);
     }
@@ -304,7 +379,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
     if let Some(rates) = shown.loop_rates.filter(|_| thread_rows) {
         let count = |key, rate: f32| tr_fill(key, &[("count", &thousands(rate.round() as usize))]);
         rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelTicks")), LABEL),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelTicks")), palette.label),
             Part::Text(
                 format!(
                     "{}{DOT}{}{DOT}{}",
@@ -312,7 +387,7 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
                     count("VERA:FpsPanelTicksSim", rates.simulation_ticks),
                     count("VERA:FpsPanelLoopTurns", rates.turns),
                 ),
-                GREEN,
+                palette.value,
             ),
         ]);
     }
@@ -327,12 +402,24 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool) -> Vec<Vec<Part>> {
         );
         let time = tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(gpu_ms))]);
         rows.push(vec![
-            Part::Text(format!("{}  ", tr("VERA:FpsPanelGpu")), LABEL),
-            Part::Bars(vec![load]),
-            Part::Text(format!("   {percent}{DOT}{time}"), GREEN),
+            Part::Text(format!("{}  ", tr("VERA:FpsPanelGpu")), palette.label),
+            Part::Gpu(load),
+            Part::Text(format!("   {percent}{DOT}{time}"), palette.value),
         ]);
     }
     rows
+}
+
+/// The colour a bar's load draws in: the theme's low colour under half, its
+/// middle one up to the overload, and its hot one from there.
+pub(super) fn bar_color(palette: &Palette, load: f32) -> [u8; 3] {
+    if load >= BAR_HIGH_LOAD {
+        palette.bar_high
+    } else if load >= BAR_MID_LOAD {
+        palette.bar_mid
+    } else {
+        palette.bar_low
+    }
 }
 
 /// `ms` with one decimal under 10 and none from there.
@@ -395,7 +482,7 @@ mod tests {
     fn text(part: &Part) -> &str {
         match part {
             Part::Text(text, _) => text,
-            Part::Bars(_) => "",
+            Part::Bars(_) | Part::Gpu(_) => "",
         }
     }
 
@@ -413,16 +500,28 @@ mod tests {
             core_loads: Some(vec![90.0, 10.0]),
             ..Shown::default()
         };
-        let rows = rows(&shown, false);
+        let rows = rows(&shown, false, &GLASS, false);
         assert_eq!(
             text(&rows[0][0]),
             "FPS 60  ·  17 ms  ·  Sim 30 TPS  ·  Units 12,345"
         );
-        assert_eq!(rows[1][1], Part::Text("Movement 38%".to_owned(), WARM));
-        assert_eq!(text(&rows[1][2]), "  ·  Draw world 27%  ·  Vision 11%");
+        // Each area is a part of its own, in the hot spots' colours.
+        assert_eq!(rows[1][1], Part::Text("Movement 38%".to_owned(), GLASS.areas[0]));
+        assert_eq!(
+            rows[1][2],
+            Part::Text(format!("{DOT}Draw world 27%"), GLASS.areas[1])
+        );
+        assert_eq!(
+            rows[1][3],
+            Part::Text(format!("{DOT}Vision 11%"), GLASS.areas[2])
+        );
         assert_eq!(rows[2][1], Part::Bars(vec![90.0, 10.0]));
         assert_eq!(text(&rows[2][2]), "   avg 50%");
         assert_eq!(rows.len(), 3);
+        // The compact panel shows the rates and units alone.
+        let compact = super::rows(&shown, false, &GLASS, true);
+        assert_eq!(compact.len(), 1);
+        assert_eq!(compact[0], rows[0]);
         // Shell screens: no match figures, no measured areas or cores yet.
         let shell = rows_of(Shown {
             frame_ms: 4.0,
@@ -441,22 +540,24 @@ mod tests {
                     ..Shown::default()
                 },
                 false,
+                &GLASS,
+                false,
             )
             .pop()
             .expect("a first row")
         };
         let row = gpu(5.0, 20.0);
         assert_eq!(text(&row[0]), "GPU  ");
-        assert_eq!(row[1], Part::Bars(vec![25.0]));
+        assert_eq!(row[1], Part::Gpu(25.0));
         assert_eq!(text(&row[2]), "   25%  ·  5.0 ms");
         // A GPU-bound frame fills the bar, and no frame rate yet means no row.
-        assert_eq!(gpu(30.0, 20.0)[1], Part::Bars(vec![100.0]));
+        assert_eq!(gpu(30.0, 20.0)[1], Part::Gpu(100.0));
         assert_eq!(gpu(5.0, f32::NAN).len(), 1);
     }
 
     /// The rows' text with the thread rows on.
     fn rows_of(shown: Shown) -> Vec<String> {
-        rows(&shown, true)
+        rows(&shown, true, &GLASS, false)
             .iter()
             .map(|row| row.iter().map(text).collect())
             .collect()
@@ -522,7 +623,7 @@ mod tests {
             loop_rates: rates,
             ..Shown::default()
         };
-        assert_eq!(super::rows(&shown, false).len(), 2);
+        assert_eq!(super::rows(&shown, false, &GLASS, false).len(), 2);
         let rows = rows_of(shown);
         assert_eq!(rows[1], "Cores     avg 55%  ·  1 of 8 allowed");
         assert_eq!(

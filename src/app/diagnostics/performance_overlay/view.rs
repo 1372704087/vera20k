@@ -7,14 +7,17 @@ use vera20k_gui::{Layer, Origin, Rect, Rgba};
 use crate::render::bit_font::BitFont;
 use crate::render::hud_paint::{HudPaint, HudSpace, NodeDraw};
 use crate::render::retained_hud::{Rest, RetainedHud, rgb};
+use crate::render::shell_paint::quad;
 use crate::render::text_engine::Fit;
 
 /// A track and a fill for each of 1,024 cores, with room for the rows.
 const MAX_NODES: usize = 4096;
-/// The boxes and bars lie under all the text, so each takes one draw: two
-/// runs, each under a part of its own.
-const SOLIDS: usize = 0;
-const TEXTS: usize = 1;
+/// The glass ground, the boxes and bars, and the text: three runs, each
+/// under a part of its own, so the ground lies under the boxes, which lie
+/// under all the text.
+const GROUND: usize = 0;
+const SOLIDS: usize = 1;
+const TEXTS: usize = 2;
 
 pub(super) struct PanelView {
     nodes: RetainedHud,
@@ -25,7 +28,7 @@ pub(super) struct PanelView {
 impl PanelView {
     pub(super) fn new() -> Self {
         Self {
-            nodes: RetainedHud::new(Layer::Field, Origin::Host, MAX_NODES, 2, Rest::Hide),
+            nodes: RetainedHud::new(Layer::Field, Origin::Host, MAX_NODES, 3, Rest::Hide),
             scale: 1.0,
         }
     }
@@ -33,7 +36,7 @@ impl PanelView {
     pub(super) fn begin(&mut self, scale: f32) {
         self.scale = scale;
         self.nodes.begin();
-        for run in [SOLIDS, TEXTS] {
+        for run in [GROUND, SOLIDS, TEXTS] {
             self.nodes.select(run);
             self.nodes.part(None);
         }
@@ -56,6 +59,23 @@ impl PanelView {
             Rgba(color[0], color[1], color[2], color[3]),
             draw,
         );
+    }
+
+    /// The whole card as one picture of its own texture, at its own size.
+    pub(super) fn ground(&mut self, at: [f32; 2], size: [f32; 2]) {
+        let draw = NodeDraw {
+            instance: Some(quad(
+                at,
+                size,
+                ([0.0; 2], [1.0; 2]),
+                [1.0; 3],
+                1.0,
+                0.0,
+            )),
+            ..Default::default()
+        };
+        self.nodes.select(GROUND);
+        self.nodes.picture(whole(at, size), draw);
     }
 
     pub(super) fn text(

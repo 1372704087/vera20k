@@ -20,7 +20,7 @@ const VK_SPACE: u16 = 0x20;
 const VK_DELETE: u16 = 0x2e;
 
 /// VERA's own commands that come with a key: Performance Stats Ctrl+Alt+F,
-/// Thread Stats Ctrl+Alt+G, Lock
+/// Thread Stats Ctrl+Alt+G, Performance Panel Theme Ctrl+Alt+P, Lock
 /// Cursor to Window Ctrl+Alt+L, Full Screen Alt+Enter, String Keys Ctrl+Alt+K,
 /// Edit Layout Ctrl+Alt+E, Super Weapon Building Timers Ctrl+Alt+T, Formation
 /// Line F, Formation Lock O, Ferry J, Guard Zone Ctrl+G,
@@ -28,9 +28,10 @@ const VK_DELETE: u16 = 0x2e;
 /// Alt+T.
 /// Retail `KEYBOARDMD.INI` binds none of these keys but F, which is its
 /// Follow; [`HotkeyBindings::move_follow_off_formation_key`] moves that.
-const VERA_DEFAULT_KEYS: [(HotkeyCommand, u16); 18] = [
+const VERA_DEFAULT_KEYS: [(HotkeyCommand, u16); 19] = [
     (HotkeyCommand::PerformanceStats, CTRL_BIT | ALT_BIT | 0x46),
     (HotkeyCommand::ThreadStats, CTRL_BIT | ALT_BIT | 0x47),
+    (HotkeyCommand::PerformanceTheme, CTRL_BIT | ALT_BIT | 0x50),
     (HotkeyCommand::LockCursor, CTRL_BIT | ALT_BIT | 0x4c),
     (HotkeyCommand::FullScreen, ALT_BIT | 0x0d),
     (HotkeyCommand::StringKeys, CTRL_BIT | ALT_BIT | 0x4b),
@@ -116,6 +117,8 @@ pub enum HotkeyCommand {
     PerformanceStats,
     /// Show or hide the performance panel's Threads and Ticks rows.
     ThreadStats,
+    /// Switch the performance panel between its glass and its native theme.
+    PerformanceTheme,
     LockCursor,
     FullScreen,
     /// Swap the interface between each label's text and its string-table key
@@ -602,6 +605,7 @@ impl HotkeyBindings {
         let HotkeyResolution::Command(
             command @ (HotkeyCommand::PerformanceStats
             | HotkeyCommand::ThreadStats
+            | HotkeyCommand::PerformanceTheme
             | HotkeyCommand::LockCursor
             | HotkeyCommand::FullScreen
             | HotkeyCommand::StringKeys),

@@ -7,7 +7,9 @@
 //!
 //! The blur comes from [`crate::render::cpu_blur`]: the read-back battlefield
 //! is averaged down to a small picture, blurred there, and scaled back up
-//! bilinearly, which costs a few thousand texels whatever the window is.
+//! bilinearly, which costs a few thousand texels whatever the window is. The
+//! picture follows the design's CSS: its backdrop filter, its 158 degree wash,
+//! its radial top light, its inset light and its 152 degree rim.
 
 use crate::render::cpu_blur;
 
@@ -17,13 +19,28 @@ use crate::render::cpu_blur;
 const DOWNSCALE: usize = 8;
 const BLUR_PASSES: usize = 3;
 const BLUR_RADIUS: usize = 2;
-/// The rim's width, in card pixels.
-const RIM: f32 = 1.0;
+/// The rim's width, in design pixels.
+const RIM: f32 = 1.5;
 /// The tint the ground is drawn in where no battlefield has been read back.
 const UNREAD: [u8; 3] = [20, 24, 52];
-/// The top light's share at the card's top edge, and how fast it breathes.
-const GLOW: f32 = 0.16;
-const GLOW_PERIOD: f32 = 5.0;
+/// The design's backdrop filter on the battlefield under the card:
+/// `saturate(220%) brightness(1.08)`.
+const SATURATE: f32 = 2.2;
+const BRIGHTEN: f32 = 1.08;
+/// The top light: its colour, its share at the middle of the card's top edge,
+/// how far down the card it reaches, how much of its radius it fades over and
+/// how much of it the animation keeps.
+const GLOW_COLOR: [u8; 3] = [124, 164, 255];
+const GLOW: f32 = 0.30;
+const GLOW_REACH: f32 = 0.48;
+const GLOW_FADE: f32 = 0.72;
+const GLOW_PERIOD: f32 = 6.0;
+const GLOW_FLOOR: f32 = 0.62;
+/// The inset light along the card's top edge, weaker down its sides: its
+/// colour, its share at the edge and how far in it reaches, in design pixels.
+const INSET_COLOR: [u8; 3] = [130, 160, 255];
+const INSET: f32 = 0.16;
+const INSET_REACH: f32 = 16.0;
 /// How fast the rim's bright spot travels around the card, in turns a second,
 /// and how wide it is, in turns.
 const SPOT_SPEED: f32 = 0.11;
@@ -47,14 +64,16 @@ const RIM_COLORS: [(f32, [u8; 4]); 4] = [
 ];
 
 /// Paint the card into `out` (RGBA, `width` by `height`, straight alpha):
-/// `backdrop` is the BGRA battlefield under it, when one has been read back,
-/// and `time` the seconds the panel has been shown, which moves the rim's
-/// bright spot and breathes the top light.
+/// `radius` its corner radius and `scale` its design pixels per window pixel,
+/// `backdrop` the BGRA battlefield under it, when one has been read back, and
+/// `time` the seconds the panel has been shown, which moves the rim's bright
+/// spot and breathes the top light.
 pub(super) fn compose(
     out: &mut Vec<u8>,
     width: usize,
     height: usize,
     radius: f32,
+    scale: f32,
     backdrop: Option<&[u8]>,
     time: f32,
 ) {
@@ -74,7 +93,7 @@ pub(super) fn compose(
         )
         // The read-back battlefield is BGRA; the card is RGBA.
         .into_iter()
-        .map(|[blue, green, red]| [red, green, blue])
+        .map(|[blue, green, red]| filtered([red, green, blue]))
         .collect::<Vec<_>>();
         (pixels, small_width, small_height)
     });
@@ -82,7 +101,12 @@ pub(super) fn compose(
     let radius = radius.clamp(0.0, half_width.min(half_height));
     let ground_axis = axis(158.0, half_width, half_height);
     let rim_axis = axis(152.0, half_width, half_height);
-    let breath = 0.78 + 0.22 * (time * std::f32::consts::TAU / GLOW_PERIOD).sin();
+    let rim_width = (RIM * scale).max(1.0);
+    let glow_box = (GLOW_REACH * height as f32).max(1.0);
+    let glow = GLOW
+        * (GLOW_FLOOR
+            + (1.0 - GLOW_FLOOR) * (0.5 + 0.5 * (time * std::f32::consts::TAU / GLOW_PERIOD).sin()));
+    let inset_reach = (INSET_REACH * scale).max(1.0);
     let spot = (time * SPOT_SPEED).fract();
     for y in 0..height {
         for x in 0..width {
@@ -98,7 +122,7 @@ pub(super) fn compose(
             if cover <= 0.0 {
                 continue;
             }
-            let inner = (0.5 - (distance + RIM)).clamp(0.0, 1.0);
+            let inner = (0.5 - (distance + rim_width)).clamp(0.0, 1.0);
             let rim_share = ((cover - inner) / cover).clamp(0.0, 1.0);
 
             let base = match &small {
@@ -111,16 +135,36 @@ pub(super) fn compose(
                 ),
                 None => UNREAD,
             };
-            let ground = gradient(&GROUND, share(ground_axis, px, py));
+            let ground = gradient(
+                &GROUND,
+                share(ground_axis, px, py, half_width, half_height),
+            );
             let mut color = mix(
                 base,
                 [ground[0], ground[1], ground[2]],
                 f32::from(ground[3]),
             );
-            let glow = GLOW * breath * (1.0 - py / height as f32).powi(2);
-            color = mix(color, [255, 255, 255], glow * 255.0);
+            // The top light: a radial wash over the card's upper part, at its
+            // full width and fading to nothing by its radius.
+            if py < glow_box {
+                let across = (px - half_width) / (1.2 * width as f32);
+                let down = py / glow_box;
+                let from_centre = (across * across + down * down).sqrt();
+                let share = glow * (1.0 - from_centre / GLOW_FADE).max(0.0);
+                if share > 0.0 {
+                    color = mix(color, GLOW_COLOR, share * 255.0);
+                }
+            }
+            // The inset light: strongest along the top edge, half as strong
+            // down the two sides.
+            let top = (1.0 - py / inset_reach).max(0.0);
+            let side = (1.0 - px.min(width as f32 - px) / inset_reach).max(0.0) * 0.5;
+            let inset = INSET * top.max(side).powi(2);
+            if inset > 0.0 {
+                color = mix(color, INSET_COLOR, inset * 255.0);
+            }
             if rim_share > 0.0 {
-                let mut rim = gradient(&RIM_COLORS, share(rim_axis, px, py));
+                let mut rim = gradient(&RIM_COLORS, share(rim_axis, px, py, half_width, half_height));
                 // The spot is where the rim's own angle from the card's centre
                 // is nearest the travelling one's.
                 let turn = (py - half_height).atan2(px - half_width) / std::f32::consts::TAU;
@@ -143,8 +187,19 @@ fn small_side(side: usize) -> usize {
     (side / DOWNSCALE).max(1)
 }
 
+/// The design's backdrop filter on one battlefield texel: its saturation and
+/// its brightness.
+fn filtered([red, green, blue]: [u32; 3]) -> [u32; 3] {
+    let luma = 0.2126 * red as f32 + 0.7152 * green as f32 + 0.0722 * blue as f32;
+    [red, green, blue].map(|channel| {
+        let saturated = luma + (channel as f32 - luma) * SATURATE;
+        (saturated * BRIGHTEN).clamp(0.0, 255.0).round() as u32
+    })
+}
+
 /// A CSS gradient's direction as the unit vector along its line, and the
-/// half length of the card along it: the gradient runs from `-half` to `half`.
+/// half length of the card along it: the gradient runs from `-half` to `half`
+/// through the card's centre.
 fn axis(degrees: f32, half_width: f32, half_height: f32) -> ([f32; 2], f32) {
     let radians = degrees.to_radians();
     // CSS angles turn clockwise from "up" on a screen whose y grows downwards.
@@ -153,9 +208,16 @@ fn axis(degrees: f32, half_width: f32, half_height: f32) -> ([f32; 2], f32) {
     (direction, half.max(1.0))
 }
 
-/// How far `(x, y)` is along a gradient's line, from 0 to 1.
-fn share(([dx, dy], half): ([f32; 2], f32), x: f32, y: f32) -> f32 {
-    ((x * dx + y * dy) / (2.0 * half) + 0.5).clamp(0.0, 1.0)
+/// How far `(x, y)` is along a gradient's line through the card's centre,
+/// from 0 at its start to 1 at its end.
+fn share(
+    ([dx, dy], half): ([f32; 2], f32),
+    x: f32,
+    y: f32,
+    half_width: f32,
+    half_height: f32,
+) -> f32 {
+    (((x - half_width) * dx + (y - half_height) * dy) / (2.0 * half) + 0.5).clamp(0.0, 1.0)
 }
 
 /// The gradient's colour and alpha (in 255ths) at `share` of its length.
@@ -219,8 +281,8 @@ fn upscaled(
     for (channel, value) in color.iter_mut().enumerate() {
         let top = sample(x0, y0)[channel] as f32 * (1.0 - tx)
             + sample(x0 + 1, y0)[channel] as f32 * tx;
-        let bottom = sample(x0, y0 + 1)[channel] as f32 * (1.0 - tx)
-            + sample(x0 + 1, y0 + 1)[channel] as f32 * tx;
+        let bottom = sample(x0, y0 + 1)[channel] as f32 * (1.0 - ty)
+            + sample(x0 + 1, y0 + 1)[channel] as f32 * ty;
         *value = top * (1.0 - ty) + bottom * ty;
     }
     color.map(|value| value.round() as u8)
@@ -232,7 +294,7 @@ mod tests {
 
     fn card(width: usize, height: usize, radius: f32, backdrop: Option<&[u8]>) -> Vec<u8> {
         let mut out = Vec::new();
-        compose(&mut out, width, height, radius, backdrop, 0.0);
+        compose(&mut out, width, height, radius, 1.0, backdrop, 0.0);
         out
     }
 
@@ -251,6 +313,21 @@ mod tests {
         // A card without a radius is a plain rectangle.
         let square = card(8, 8, 0.0, None);
         assert_eq!(square[3], 255);
+    }
+
+    #[test]
+    fn the_wash_starts_blue_at_the_top_left_and_ends_violet_at_the_bottom_right() {
+        let out = card(64, 32, 4.0, None);
+        let pixel = |x: usize, y: usize| {
+            let at = (y * 64 + x) * 4;
+            [out[at], out[at + 1], out[at + 2]]
+        };
+        let (start, middle, end) = (pixel(4, 3), pixel(32, 16), pixel(59, 28));
+        // The gradient's first stop is its brightest blue and its middle stop
+        // its darkest, so the corner it starts at outshines the centre.
+        assert!(start[2] > middle[2] + 30, "{start:?} vs {middle:?}");
+        // Its last stop is violet, which the corner it ends at takes.
+        assert!(end[0] > middle[0] + 20, "{end:?} vs {middle:?}");
     }
 
     #[test]
@@ -287,7 +364,7 @@ mod tests {
     fn the_rim_spot_travels_with_time() {
         let edge = |time: f32, x: usize, y: usize| {
             let mut out = Vec::new();
-            compose(&mut out, 40, 24, 6.0, None, time);
+            compose(&mut out, 40, 24, 6.0, 1.0, None, time);
             let at = (y * 40 + x) * 4;
             u32::from(out[at]) + u32::from(out[at + 1]) + u32::from(out[at + 2])
         };

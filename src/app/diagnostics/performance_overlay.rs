@@ -484,6 +484,7 @@ impl PerformanceOverlay {
                 destination,
                 card,
                 style.radius,
+                placement.scale,
                 time,
             );
             frame.view.ground([card[0] as f32, card[1] as f32], [
@@ -628,9 +629,10 @@ impl GlassCard {
 
     /// Compose the card's picture for the window rectangle `card`
     /// (`[x, y, width, height]` in window pixels), cut to `radius` window
-    /// pixels, and encode this frame's copy of the window under it into the
-    /// frame's own submission, ahead of the panel's pass: the card then
-    /// reads the battlefield as this frame drew it, never itself.
+    /// pixels and drawn at `scale` design pixels per window pixel, and encode
+    /// this frame's copy of the window under it into the frame's own
+    /// submission, ahead of the panel's pass: the card then reads the
+    /// battlefield as this frame drew it, never itself.
     fn paint(
         &mut self,
         gpu: &GpuContext,
@@ -639,6 +641,7 @@ impl GlassCard {
         destination: &wgpu::Texture,
         card: [u32; 4],
         radius: f32,
+        scale: f32,
         time: f32,
     ) {
         let [x, y, width, height] = card;
@@ -672,6 +675,7 @@ impl GlassCard {
             width as usize,
             height as usize,
             radius,
+            scale,
             backdrop,
             time,
         );

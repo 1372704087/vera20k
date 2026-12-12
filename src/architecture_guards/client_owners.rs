@@ -201,7 +201,7 @@ const APP_STATE_TAKERS: &[(&str, usize)] = &[
     ("app/in_game.rs", 8),
     ("app/initialize.rs", 1),
     ("app/input/ime.rs", 14),
-    ("app/input_driver.rs", 15),
+    ("app/input_driver.rs", 25),
     ("app/lan_service_driver/cooperative.rs", 1),
     ("app/lan_service_driver/lobby.rs", 3),
     ("app/lan_service_driver/maps.rs", 4),

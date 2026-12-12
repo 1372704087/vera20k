@@ -88,11 +88,12 @@ intermediate frame.
 
 ## Water surface
 
-`Water=yes` adds a water pass ported from `show_water_depth.fx`. It runs only
-over visible cells whose live land type is `Water`. The cell mask also carries
-the cell's native Z ground row; the pass compares it with the scene depth
-buffer and leaves any pixel alone where a unit, bridge, building or overlay
-drew nearer, so only open water is tinted. The effect is off by default.
+`Water=yes` adds a ReShade-style screen-space water pass. Like a generic
+ReShade effect, it receives the composed frame and the scene depth buffer
+rather than engine-specific `WATER`/`WATERDEPTH`/`TOPMASK` textures. It finds
+open water from the frame's blue-grey cue, averages that cue over a
+neighbourhood, and uses the depth buffer to reject a unit, bridge, building or
+overlay drawn in front. The effect is off by default.
 
 ```ini
 [PostProcess]
@@ -109,14 +110,14 @@ Water.DeepColor=13,13,77
 Water.ReflectionColor=255,255,255
 ```
 
-`Sigma` is the shore-blur radius in frame pixels. `Magnification` scales the
-four scrolling wave-normal samples; `Speed` is the divisor of the frame clock
-that advances them. `Reflection` is the specular exponent, `Diffuse` the sun
-diffuse strength, and `Specular` the sky-reflection strength. `MaxLand` caps
-the land-colour partition; `LandColor`, `DeepColor` and `ReflectionColor` are
-RGB bytes. The wave normals and sky sheet are the ReShade source assets
-embedded in the executable; the sidebar and bottom strip stay outside the
-pass.
+`Sigma` is the water-colour neighbourhood radius in frame pixels.
+`Magnification` scales the scrolling wave normals; `Speed` is the divisor of
+the frame clock that advances them. `Reflection` is the sky-reflection
+strength, `Diffuse` the deep-water tint strength, and `Specular` the broad
+sun-sheen strength, all 0..1. `MaxLand` caps the shore land-colour mix;
+`LandColor`, `DeepColor` and `ReflectionColor` are RGB bytes. The wave normal
+map is embedded in the executable; the sidebar and bottom strip stay outside
+the pass.
 
 `WaterRipple` is a separate, older VERA effect and does not switch this pass
 on. An empty or `no` `Water` key keeps the retail frame and post-chain path

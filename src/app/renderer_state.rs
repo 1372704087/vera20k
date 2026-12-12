@@ -55,7 +55,7 @@ pub struct RendererState {
     /// Intermediate frame for the chain when the source is the swapchain image
     /// itself (a zoomed match presents into the window before filtering).
     pub post_output: Option<wgpu::Texture>,
-    /// The `show_water_depth.fx` water pass, when `[PostProcess] Water=yes`.
+    /// The ReShade-style screen-space water pass, when `[PostProcess] Water=yes`.
     pub water_surface: Option<crate::render::water_surface::WaterSurface>,
     /// Its immutable per-frame uniform block.
     water_params: Option<crate::render::water_surface::WaterParams>,
@@ -576,8 +576,8 @@ impl RendererState {
     }
 
     /// Rasterize the visible water cells into the post-process mask. Runs
-    /// before the frame's draw passes so the water-surface stage samples a
-    /// mask for this frame's camera and viewport.
+    /// before the frame's draw passes so the post chain's mask-gated arm
+    /// samples a mask for this frame's camera and viewport.
     pub fn draw_post_water_mask(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -929,11 +929,6 @@ impl RendererState {
         self.water_params = Some(crate::render::water_surface::WaterParams::from_rules(
             rules, viewport, time_ms,
         ));
-        let camera = self.batch_renderer.camera_uniform();
-        if let Some(params) = self.water_params.as_mut() {
-            params.view_top_row =
-                camera.camera_pos[1] + camera.native_z_origin_y - camera.native_z_pan;
-        }
     }
 
     /// The completed match frame into `destination`, through the configured
@@ -959,12 +954,11 @@ impl RendererState {
     }
 
     /// Run the water pass from `source` into the intermediate. False when the
-    /// section is off, the mask is missing or the assets failed to decode.
+    /// section is off or the assets failed to decode.
     fn draw_water(&self, encoder: &mut wgpu::CommandEncoder, source: &wgpu::Texture) -> bool {
-        let (Some(surface), Some(params), Some(mask), Some(output)) = (
+        let (Some(surface), Some(params), Some(output)) = (
             self.water_surface.as_ref(),
             self.water_params.as_ref(),
-            self.post_mask.as_ref(),
             self.water_output.as_ref(),
         ) else {
             return false;
@@ -977,7 +971,6 @@ impl RendererState {
             self.gpu.queue(),
             encoder,
             &source_view,
-            mask.view(),
             &depth,
             &output_view,
             params,

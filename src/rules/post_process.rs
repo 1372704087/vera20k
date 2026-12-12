@@ -189,9 +189,9 @@ pub struct PostProcessRules {
     /// `Pirate_Bloom.fx`: two thresholded box-blur pass pairs at quarter
     /// resolution, composited back over the frame; `None` leaves it out.
     pub pirate_bloom: Option<PirateBloomRules>,
-    /// The `show_water_depth.fx` water surface: wave normals, sky specular and
-    /// shallow/deep tint over the engine's own water-cell mask; `None` leaves
-    /// the terrain untouched.
+    /// ReShade-style screen-space water: a frame-colour water cue, a
+    /// depth-buffer object rejection and depth-aware refraction/reflection;
+    /// `None` leaves the terrain untouched.
     pub water: Option<WaterSurfaceRules>,
     /// Mask-gated water displacement; `None` leaves it out.
     pub water_ripple: Option<WaterRippleRules>,
@@ -788,27 +788,25 @@ impl Default for PirateBloomRules {
     }
 }
 
-/// `show_water_depth.fx` water surface: wave-normal specular and diffuse over
-/// the engine's water-cell mask, with shallow land and deep-ocean tints.
-///
-/// The wave normal map and sky sheet ship with the renderer, so the effect
-/// needs no external files; the values below are the shader's authored
-/// defaults unless `[PostProcess]` overrides them.
+/// ReShade-style screen-space water: the composed frame supplies the water
+/// colour cue and the scene depth supplies object rejection and refraction
+/// safety. No engine-specific water texture is read, so the values below tune
+/// the same inputs a generic ReShade effect would receive.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WaterSurfaceRules {
-    /// Gaussian radius of the shore-depth blur, in frame pixels.
+    /// Neighbourhood radius, in frame pixels, for the water-colour average.
     pub sigma: f32,
     /// Wave-map zoom; larger values make the ripples smaller.
     pub magnification: f32,
     /// Animation divisor: the shader advances by `ms / speed`.
     pub speed: f32,
-    /// Specular lobe exponent.
+    /// Sky-reflection strength, 0..1.
     pub reflection: f32,
-    /// Diffuse multiplier on the water colour.
+    /// Deep-water tint strength, 0..1.
     pub diffuse: f32,
-    /// Sky-specular multiplier.
+    /// Broad sun-sheen strength, 0..1.
     pub specular: f32,
-    /// Largest land-colour contribution at the shoreline.
+    /// Largest shore land-colour contribution at the water edge, 0..1.
     pub max_land: f32,
     /// Shallow-water land colour, 0..1 per channel.
     pub land_color: [f32; 3],

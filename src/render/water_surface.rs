@@ -1,19 +1,17 @@
-//! `show_water_depth.fx` water surface, ported to a full-screen pass.
+//! ReShade-style screen-space water over the composed frame and scene depth.
 //!
-//! The ReShade effect reads engine-specific `WATER`, `WATERDEPTH` and
-//! `TOPMASK` semantics that official ReShade does not expose. This port keeps
-//! the same shading model — four scrolling wave-normal samples, sun specular,
-//! sky reflection, diffuse and shallow/deep water tints — over VERA's own
-//! inputs: the water-cell mask (R), its expected native depth (G), the scene
-//! depth buffer and the composition colour.
+//! A ReShade effect only receives the back buffer, a depth buffer and its own
+//! assets. It does not receive engine `WATER`/`WATERDEPTH`/`TOPMASK` textures.
+//! This pass follows the same contract: water is found from the frame's own
+//! blue-grey cue, objects in front of it are rejected by the depth buffer,
+//! and the surface is shaded with depth-aware refraction, a sky reflection
+//! and a low sun sheen.
 //!
-//! The mask's G channel rejects pixels where a unit, bridge or overlay has
-//! already written a nearer depth. Outside the tactical viewport the pass
-//! returns the source texel, so sidebar/bottom chrome stays native.
+//! Outside the tactical viewport the pass returns the source texel, so
+//! sidebar/bottom chrome stays native.
 
 const SHADER_SRC: &str = include_str!("water_surface.wgsl");
 const WAVE_PNG: &[u8] = include_bytes!("water_assets/normal.png");
-const SKY_PNG: &[u8] = include_bytes!("water_assets/sky.png");
 
 /// Uniform block, laid out to match `WaterParams` in the WGSL shader.
 #[repr(C)]
@@ -23,18 +21,16 @@ pub struct WaterParams {
     pub magnification: f32,
     /// Animation divisor: the shader advances by `time_ms / speed`.
     pub speed: f32,
-    /// Shore-depth blur radius in frame pixels.
+    /// Shore-colour sampling radius in frame pixels.
     pub sigma: f32,
     pub time_ms: f32,
-    /// World row where the native Z buffer's `DEFAULT_Z` meets the view.
-    pub view_top_row: f32,
+    /// Sky-reflection strength.
     pub reflection: f32,
+    /// Deep-water tint strength.
     pub diffuse: f32,
+    /// Sun-sheen strength.
     pub specular: f32,
     pub max_land: f32,
-    /// WGSL's uniform layout aligns `vec4<f32>` to 16 bytes; three implicit
-    /// floats sit between `max_land` and `land_color` there.
-    pub _pad: [f32; 3],
     pub land_color: [f32; 4],
     pub deep_color: [f32; 4],
     pub reflection_color: [f32; 4],
@@ -52,12 +48,10 @@ impl WaterParams {
             speed: rules.speed,
             sigma: rules.sigma,
             time_ms,
-            view_top_row: 0.0,
             reflection: rules.reflection,
             diffuse: rules.diffuse,
             specular: rules.specular,
             max_land: rules.max_land,
-            _pad: [0.0; 3],
             land_color: [
                 rules.land_color[0],
                 rules.land_color[1],
@@ -86,21 +80,19 @@ pub struct WaterSurface {
     pipeline: wgpu::RenderPipeline,
     params_buffer: wgpu::Buffer,
     wave_view: wgpu::TextureView,
-    sky_view: wgpu::TextureView,
+    source_sampler: wgpu::Sampler,
     wave_sampler: wgpu::Sampler,
-    sky_sampler: wgpu::Sampler,
 }
 
 impl WaterSurface {
-    /// Build the pass and decode the two ReShade-side assets. `None` when the
-    /// embedded PNGs cannot be decoded (a build/asset error, never map data).
+    /// Build the pass and decode the embedded wave normal map. `None` when the
+    /// PNG cannot be decoded (a build/asset error, never map data).
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Option<Self> {
         let wave = texture_from_png(device, queue, WAVE_PNG, "Water wave normals")?;
-        let sky = texture_from_png(device, queue, SKY_PNG, "Water sky")?;
         let wave_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Water wave sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -109,10 +101,10 @@ impl WaterSurface {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let sky_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Water sky sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
+        let source_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Water source sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -132,9 +124,8 @@ impl WaterSurface {
                     },
                     count: None,
                 },
-                texture_entry(2),
                 wgpu::BindGroupLayoutEntry {
-                    binding: 3,
+                    binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
@@ -143,10 +134,9 @@ impl WaterSurface {
                     },
                     count: None,
                 },
-                texture_entry(4),
-                texture_entry(5),
-                sampler_entry(6),
-                sampler_entry(7),
+                texture_entry(3),
+                sampler_entry(4),
+                sampler_entry(5),
             ],
         });
 
@@ -201,9 +191,8 @@ impl WaterSurface {
             pipeline,
             params_buffer,
             wave_view: wave,
-            sky_view: sky,
+            source_sampler,
             wave_sampler,
-            sky_sampler,
         })
     }
 
@@ -216,7 +205,6 @@ impl WaterSurface {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         source: &wgpu::TextureView,
-        mask: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         destination: &wgpu::TextureView,
         params: &WaterParams,
@@ -236,27 +224,19 @@ impl WaterSurface {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(mask),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
                     resource: wgpu::BindingResource::TextureView(depth),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 4,
+                    binding: 3,
                     resource: wgpu::BindingResource::TextureView(&self.wave_view),
                 },
                 wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.source_sampler),
+                },
+                wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.sky_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
                     resource: wgpu::BindingResource::Sampler(&self.wave_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&self.sky_sampler),
                 },
             ],
         });
@@ -320,8 +300,8 @@ fn texture_from_png(
     if width == 0 || height == 0 {
         return None;
     }
-    // WebGPU texture uploads need a 256-byte row pitch. 512-wide rows already
-    // fit; the 2000-wide sky sheet needs padding.
+    // WebGPU texture uploads need a 256-byte row pitch. A 512-wide RGBA
+    // normal map has 2048 bytes per row, which is already a multiple of 256.
     let unpadded = width * 4;
     let padded = unpadded.div_ceil(256) * 256;
     let mut upload = vec![0u8; padded as usize * height as usize];
@@ -373,7 +353,7 @@ mod tests {
 
     #[test]
     fn water_shader_parses_and_validates() {
-        assert_eq!(std::mem::size_of::<WaterParams>(), 112, "WGSL uniform size");
+        assert_eq!(std::mem::size_of::<WaterParams>(), 96, "WGSL uniform size");
         let module = wgpu::naga::front::wgsl::parse_str(SHADER_SRC).expect("water shader parses");
         wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),

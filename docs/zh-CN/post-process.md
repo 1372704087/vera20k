@@ -45,10 +45,11 @@ Vibrance=no
 
 ## 水面效果
 
-`Water=yes` 打开从 `show_water_depth.fx` 移植的水面通道。它只处理实时地形
-中 `Water` 类型的可见格子。水格掩码同时保存该格子的原生 Z 地面行；通道
-把它与场景深度比较，单位、桥、建筑或覆盖物画得更近的像素保持原样，只有
-真正露出水面的部分会着色。默认关闭。
+`Water=yes` 打开一个 ReShade 风格的屏幕空间水面通道。和通用 ReShade 效果
+一样，它接收的是合成画面和场景深度缓冲，而不是游戏专用的
+`WATER`/`WATERDEPTH`/`TOPMASK` 纹理。它从画面中的蓝灰色调判断露出水面的
+区域，并在邻域内平均；场景深度用于排除画在水面前的单位、桥、建筑或覆盖物。
+默认关闭。
 
 ```ini
 [PostProcess]
@@ -65,12 +66,12 @@ Water.DeepColor=13,13,77
 Water.ReflectionColor=255,255,255
 ```
 
-`Sigma` 是岸边模糊半径（按画面像素计）；`Magnification` 缩放四组滚动法线
-采样；`Speed` 是推进动画的帧时钟除数。`Reflection` 是高光指数，`Diffuse`
-是太阳漫反射强度，`Specular` 是天空反射强度；`MaxLand` 限制陆地色混合
-比例，`LandColor`、`DeepColor`、`ReflectionColor` 为 0–255 的 RGB。
-法线图和天空图是嵌入程序内的 ReShade 源素材。侧边栏和底部条在通道之外，
-保持原版像素。
+`Sigma` 是判断水面颜色的邻域半径（按画面像素计）；`Magnification` 缩放滚动
+法线；`Speed` 是推进动画的帧时钟除数。`Reflection` 是天空反射强度，
+`Diffuse` 是深水染色强度，`Specular` 是较宽的太阳光泽强度，范围均为 0–1；
+`MaxLand` 限制岸边陆地色混合比例，`LandColor`、`DeepColor`、
+`ReflectionColor` 为 0–255 的 RGB。法线图嵌入程序内；侧边栏和底部条在
+通道之外，保持原版像素。
 
 `WaterRipple` 是另一套较早的 VERA 效果，不会打开本通道。`Water` 缺省或
 写 `no` 时，原版画面和后处理链路径保持逐字节不变。

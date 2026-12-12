@@ -719,21 +719,25 @@ fn fly_flight_step(
             .flight_attitude
             .approach(distance, object.slowdown_distance, object.pitch_angle);
     }
-    if fly_landing_trigger(&substrate.entities, map.resolved_terrain.as_ref(), id)
-        && begin_fly_landing(
-            &substrate.occupancy,
-            &mut substrate.entities,
-            &substrate.miners,
-            &mut substrate.call_follow_ups,
-            interner,
-            session,
-            &*houses,
-            &*map,
-            planning,
-            id,
-            rules,
-        )
-    {
+    if fly_landing_trigger(
+        &substrate.entities,
+        interner,
+        map.resolved_terrain.as_ref(),
+        id,
+        rules,
+    ) && begin_fly_landing(
+        &substrate.occupancy,
+        &mut substrate.entities,
+        &substrate.miners,
+        &mut substrate.call_follow_ups,
+        interner,
+        session,
+        &*houses,
+        &*map,
+        planning,
+        id,
+        rules,
+    ) {
         substrate
             .call_follow_ups
             .push(super::CallFollowUp::FlyStepTail {
@@ -939,14 +943,32 @@ impl Simulation {
 /// The landing trigger (`0x004CE3C0..0x004CE43C`): Begin_Landing for a
 /// living Fly out of cruise mode, neither landing nor taking off, over its
 /// destination's cell with a zero target speed and no Target or no Ammo.
+/// Phobos `0x4CE42A` (`FlyLocomotionClass_StateUpdate_NoLanding`) suppresses
+/// this for an extended mission aircraft except Mission_Enter, so cyclic
+/// Guard/AreaGuard over a building cannot hover-land there.
 fn fly_landing_trigger(
     entities: &EntityStore,
+    interner: &StringInterner,
     terrain: Option<&ResolvedTerrainGrid>,
     id: u64,
+    rules: &RuleSet,
 ) -> bool {
     let Some(entity) = entities.get(id) else {
         return false;
     };
+    let extended = entity.category() == EntityCategory::Aircraft
+        && interner
+            .object_type(entity.type_ref(), rules)
+            .is_some_and(|object| {
+                object.extended_aircraft_missions(rules.general.extended_aircraft_missions)
+            });
+    if extended
+        && !entity.seldom.airstrike.is_linked()
+        && !entity.is_mission_only()
+        && entity.mission.current().known() != Some(MissionType::Enter)
+    {
+        return false;
+    }
     let Some(state) = entity
         .locomotor
         .as_ref()

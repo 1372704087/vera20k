@@ -253,7 +253,9 @@ pub(crate) fn area_guard_visit(facts: &GuardFacts, host: &mut impl GuardHost) ->
         }
         if let Some(archive) = archive {
             // `TargetAndEstimateDamage(coords, Area)`: acquire around the
-            // archive, drop the old archive on a hit, then Attack.
+            // archive, drop the old archive on a hit, then Attack. The
+            // implementation tests its TargetingTimer before scanning and
+            // the scan rearms it.
             if host.area_target_around(archive) {
                 if host.mission_status() {
                     host.clear_archive();

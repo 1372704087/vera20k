@@ -245,32 +245,123 @@ pub(crate) fn aircraft_find_docking_bay(
     id: u64,
     rules: &RuleSet,
 ) -> Option<u64> {
+    aircraft_dock_scan(
+        playfield_bounds,
+        playfield_size_height,
+        substrate,
+        interner,
+        production,
+        terrain_objects,
+        session,
+        alliances,
+        lifecycle_test_events,
+        houses,
+        zone_grid,
+        terrain,
+        ares_tunnels,
+        id,
+        rules,
+        true,
+    )
+}
+
+/// `FootClass::TryNearestDockBuilding` as Phobos `0x414F3C` asks it from
+/// `AircraftClass_Update_UnlandableDamage`: a nearest-dock query, not
+/// `Find_Docking_Bay`, so it neither sends CAN_LOAD nor clears a live cached
+/// dock. The extended path runs on every update; using
+/// [`aircraft_find_docking_bay`] there sent a radio message to the cached dock
+/// each frame.
+pub(crate) fn aircraft_try_nearest_dock_building(
+    playfield_bounds: Option<PlayfieldBounds>,
+    playfield_size_height: Option<i32>,
+    substrate: &mut crate::sim::world::ObjectSubstrate,
+    interner: &StringInterner,
+    production: &ProductionState,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    houses: &Houses,
+    zone_grid: Option<&ZoneGrid>,
+    terrain: Option<&ResolvedTerrainGrid>,
+    ares_tunnels: &AresTunnels,
+    id: u64,
+    rules: &RuleSet,
+) -> Option<u64> {
+    aircraft_dock_scan(
+        playfield_bounds,
+        playfield_size_height,
+        substrate,
+        interner,
+        production,
+        terrain_objects,
+        session,
+        alliances,
+        lifecycle_test_events,
+        houses,
+        zone_grid,
+        terrain,
+        ares_tunnels,
+        id,
+        rules,
+        false,
+    )
+}
+
+fn aircraft_dock_scan(
+    playfield_bounds: Option<PlayfieldBounds>,
+    playfield_size_height: Option<i32>,
+    substrate: &mut crate::sim::world::ObjectSubstrate,
+    interner: &StringInterner,
+    production: &ProductionState,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    lifecycle_test_events: &mut LifecycleTestEvents,
+    houses: &Houses,
+    zone_grid: Option<&ZoneGrid>,
+    terrain: Option<&ResolvedTerrainGrid>,
+    ares_tunnels: &AresTunnels,
+    id: u64,
+    rules: &RuleSet,
+    check_cached: bool,
+) -> Option<u64> {
     let entity = substrate.entities.get(id)?;
     let airport_bound = interner
         .object_type(entity.type_ref(), rules)
         .is_some_and(|object| object.airport_bound);
     let cached = entity.ammo().and_then(|ammo| ammo.dock());
     if airport_bound && let Some(cached) = cached {
-        if crate::sim::radio::transmit_object_message(
-            &mut *substrate,
-            interner,
-            alliances,
-            houses,
-            ares_tunnels,
-            terrain_objects,
-            terrain,
-            session.binary_frame(),
-            &mut *lifecycle_test_events,
-            id,
-            cached,
-            crate::sim::radio::RadioMessage::CanEnter,
-            crate::sim::radio::RadioPayload::default(),
-            rules,
-        ) == crate::sim::radio::RadioResponse::Roger
+        if check_cached {
+            if crate::sim::radio::transmit_object_message(
+                &mut *substrate,
+                interner,
+                alliances,
+                houses,
+                ares_tunnels,
+                terrain_objects,
+                terrain,
+                session.binary_frame(),
+                &mut *lifecycle_test_events,
+                id,
+                cached,
+                crate::sim::radio::RadioMessage::CanEnter,
+                crate::sim::radio::RadioPayload::default(),
+                rules,
+            ) == crate::sim::radio::RadioResponse::Roger
+            {
+                return Some(cached);
+            }
+            substrate.set_aircraft_dock(id, None);
+        } else if substrate
+            .entities
+            .get(cached)
+            .is_some_and(|dock| dock.health.current() > 0 && !dock.death.is_dying())
         {
             return Some(cached);
+        } else {
+            substrate.set_aircraft_dock(id, None);
         }
-        substrate.set_aircraft_dock(id, None);
     }
     let type_ref = substrate.entities.get(id)?.type_ref();
     let dock_types = &interner.object_type(type_ref, rules)?.dock;

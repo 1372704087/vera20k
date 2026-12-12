@@ -387,6 +387,31 @@ pub(crate) fn enter_idle_mode_after_attack(
     enter_idle_mode_with(sim, id, rules, frame_effects, false);
 }
 
+/// Phobos `AircraftClass_Mission_Sleep` (`0x7E24A8`): a Sleep aircraft whose
+/// Destination is empty or exactly its DockNowHeadingTo keeps the vanilla
+/// 450-frame delay; any other destination is an incorrect sleep and enters
+/// idle mode at once.
+pub(crate) fn aircraft_mission_sleep(
+    sim: &mut Simulation,
+    id: u64,
+    rules: &RuleSet,
+    frame_effects: &mut FrameEffects<'_>,
+) -> i32 {
+    let Some(entity) = sim.substrate.entities.get(id) else {
+        return 450;
+    };
+    let destination = entity.navigation.nav_com();
+    let dock = entity.ammo().and_then(|ammo| ammo.dock());
+    let destination_is_dock = destination.is_some_and(|destination| {
+        dock.is_some_and(|dock| destination == NavTargetRef::object(dock))
+    });
+    if destination.is_none() || destination_is_dock {
+        return 450;
+    }
+    enter_idle_mode_for(sim, id, rules, frame_effects);
+    1
+}
+
 /// `planning_arrival` is Aircraft `+0x6D5` for this call.
 fn enter_idle_mode_with(
     sim: &mut Simulation,

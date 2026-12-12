@@ -392,36 +392,47 @@ impl attack_mission::ExitHost for WorldExit<'_> {
         );
     }
 
+    fn try_next_planning_node(&mut self) -> bool {
+        self.sim.try_next_planning_node(self.id, self.rules)
+    }
+
     fn resume_attack_move(&mut self) -> bool {
-        if self
+        let Some(destination) = self
             .sim
             .substrate
             .entities
             .get(self.id)
-            .is_none_or(|entity| {
-                entity
-                    .seldom
-                    .mega_mission
-                    .attack_move_destination()
-                    .is_none()
-            })
-        {
+            .and_then(|entity| entity.seldom.mega_mission.attack_move_destination())
+        else {
             return false;
-        }
+        };
+        // Phobos `0x418CD1`: SetArchiveTarget(nullptr), then
+        // SetDestination(MegaDestination, false), QueueMission(Move, false),
+        // HaveAttackMoveTarget = false.
         if let Some(entity) = self.sim.substrate.entities.get_mut(self.id) {
             entity.set_archive_target(None);
         }
-        crate::sim::mission::mega_mission::foot_continue_mega_mission(
-            &mut self.sim.substrate,
-            &self.sim.interner,
-            &self.sim.terrain_objects,
-            &self.sim.session,
-            &self.sim.house_alliances,
-            &self.sim.houses,
-            &self.sim.map,
+        self.sim.assign_aircraft_destination(
             self.id,
+            Some(destination.into()),
             self.rules,
-        )
+            &mut self.effects,
+        );
+        let queued = self
+            .sim
+            .substrate
+            .entities
+            .get_mut(self.id)
+            .is_some_and(|entity| {
+                crate::sim::mission::authority::queue_entity_mission_deferred(
+                    entity,
+                    MissionId::from_known(MissionType::Move),
+                )
+            });
+        if let Some(entity) = self.sim.substrate.entities.get_mut(self.id) {
+            entity.seldom.mega_mission.clear_attack_move_target();
+        }
+        queued
     }
 
     fn return_to_archive_guard(&mut self) -> bool {

@@ -547,8 +547,8 @@ fn expected_exit_events(row: &Value) -> Vec<String> {
 }
 
 /// Phobos `0x418CD1`: a surviving Attack aircraft whose target died resumes
-/// its attack-move destination, or turns an ArchiveTarget into Area Guard;
-/// team, airstrike and loaner aircraft keep the vanilla exit.
+/// its attack-move destination, or turns an ArchiveTarget into Area Guard.
+/// Only the archive arm is gated on Team; the attack-move arm is not.
 #[test]
 fn extended_exit_resumes_attack_move_or_returns_to_the_archive() {
     let base = ExitFacts {
@@ -595,6 +595,8 @@ fn extended_exit_resumes_attack_move_or_returns_to_the_archive() {
     assert_eq!(exit_visit(&facts, &mut archive_host).state, 10);
     assert_eq!(archive_host.events, ["area_guard"]);
 
+    // The attack-move arm is not gated on Team: a team aircraft with a
+    // destination resumes it.
     let mut team_host = ExitReplay {
         edge: 0,
         rng: SimRng::new(1),
@@ -605,12 +607,87 @@ fn extended_exit_resumes_attack_move_or_returns_to_the_archive() {
     };
     let facts = ExitFacts { team: true, ..base };
     assert_eq!(exit_visit(&facts, &mut team_host).state, 10);
+    assert_eq!(team_host.events, ["continue_mega"]);
+
+    // Only the archive arm is gated on Team, so a team aircraft with no
+    // attack-move destination takes the stock exit instead of Area Guard.
+    let mut team_archive_host = ExitReplay {
+        edge: 0,
+        rng: SimRng::new(1),
+        bounds,
+        events: Vec::new(),
+        resume: false,
+        return_archive: true,
+    };
+    let facts = ExitFacts {
+        team: true,
+        attack_move_destination: false,
+        ..base
+    };
+    assert_eq!(exit_visit(&facts, &mut team_archive_host).state, 10);
     assert!(
-        !team_host
+        !team_archive_host
             .events
             .iter()
-            .any(|event| event == "continue_mega")
+            .any(|event| event == "area_guard")
     );
+    assert!(
+        team_archive_host
+            .events
+            .iter()
+            .any(|event| event == "enter_idle(0,1)")
+    );
+}
+
+/// Phobos `0x418CF3` PlanningFix: a remaining round with a planning node
+/// starts that node instead of Enter_Idle_Mode. Without a node, the stock idle
+/// call still runs.
+#[test]
+fn a_planning_node_replaces_state_tens_idle() {
+    struct PlanningReplay {
+        entered_idle: bool,
+        started_node: bool,
+    }
+    impl ExitHost for PlanningReplay {
+        fn clear_target(&mut self) {}
+        fn assign_edge_destination(&mut self) {}
+        fn retreat(&mut self) {}
+        fn enter_idle_mode(&mut self) {
+            self.entered_idle = true;
+        }
+        fn try_next_planning_node(&mut self) -> bool {
+            self.started_node
+        }
+    }
+    let base = ExitFacts {
+        ammo: 1,
+        target: false,
+        leaves_map: false,
+        human: false,
+        airstrike: false,
+        extended: false,
+        team: false,
+        loaner: false,
+        attack_move_destination: false,
+    };
+    let mut node_host = PlanningReplay {
+        entered_idle: false,
+        started_node: true,
+    };
+    let visit = exit_visit(&base, &mut node_host);
+    assert_eq!(visit.state, 10);
+    assert!(node_host.started_node);
+    assert!(
+        !node_host.entered_idle,
+        "PlanningFix replaces the idle call"
+    );
+
+    let mut idle_host = PlanningReplay {
+        entered_idle: false,
+        started_node: false,
+    };
+    assert_eq!(exit_visit(&base, &mut idle_host).state, 10);
+    assert!(idle_host.entered_idle);
 }
 
 /// State 10 (`0x00418BEC`) with its prefix, over every covered combination

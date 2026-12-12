@@ -19,7 +19,9 @@ mod hunt_mission;
 mod idle_entry;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use idle_entry::record_idle_calls_for_test;
-pub(crate) use idle_entry::{enter_idle_mode_after_attack, enter_idle_mode_for};
+pub(crate) use idle_entry::{
+    aircraft_mission_sleep, enter_idle_mode_after_attack, enter_idle_mode_for,
+};
 pub(crate) mod landing_base;
 mod leave_map;
 pub(crate) mod move_mission;
@@ -57,6 +59,7 @@ use crate::sim::world::damage_consequences::DamageCommitReceipt;
 use crate::sim::world::{FrameEffects, ObjectAiCtx, Simulation};
 pub(crate) use airfield::aircraft_find_docking_bay;
 pub(crate) use airfield::aircraft_nearest_friendly_airfield_cell;
+pub(crate) use airfield::aircraft_try_nearest_dock_building;
 pub(crate) use leave_map::aircraft_may_leave_map;
 pub(crate) use leave_map::remove_aircraft_off_map;
 use std::ops::ControlFlow;
@@ -281,6 +284,9 @@ pub(crate) fn dispatch_mission(
             sim.aircraft_mission_guard(id, rules, ctx)
         }
         Some(MissionType::AreaGuard) => sim.aircraft_mission_area_guard(id, rules, ctx),
+        Some(MissionType::Sleep) => {
+            crate::sim::aircraft::aircraft_mission_sleep(sim, id, rules, &mut ctx.effects)
+        }
         Some(MissionType::Enter) => sim.aircraft_mission_enter(id, rules, &mut ctx.effects),
         Some(MissionType::Hunt) => sim.aircraft_mission_hunt(id, rules, ctx),
         Some(MissionType::Patrol) => sim.aircraft_mission_patrol(id, rules, ctx),

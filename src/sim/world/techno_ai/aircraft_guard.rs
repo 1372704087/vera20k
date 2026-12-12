@@ -8,8 +8,8 @@ use super::mission_handlers;
 use crate::map::entities::EntityCategory;
 use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::rules::ruleset::RuleSet;
-use crate::sim::aircraft::aircraft_find_docking_bay;
 use crate::sim::aircraft::guard_mission::{self, GuardFacts, GuardHost};
+use crate::sim::aircraft::{aircraft_find_docking_bay, aircraft_try_nearest_dock_building};
 use crate::sim::combat::TargetKind;
 use crate::sim::components::NavTargetRef;
 use crate::sim::entity_store::EntityStore;
@@ -220,7 +220,7 @@ pub(crate) fn aircraft_unlandable_damage(
     if extended {
         // `0x414F3C`: `TryNearestDockBuilding(&Type->Dock, 0, 0)` every
         // update, not only when damage falls due.
-        aircraft_find_docking_bay(
+        aircraft_try_nearest_dock_building(
             sim.playfield_bounds(),
             sim.playfield_size_height(),
             &mut sim.substrate,
@@ -262,22 +262,8 @@ pub(crate) fn aircraft_unlandable_damage(
     if !airborne {
         return;
     }
-    // `0x414F??`: `(CurrentFrame - LastFireBulletFrame + UniqueID) & 3`.
-    let last_fire = sim
-        .substrate
-        .entities
-        .last_fire_frame(id)
-        .map_or(-1, |frame| frame.frame()) as u32;
-    if sim
-        .session
-        .binary_frame()
-        .wrapping_sub(last_fire)
-        .wrapping_add(id as u32)
-        & 3
-        != 0
-    {
-        return;
-    }
+    // Phobos `0x414DA8`: a negative UnlandDamage crashes at once, outside the
+    // positive damage's four-frame gate.
     if damage < 0 {
         if extended {
             // `0x414F9F`: Crash, not an immediate uninit, so the crash
@@ -288,7 +274,7 @@ pub(crate) fn aircraft_unlandable_damage(
     }
     if !extended {
         // `0x414F47`: the stock path first looks for a free dock and skips the
-        // damage when one exists. Extended missions deliberately do not.
+        // damage when one exists. This check precedes the four-frame gate.
         let dock = aircraft_find_docking_bay(
             sim.playfield_bounds(),
             sim.playfield_size_height(),
@@ -309,6 +295,22 @@ pub(crate) fn aircraft_unlandable_damage(
         if dock.is_some() {
             return;
         }
+    }
+    // `0x414F??`: `(CurrentFrame - LastFireBulletFrame + UniqueID) & 3`.
+    let last_fire = sim
+        .substrate
+        .entities
+        .last_fire_frame(id)
+        .map_or(-1, |frame| frame.frame()) as u32;
+    if sim
+        .session
+        .binary_frame()
+        .wrapping_sub(last_fire)
+        .wrapping_add(id as u32)
+        & 3
+        != 0
+    {
+        return;
     }
     let warhead = sim.interner.intern(&rules.bridge_warheads.c4_name);
     let event = crate::sim::combat::EntityDamageEvent::direct_receiver(
@@ -661,40 +663,23 @@ impl GuardHost for WorldGuard<'_> {
         ) else {
             return false;
         };
-        let outcome = crate::sim::combat::combat_targeting::greatest_threat_for_entity(
-            &self.sim.substrate.entities,
-            &self.sim.substrate.occupancy,
-            self.rules,
-            &self.sim.interner,
-            self.id,
-            None,
-            self.sim.map.resolved_terrain.as_ref(),
-            false,
-            crate::sim::combat::threat_range::ScanMission::AreaGuard,
-            None,
-            Default::default(),
-            None,
-            Some([coords.x, coords.y, coords.z]),
-        );
-        let target = Simulation::commit_threat_scan(
-            &mut self.sim.scenario_rng,
-            &mut self.sim.substrate.entities,
-            self.id,
-            outcome,
-        );
-        if let Some(target) = target {
-            self.sim
-                .assign_target_represented(
-                    self.id,
-                    Some(target),
-                    self.rules,
-                    &mut crate::sim::world::FrameEffects::default(),
-                )
-                .expect("Area Guard aircraft");
-            true
-        } else {
-            false
-        }
+        let outcome = {
+            // `TechnoClass::TargetAndEstimateDamage` is Retaliate_And_Scan:
+            // it stamps the scan, draws the delay, arms Techno+0x180/+0x188
+            // (`0x70982C`) and commits the pick. Calling greatest_threat
+            // directly skipped the timer, so every update rescanned once the
+            // old timer expired.
+            let mut ctx = self.ctx.reborrow();
+            super::target_scan::scan(
+                self.sim,
+                self.id,
+                self.rules,
+                crate::sim::combat::threat_range::ScanMission::AreaGuard,
+                &mut ctx,
+                Some([coords.x, coords.y, coords.z]),
+            )
+        };
+        outcome
     }
 
     fn assign_archive(&mut self, archive: TargetKind) {
@@ -787,5 +772,148 @@ impl GuardHost for WorldGuard<'_> {
         if let Some(entity) = self.sim.substrate.entities.get_mut(self.id) {
             entity.mission_leaf.set_aircraft_action_latch(is_locked);
         }
+    }
+}
+
+#[cfg(all(test, tests_sim_world_techno))]
+mod tests {
+    use super::*;
+    use crate::rules::ini_parser::IniFile;
+    use crate::sim::ammo::TechnoAmmo;
+    use crate::sim::game_entity::GameEntity;
+
+    /// Phobos `0x414DA8`: negative UnlandDamage crashes on the same update,
+    /// before the four-frame damage gate. A positive value under the same
+    /// parity would only take damage when the gate happens to line up.
+    #[test]
+    fn negative_unland_damage_crashes_outside_the_four_frame_gate() {
+        let mut rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &IniFile::from_str(
+                "[General]\nExtendedAircraftMissions=yes\n\
+                 ExtendedAircraftMissions.UnlandDamage=-1\n\
+                 [AircraftTypes]\n0=ORCA\n\
+                 [ORCA]\nStrength=150\nSpeed=8\nAmmo=1\nAirportBound=yes\n\
+                 ExtendedAircraftMissions=yes\n\
+                 ExtendedAircraftMissions.UnlandDamage=-1\n",
+            ),
+            &IniFile::from_str(""),
+        )
+        .expect("unlandable aircraft rules");
+        rules.install_art_data(crate::rules::art_data::ArtRegistry::from_ini(
+            &IniFile::from_str(""),
+        ));
+        let mut sim = Simulation::new();
+        let type_ref = sim.interner.intern("ORCA");
+        let mut aircraft = GameEntity::test_default_of_category(
+            1,
+            "ORCA",
+            "Americans",
+            10,
+            10,
+            crate::map::entities::EntityCategory::Aircraft,
+        );
+        aircraft.set_type_ref_for_test(type_ref);
+        aircraft.install_ammo_for_test(Some(TechnoAmmo::new(1)));
+        aircraft.position.set_exact_z_leptons_for_test(Some(1000));
+        sim.substrate.entities.insert(aircraft);
+        // Frame 3 with UniqueID 1 and no LastFireBulletFrame gives
+        // (3 - 0xFFFFFFFF + 1) & 3 == 1: the positive branch would skip this
+        // update, the negative branch may not.
+        sim.session.set_binary_frame_for_test(3);
+        aircraft_unlandable_damage(&mut sim, 1, &rules, &mut ObjectAiCtx::default());
+        assert!(
+            sim.substrate
+                .entities
+                .get(1)
+                .is_some_and(|entity| entity.crash.is_crashing()),
+            "a negative UnlandDamage crashes at once"
+        );
+    }
+
+    /// `0x70982C`: TargetAndEstimateDamage stamps and arms the targeting
+    /// timer. The old Area Guard path called greatest_threat directly and
+    /// left the timer expired, so it rescanned every update.
+    #[test]
+    fn area_guard_scan_arms_the_targeting_timer() {
+        use crate::rules::ini_parser::IniFile;
+        use crate::sim::game_entity::GameEntity;
+
+        let mut rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &IniFile::from_str(
+                "[General]\nGuardAreaTargetingDelay=36\n\
+                 [AircraftTypes]\n0=ORCA\n\
+                 [ORCA]\nStrength=150\nSpeed=8\nAmmo=1\nAirportBound=yes\n\
+                 [BuildingTypes]\n0=TESTBUILD\n\
+                 [TESTBUILD]\nStrength=500\n",
+            ),
+            &IniFile::from_str(""),
+        )
+        .expect("guard rules");
+        rules.install_art_data(crate::rules::art_data::ArtRegistry::from_ini(
+            &IniFile::from_str(""),
+        ));
+        let mut sim = Simulation::new();
+        let aircraft_type = sim.interner.intern("ORCA");
+        let building_type = sim.interner.intern("TESTBUILD");
+        let mut aircraft = GameEntity::test_default_of_category(
+            1,
+            "ORCA",
+            "Americans",
+            5,
+            5,
+            EntityCategory::Aircraft,
+        );
+        aircraft.set_type_ref_for_test(aircraft_type);
+        aircraft.position.set_exact_z_leptons_for_test(Some(1000));
+        let mut archive = GameEntity::test_default_of_category(
+            2,
+            "TESTBUILD",
+            "Russians",
+            10,
+            10,
+            EntityCategory::Structure,
+        );
+        archive.set_type_ref_for_test(building_type);
+        sim.substrate.entities.insert(aircraft);
+        sim.substrate.entities.insert(archive);
+        sim.session.set_binary_frame_for_test(100);
+        if let Some(scan) = sim.substrate.entities.passive_scan_mut_for_test(1) {
+            scan.timer_mut_for_test().clear();
+        }
+        let mut guard = WorldGuard {
+            sim: &mut sim,
+            id: 1,
+            rules: &rules,
+            ctx: ObjectAiCtx::default(),
+        };
+        let found = guard.area_target_around(TargetKind::Entity(2));
+        assert!(!found, "the fixture has no acquirable target");
+        drop(guard);
+        assert!(
+            !sim.substrate
+                .entities
+                .passive_scan(1)
+                .unwrap()
+                .timer()
+                .due(100),
+            "the scan armed the timer at 100"
+        );
+        let after_first_scan = sim.scenario_rng.state();
+        let mut guard = WorldGuard {
+            sim: &mut sim,
+            id: 1,
+            rules: &rules,
+            ctx: ObjectAiCtx::default(),
+        };
+        assert!(
+            !guard.area_target_around(TargetKind::Entity(2)),
+            "the armed timer suppresses a second scan"
+        );
+        drop(guard);
+        assert_eq!(
+            sim.scenario_rng.state(),
+            after_first_scan,
+            "the suppressed scan draws no jitter"
+        );
     }
 }

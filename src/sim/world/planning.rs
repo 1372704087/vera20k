@@ -1992,9 +1992,7 @@ pub fn planning_selection_refusal(
                         interner
                             .object_type(entity.type_ref(), rules)
                             .is_some_and(|object| {
-                                object.extended_aircraft_missions(
-                                    rules.general.extended_aircraft_missions,
-                                )
+                                object.can_use_waypoint(rules.general.extended_aircraft_missions)
                             })
                     }
                     None => false,
@@ -3491,9 +3489,7 @@ pub(crate) fn planning_enter_idle(
         && entity.ammo().is_some_and(|ammo| ammo.current() == 0)
         && interner
             .object_type(entity.type_ref(), rules)
-            .is_some_and(|object| {
-                object.extended_aircraft_missions(rules.general.extended_aircraft_missions)
-            })
+            .is_some_and(|object| object.can_use_waypoint(rules.general.extended_aircraft_missions))
     {
         return false;
     }

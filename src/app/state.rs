@@ -33,6 +33,9 @@ pub(crate) struct AppState {
     pub(crate) frontend: crate::app::frontend::state::FrontendState,
     /// Match owner (F12): everything scoped to the running (or last) match.
     pub(crate) match_state: crate::app::match_runtime::state::MatchState,
+    /// The standalone `POSTPROCESS.INI`, watched for edits while a match
+    /// renders. Presentation-only; never part of the simulation or rules.
+    pub(crate) post_process: crate::app::post_process_file::PostProcessFile,
     /// Process-wide asset ownership (F11): the one retail MIX manager for
     /// the process, leased to the loading pipeline and always returned.
     pub(crate) process_assets: crate::app::process_assets::ProcessAssets,

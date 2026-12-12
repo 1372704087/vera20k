@@ -1,9 +1,8 @@
 //! VERA-only `[PostProcess]` presentation configuration.
 //!
-//! These keys are not read by gamemd: retail has no post-processing. They
-//! choose whether the match frame is handed to the optional full-frame shader
-//! chain ([`crate::render::post_process`]) instead of the 1:1 texture copy.
-//! Every effect is off by default, so an unedited rules set keeps the retail
+//! These keys are not read by gamemd: retail has no post-processing. The
+//! match reads them from the standalone `POSTPROCESS.INI` (watched for live
+//! edits by `app::post_process_file`); a missing file keeps the retail
 //! presentation path and its cost.
 //!
 //! The effect mathematics follow the ReShade community shaders of the same
@@ -1423,35 +1422,28 @@ mod tests {
         assert!((water.reflection_color[2] - 1.0).abs() < 1e-6);
     }
 
-    /// The production `RuleSet` publishes the section; an empty INI leaves the
-    /// presentation on the copy path.
+    /// The standalone file's section publishes every effect; an empty INI
+    /// leaves the presentation on the copy path.
     #[test]
-    fn ruleset_publishes_the_post_process_section() {
-        let empty = crate::rules::ruleset::RuleSet::from_ini(&IniFile::from_str("")).unwrap();
-        assert_eq!(empty.post_process, PostProcessRules::default());
+    fn standalone_section_publishes_the_post_process_effects() {
+        let empty = PostProcessRules::from_ini(&IniFile::from_str(""));
+        assert_eq!(empty, PostProcessRules::default());
 
-        let rules = crate::rules::ruleset::RuleSet::from_ini(&IniFile::from_str(
+        let rules = PostProcessRules::from_ini(&IniFile::from_str(
             "[PostProcess]\nColorGrade=yes\nColorGrade.Saturation=0.5\n\
              FilmicPass=yes\nFXAA=yes\nBloom=yes\nWaterRipple=yes\n",
-        ))
-        .unwrap();
+        ));
         assert_eq!(
-            rules.post_process.color_grade,
+            rules.color_grade,
             Some(ColorGradeRules {
                 brightness: 0.0,
                 contrast: 1.0,
                 saturation: 0.5,
             })
         );
-        assert_eq!(
-            rules.post_process.filmic_pass,
-            Some(FilmicPassRules::default())
-        );
-        assert_eq!(rules.post_process.fxaa, Some(FxaaRules::default()));
-        assert_eq!(rules.post_process.bloom, Some(BloomRules::default()));
-        assert_eq!(
-            rules.post_process.water_ripple,
-            Some(WaterRippleRules::default())
-        );
+        assert_eq!(rules.filmic_pass, Some(FilmicPassRules::default()));
+        assert_eq!(rules.fxaa, Some(FxaaRules::default()));
+        assert_eq!(rules.bloom, Some(BloomRules::default()));
+        assert_eq!(rules.water_ripple, Some(WaterRippleRules::default()));
     }
 }

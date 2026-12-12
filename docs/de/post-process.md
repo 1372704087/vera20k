@@ -3,9 +3,13 @@
 VERA20K kann eine Effektkette im ReShade-Stil über das fertige Match-Bild
 legen. Sie ist reine Darstellung: Simulation, Determinismus und der originale
 1:1-Kopierpfad bleiben unverändert, und jeder Effekt ist standardmäßig aus.
-Die Kette ist in jedem Build enthalten und wird über den Abschnitt
-`[PostProcess]` der Spieldaten eingeschaltet; Retail-Daten behalten das
-Originalbild und seine Kosten.
+Die Kette ist in jedem Build enthalten und wird über die eigenständige Datei
+`POSTPROCESS.INI` im Spiel- oder ausgewählten Mod-Ordner eingeschaltet;
+Retail-Daten behalten das Originalbild und seine Kosten. Die Datei ist reine
+Client-Darstellung: Sie geht nie in die Regeln oder eine Netzwerkvereinbarung
+ein. VERA prüft ihre Änderungszeit etwa alle 200 ms und liest sie während eines
+Matches neu, sodass eine Wertänderung keinen Neustart braucht. Fehlt die Datei
+oder ist sie leer, bleiben alle Effekte aus.
 
 ```ini
 [PostProcess]

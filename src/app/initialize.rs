@@ -1221,6 +1221,16 @@ impl App {
                     && game_config.as_ref().is_some_and(|config| {
                         crate::app::persistence::intro_play::consume(config.paths.settings_dir())
                     });
+                // `POSTPROCESS.INI` is presentation data, not rules: resolve
+                // its mod/game folders before `game_config` moves into `Config`.
+                let post_process_game_dir = process_assets
+                    .manager()
+                    .map(|assets| assets.ra2_dir().to_path_buf())
+                    .or_else(|| game_config.as_ref().map(|config| config.paths.ra2_dir.clone()));
+                let post_process_mod_dir = process_assets
+                    .manager()
+                    .and_then(|assets| assets.mod_dir())
+                    .map(std::path::Path::to_path_buf);
                 let config = crate::app::config::Config::new(game_config);
                 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 let config = config.with_profile_lock(profile_lock);
@@ -1327,6 +1337,10 @@ impl App {
                         wol_preferences: Default::default(),
                         replays: Default::default(),
                     },
+                    post_process: crate::app::post_process_file::PostProcessFile::new(
+                        post_process_game_dir.as_deref(),
+                        post_process_mod_dir.as_deref(),
+                    ),
                     renderer: crate::app::renderer_state::RendererState::assemble(
                         gpu,
                         crate::app::renderer_state::RendererParts {

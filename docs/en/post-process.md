@@ -3,8 +3,12 @@
 VERA20K can run a ReShade-style effect chain over the finished match frame.
 It is presentation only: the simulation, determinism and the retail 1:1 copy
 path are untouched, and every effect defaults off. The chain is in every build
-and switches on from the game's `[PostProcess]` section, so retail data keeps
-the original picture and its cost.
+and switches on from a standalone `POSTPROCESS.INI` in the game folder or the
+selected mod folder, so retail data keeps the original picture and its cost.
+The file is client-side only: it never enters the rules or a network agreement.
+VERA checks its modification time about every 200 ms and reloads it while a
+match renders, so tuning a value does not need a restart. A missing or empty
+file leaves every effect off.
 
 ```ini
 [PostProcess]

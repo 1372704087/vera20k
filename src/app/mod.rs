@@ -73,6 +73,7 @@ pub(crate) use vera20k_app_leaf::app::display_target;
 pub(crate) use vera20k_app_leaf::app::external_launch;
 mod frame;
 pub mod frontend;
+pub(crate) mod post_process_file;
 use vera20k_app_leaf::app::game_data_check;
 #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
 mod graphics_lost;

@@ -3457,16 +3457,13 @@ impl App {
                 );
                 #[cfg(not(feature = "video"))]
                 let (hide_ui, hide_cursor) = (false, false);
-                // `[PostProcess]` is presentation-only and off by default:
-                // every frame hands it the active match rules and the window's
-                // size, and a set with no effects drops back to the retail copy.
+                // `POSTPROCESS.INI` is presentation-only and off by default:
+                // every frame checks its file stamp and hands the active
+                // standalone rules to the renderer, so an edit applies without
+                // a restart. A missing file drops back to the retail copy.
                 {
-                    let post_rules = state
-                        .match_state
-                        .sim_runtime
-                        .rules()
-                        .map(|rules| rules.post_process.clone())
-                        .unwrap_or_default();
+                    state.post_process.poll();
+                    let post_rules = state.post_process.rules().cloned().unwrap_or_default();
                     let window = state.renderer.gpu.config();
                     let (width, height) = (window.width.max(1), window.height.max(1));
                     let lut_dir =

@@ -8,8 +8,8 @@ use super::mission_handlers;
 use crate::map::entities::EntityCategory;
 use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::rules::ruleset::RuleSet;
+use crate::sim::aircraft::aircraft_find_docking_bay;
 use crate::sim::aircraft::guard_mission::{self, GuardFacts, GuardHost};
-use crate::sim::aircraft::{aircraft_find_docking_bay, aircraft_try_nearest_dock_building};
 use crate::sim::combat::TargetKind;
 use crate::sim::components::NavTargetRef;
 use crate::sim::entity_store::EntityStore;
@@ -219,8 +219,9 @@ pub(crate) fn aircraft_unlandable_damage(
     }
     if extended {
         // `0x414F3C`: `TryNearestDockBuilding(&Type->Dock, 0, 0)` every
-        // update, not only when damage falls due.
-        aircraft_try_nearest_dock_building(
+        // update, not only when damage falls due. It revalidates a cached dock
+        // with CAN_LOAD and searches again when the dock no longer answers.
+        aircraft_find_docking_bay(
             sim.playfield_bounds(),
             sim.playfield_size_height(),
             &mut sim.substrate,
@@ -272,9 +273,11 @@ pub(crate) fn aircraft_unlandable_damage(
         }
         return;
     }
-    if !extended {
+    if !extended && entity.mission_leaf.foot_idle_entry_latch() == 0 {
         // `0x414F47`: the stock path first looks for a free dock and skips the
-        // damage when one exists. This check precedes the four-frame gate.
+        // damage when one exists. Foot+0x6B3 (`unknown_bool_6B3`, VERA's
+        // `Foot+6B3` idle-entry latch) suppresses that query. This check
+        // precedes the four-frame gate.
         let dock = aircraft_find_docking_bay(
             sim.playfield_bounds(),
             sim.playfield_size_height(),
@@ -827,6 +830,209 @@ mod tests {
                 .get(1)
                 .is_some_and(|entity| entity.crash.is_crashing()),
             "a negative UnlandDamage crashes at once"
+        );
+    }
+
+    /// `0x0041BBD0`: a cached dock is only kept when its `Receive_Radio(0x0F,
+    /// me)` answers ROGER. If it refuses, the cache is cleared and the type's
+    /// `Dock=` scan must pick another dock; the former no-validation shortcut
+    /// kept the stale dock and skipped UnlandDamage.
+    #[test]
+    fn cached_dock_is_revalidated_and_replaced_after_a_refused_can_load() {
+        use crate::rules::ini_parser::IniFile;
+        use crate::sim::ammo::TechnoAmmo;
+        use crate::sim::combat::Health;
+        use crate::sim::game_entity::GameEntity;
+        use crate::sim::house_state::HouseState;
+        use crate::sim::radio::Contacts;
+
+        let mut rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &IniFile::from_str(
+                "[General]\nExtendedAircraftMissions=yes\n\
+                 [AircraftTypes]\n0=ORCA\n\
+                 [ORCA]\nStrength=150\nSpeed=8\nAmmo=1\nAirportBound=yes\nDock=GAAIRC\n\
+                 ExtendedAircraftMissions=yes\nExtendedAircraftMissions.UnlandDamage=0\n\
+                 [BuildingTypes]\n0=GAAIRC\n\
+                 [GAAIRC]\nStrength=100\nHelipad=yes\nNumberOfDocks=1\n",
+            ),
+            &IniFile::from_str(""),
+        )
+        .expect("revalidation rules");
+        rules.install_art_data(crate::rules::art_data::ArtRegistry::from_ini(
+            &IniFile::from_str(""),
+        ));
+        let mut sim = Simulation::new();
+        let owner = sim.interner.intern("Americans");
+        let orca = sim.interner.intern("ORCA");
+        let gaairc = sim.interner.intern("GAAIRC");
+
+        let mut aircraft = GameEntity::new_at_frame_zero_for_test(
+            1,
+            10,
+            10,
+            0,
+            0,
+            owner,
+            Health::new(150),
+            orca,
+            EntityCategory::Aircraft,
+            0,
+            5,
+            true,
+        );
+        aircraft.lifecycle.set_object_alive_for_test(true);
+        aircraft.lifecycle.set_in_limbo_for_test(false);
+        aircraft.install_ammo_for_test(Some(TechnoAmmo::new(1)));
+        aircraft.position.set_exact_z_leptons_for_test(Some(1000));
+        sim.substrate.entities.insert(aircraft);
+        sim.substrate.set_aircraft_dock(1, Some(2));
+
+        for (id, rx) in [(2_u64, 5_u16), (3_u64, 15_u16)] {
+            let mut dock = GameEntity::new_at_frame_zero_for_test(
+                id,
+                rx,
+                10,
+                0,
+                0,
+                owner,
+                Health::new(100),
+                gaairc,
+                EntityCategory::Structure,
+                0,
+                5,
+                true,
+            );
+            dock.lifecycle.set_object_alive_for_test(true);
+            dock.lifecycle.set_in_limbo_for_test(false);
+            dock.seldom.type_facts.set_foundation_for_test("2x2".into());
+            dock.position.set_exact_z_leptons_for_test(Some(0));
+            dock.set_building_online_for_test(true);
+            *dock.seldom.radio_contacts = Contacts::with_capacity(1);
+            sim.substrate.entities.insert(dock);
+        }
+        sim.substrate
+            .entities
+            .get_mut(2)
+            .unwrap()
+            .seldom
+            .radio_contacts
+            .insert(99)
+            .unwrap();
+        let house = sim
+            .houses
+            .get_or_register_for_test(owner, || HouseState::new(owner, 0, None, true, 0, 1));
+        house
+            .base_projection_mut()
+            .replace_buildings_for_test(vec![2, 3]);
+        house
+            .tracking_mut_for_test()
+            .set_owned_for_test(EntityCategory::Structure, gaairc, 2);
+
+        aircraft_unlandable_damage(&mut sim, 1, &rules, &mut ObjectAiCtx::default());
+        assert_eq!(
+            sim.substrate
+                .entities
+                .get(1)
+                .unwrap()
+                .ammo()
+                .and_then(|ammo| ammo.dock()),
+            Some(3),
+            "the stale dock must be replaced by the next dock that answers CAN_LOAD"
+        );
+    }
+
+    /// `0x414F47` (`!extendedMissions && !unknown_bool_6B3`): the stock
+    /// UnlandDamage dock query is suppressed while the inherited Foot+6B3
+    /// idle-entry latch is set, so a live dock must not prevent the damage.
+    #[test]
+    fn stock_unland_damage_ignores_a_dock_while_the_idle_entry_latch_is_set() {
+        use crate::rules::ini_parser::IniFile;
+        use crate::sim::ammo::TechnoAmmo;
+        use crate::sim::combat::Health;
+        use crate::sim::game_entity::GameEntity;
+        use crate::sim::house_state::HouseState;
+        use crate::sim::radio::Contacts;
+
+        let mut rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &IniFile::from_str(
+                "[General]\nExtendedAircraftMissions=no\n\
+                 ExtendedAircraftMissions.UnlandDamage=1\n\
+                 [AircraftTypes]\n0=ORCA\n\
+                 [ORCA]\nStrength=150\nSpeed=8\nAmmo=1\nAirportBound=yes\nDock=GAAIRC\n\
+                 [BuildingTypes]\n0=GAAIRC\n\
+                 [GAAIRC]\nStrength=100\nHelipad=yes\nNumberOfDocks=1\n",
+            ),
+            &IniFile::from_str(""),
+        )
+        .expect("stock latch rules");
+        rules.install_art_data(crate::rules::art_data::ArtRegistry::from_ini(
+            &IniFile::from_str(""),
+        ));
+        let mut sim = Simulation::new();
+        let owner = sim.interner.intern("Americans");
+        let orca = sim.interner.intern("ORCA");
+        let gaairc = sim.interner.intern("GAAIRC");
+
+        let mut aircraft = GameEntity::new_at_frame_zero_for_test(
+            1,
+            10,
+            10,
+            0,
+            0,
+            owner,
+            Health::new(150),
+            orca,
+            EntityCategory::Aircraft,
+            0,
+            5,
+            true,
+        );
+        aircraft.lifecycle.set_object_alive_for_test(true);
+        aircraft.lifecycle.set_in_limbo_for_test(false);
+        aircraft.install_ammo_for_test(Some(TechnoAmmo::new(1)));
+        aircraft.mission_leaf.set_foot_idle_entry_latch(1);
+        aircraft.position.set_exact_z_leptons_for_test(Some(1000));
+        sim.substrate.entities.insert(aircraft);
+
+        let mut dock = GameEntity::new_at_frame_zero_for_test(
+            2,
+            5,
+            10,
+            0,
+            0,
+            owner,
+            Health::new(100),
+            gaairc,
+            EntityCategory::Structure,
+            0,
+            5,
+            true,
+        );
+        dock.lifecycle.set_object_alive_for_test(true);
+        dock.lifecycle.set_in_limbo_for_test(false);
+        dock.seldom.type_facts.set_foundation_for_test("2x2".into());
+        dock.position.set_exact_z_leptons_for_test(Some(0));
+        dock.set_building_online_for_test(true);
+        *dock.seldom.radio_contacts = Contacts::with_capacity(1);
+        sim.substrate.entities.insert(dock);
+        let house = sim
+            .houses
+            .get_or_register_for_test(owner, || HouseState::new(owner, 0, None, true, 0, 1));
+        house
+            .base_projection_mut()
+            .replace_buildings_for_test(vec![2]);
+        house
+            .tracking_mut_for_test()
+            .set_owned_for_test(EntityCategory::Structure, gaairc, 1);
+        sim.session.set_binary_frame_for_test(3);
+
+        aircraft_unlandable_damage(&mut sim, 1, &rules, &mut ObjectAiCtx::default());
+        assert!(
+            sim.substrate
+                .entities
+                .get(1)
+                .is_some_and(|entity| entity.health.current() < 150),
+            "Foot+6B3 must suppress the stock dock query and let the damage land"
         );
     }
 

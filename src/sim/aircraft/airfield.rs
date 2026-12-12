@@ -219,13 +219,13 @@ pub(crate) fn aircraft_nearest_friendly_airfield_cell(
     crate::sim::components::NavTargetRef::cell(x as u16, y as u16)
 }
 
-/// `AircraftClass::Find_Docking_Bay @ 0x0041BBD0` (vt+0x528) with the
+/// `FootClass::TryNearestDockBuilding @ 0x0041BBD0` (vt+0x528) with the
 /// type's `Dock=` list and `(0, 0)`, as the idle mode (`0x004179A4`,
-/// `0x00417B0C`), Mission_Guard (`0x0041A7E0`) and the Enter order
-/// (`0x0041AB3C`) ask it: an AirportBound aircraft keeps its dock
-/// (`+0x6CC`) while that dock answers its CAN_LOAD ROGER; otherwise the
-/// dock is cleared and set to what `FootClass::Find_Docking_Bay(list, 0,
-/// 0)` answers ([`find_docking_bay`]).
+/// `0x00417B0C`), Mission_Guard (`0x0041A7E0`), the Enter order
+/// (`0x0041AB3C`) and `AircraftClass_Update_UnlandableDamage` (`0x00414F3C`)
+/// ask it: an AirportBound aircraft keeps its dock (`+0x6CC`) while that
+/// dock answers its CAN_LOAD ROGER; otherwise the dock is cleared and set to
+/// what the list scan answers ([`find_docking_bay`]).
 ///
 /// [`find_docking_bay`]: crate::sim::miner::miner_system::find_docking_bay
 pub(crate) fn aircraft_find_docking_bay(
@@ -261,50 +261,6 @@ pub(crate) fn aircraft_find_docking_bay(
         ares_tunnels,
         id,
         rules,
-        true,
-    )
-}
-
-/// `FootClass::TryNearestDockBuilding` as Phobos `0x414F3C` asks it from
-/// `AircraftClass_Update_UnlandableDamage`: a nearest-dock query, not
-/// `Find_Docking_Bay`, so it neither sends CAN_LOAD nor clears a live cached
-/// dock. The extended path runs on every update; using
-/// [`aircraft_find_docking_bay`] there sent a radio message to the cached dock
-/// each frame.
-pub(crate) fn aircraft_try_nearest_dock_building(
-    playfield_bounds: Option<PlayfieldBounds>,
-    playfield_size_height: Option<i32>,
-    substrate: &mut crate::sim::world::ObjectSubstrate,
-    interner: &StringInterner,
-    production: &ProductionState,
-    terrain_objects: &TerrainObjectStore,
-    session: &ScenarioSession,
-    alliances: &HouseAlliances,
-    lifecycle_test_events: &mut LifecycleTestEvents,
-    houses: &Houses,
-    zone_grid: Option<&ZoneGrid>,
-    terrain: Option<&ResolvedTerrainGrid>,
-    ares_tunnels: &AresTunnels,
-    id: u64,
-    rules: &RuleSet,
-) -> Option<u64> {
-    aircraft_dock_scan(
-        playfield_bounds,
-        playfield_size_height,
-        substrate,
-        interner,
-        production,
-        terrain_objects,
-        session,
-        alliances,
-        lifecycle_test_events,
-        houses,
-        zone_grid,
-        terrain,
-        ares_tunnels,
-        id,
-        rules,
-        false,
     )
 }
 
@@ -324,44 +280,38 @@ fn aircraft_dock_scan(
     ares_tunnels: &AresTunnels,
     id: u64,
     rules: &RuleSet,
-    check_cached: bool,
 ) -> Option<u64> {
     let entity = substrate.entities.get(id)?;
     let airport_bound = interner
         .object_type(entity.type_ref(), rules)
         .is_some_and(|object| object.airport_bound);
+    if !airport_bound {
+        // `0x0041BBE5..0x0041BBF2`: a non-AirportBound type returns null
+        // before touching the cached dock or scanning the `Dock=` list.
+        return None;
+    }
     let cached = entity.ammo().and_then(|ammo| ammo.dock());
-    if airport_bound && let Some(cached) = cached {
-        if check_cached {
-            if crate::sim::radio::transmit_object_message(
-                &mut *substrate,
-                interner,
-                alliances,
-                houses,
-                ares_tunnels,
-                terrain_objects,
-                terrain,
-                session.binary_frame(),
-                &mut *lifecycle_test_events,
-                id,
-                cached,
-                crate::sim::radio::RadioMessage::CanEnter,
-                crate::sim::radio::RadioPayload::default(),
-                rules,
-            ) == crate::sim::radio::RadioResponse::Roger
-            {
-                return Some(cached);
-            }
-            substrate.set_aircraft_dock(id, None);
-        } else if substrate
-            .entities
-            .get(cached)
-            .is_some_and(|dock| dock.health.current() > 0 && !dock.death.is_dying())
+    if let Some(cached) = cached {
+        if crate::sim::radio::transmit_object_message(
+            &mut *substrate,
+            interner,
+            alliances,
+            houses,
+            ares_tunnels,
+            terrain_objects,
+            terrain,
+            session.binary_frame(),
+            &mut *lifecycle_test_events,
+            id,
+            cached,
+            crate::sim::radio::RadioMessage::CanEnter,
+            crate::sim::radio::RadioPayload::default(),
+            rules,
+        ) == crate::sim::radio::RadioResponse::Roger
         {
             return Some(cached);
-        } else {
-            substrate.set_aircraft_dock(id, None);
         }
+        substrate.set_aircraft_dock(id, None);
     }
     let type_ref = substrate.entities.get(id)?.type_ref();
     let dock_types = &interner.object_type(type_ref, rules)?.dock;

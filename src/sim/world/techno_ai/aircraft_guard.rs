@@ -161,15 +161,17 @@ pub(crate) fn aircraft_unlandable_damage(
     let extended = object.extended_aircraft_missions(rules.general.extended_aircraft_missions);
     let damage = object
         .extended_aircraft_unland_damage(rules.general.extended_aircraft_missions_unland_damage);
-    let dock_heading = entity.seldom.radio_contacts.slot(0).is_some();
-    let area_guard = entity.mission.current().known() == Some(MissionType::AreaGuard);
-    let mission_status = entity.mission.handler_state() != 0;
-    let airborne = air_movement::current_fly_height(entity, sim.map.resolved_terrain.as_ref()) > 0;
     // `0x414F2A..0x414FB3`: an Area Guard aircraft whose target left
     // `GetGuardRange(1) * 1.1` drops it and heads back to the archive.
     let archive_pull = if extended {
         entity.archive_target().and_then(|archive| {
-            if entity.attack_target.target().is_none() {
+            if entity.attack_target.target().is_none()
+                || entity.mission_leaf.foot_firing_sequence_latch() != 0
+                || entity
+                    .mission_leaf
+                    .as_aircraft()
+                    .is_some_and(|leaf| leaf.action_latch() != 0)
+            {
                 return None;
             }
             let range = crate::sim::combat::threat_range::threat_range_leptons(
@@ -215,6 +217,34 @@ pub(crate) fn aircraft_unlandable_damage(
             .expect("unlandable Area Guard aircraft");
         sim.assign_aircraft_destination(id, Some(archive), rules, &mut ctx.effects);
     }
+    if extended {
+        // `0x414F3C`: `TryNearestDockBuilding(&Type->Dock, 0, 0)` every
+        // update, not only when damage falls due.
+        aircraft_find_docking_bay(
+            sim.playfield_bounds(),
+            sim.playfield_size_height(),
+            &mut sim.substrate,
+            &sim.interner,
+            &sim.production,
+            &sim.terrain_objects,
+            &sim.session,
+            &sim.house_alliances,
+            &mut sim.lifecycle_test_events,
+            &sim.houses,
+            sim.map.zone_grid.as_ref(),
+            sim.map.resolved_terrain.as_ref(),
+            &sim.ares_tunnels,
+            id,
+            rules,
+        );
+    }
+    let Some(entity) = sim.substrate.entities.get(id) else {
+        return;
+    };
+    let dock_heading = entity.ammo().and_then(|ammo| ammo.dock()).is_some();
+    let area_guard = entity.mission.current().known() == Some(MissionType::AreaGuard);
+    let mission_status = entity.mission.handler_state() != 0;
+    let airborne = air_movement::current_fly_height(entity, sim.map.resolved_terrain.as_ref()) > 0;
     // `0x414FB6`: a dock heading exits Area Guard's hover and returns to the
     // airport; no UnlandDamage applies on that frame.
     if dock_heading {
@@ -567,13 +597,17 @@ impl GuardHost for WorldGuard<'_> {
         self.entity().archive_target()
     }
 
+    /// Phobos' `enterIdleMode` answers `DockNowHeadingTo != nullptr` after
+    /// `EnterIdleMode(false, true)`; the native pointer is Aircraft `+0x6CC`,
+    /// VERA's [`TechnoAmmo::dock`](crate::sim::ammo::TechnoAmmo::dock).
     fn enter_idle_mode_result(&mut self) -> bool {
         crate::sim::aircraft::enter_idle_mode_for(
             self.sim,
             self.id,
             self.rules,
             &mut self.ctx.effects,
-        )
+        );
+        self.entity().ammo().and_then(|ammo| ammo.dock()).is_some()
     }
 
     fn alive(&mut self) -> bool {
@@ -602,7 +636,20 @@ impl GuardHost for WorldGuard<'_> {
 
     /// `TargetAndEstimateDamage(coords, ThreatType::Area)`: the Area Guard
     /// mask scanned around the archive instead of the aircraft's own Location.
+    /// Phobos gates it on `!TargetingTimer.HasTimeLeft()` (`0x41A96C`), the
+    /// native `TechnoClass+0x180/+0x188` timer behind
+    /// [`PassiveScan::timer`](crate::sim::world::techno_ai::target_scan::PassiveScan::timer).
     fn area_target_around(&mut self, archive: TargetKind) -> bool {
+        let now = self.sim.session.binary_frame();
+        if self
+            .sim
+            .substrate
+            .entities
+            .passive_scan(self.id)
+            .is_some_and(|scan| !scan.timer().due(now))
+        {
+            return false;
+        }
         let Ok(coords) = crate::sim::movement::navcom::nav_target_coordinate(
             NavTargetRef::from(archive),
             Some(self.id),
@@ -696,6 +743,7 @@ impl GuardHost for WorldGuard<'_> {
         let dx = f64::from(location.x) - f64::from(archive.x);
         let dy = f64::from(location.y) - f64::from(archive.y);
         let distance = (dx * dx + dy * dy).sqrt().max(1.0);
+        let is_locked = distance < turning_radius;
         let sign = if self
             .sim
             .substrate
@@ -735,5 +783,9 @@ impl GuardHost for WorldGuard<'_> {
             crate::sim::components::DriveCoord { x, y, z: archive.z },
             self.rules,
         );
+        // `0x41A95B`: `IsLocked` (`Aircraft+0x6D2`) is the hover's lock flag.
+        if let Some(entity) = self.sim.substrate.entities.get_mut(self.id) {
+            entity.mission_leaf.set_aircraft_action_latch(is_locked);
+        }
     }
 }

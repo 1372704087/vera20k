@@ -3,7 +3,7 @@
 //! `tools/spatial_oracle/fly_process.json`, `fly_map_edge.json` and
 //! `fly_stop.json`.
 
-use super::{FlyMapEdge, fly_map_edge};
+use super::{FlyMapEdge, fly_map_edge, rear_approach_destination};
 use crate::map::entities::EntityCategory;
 use crate::map::playfield::PlayfieldBounds;
 use crate::rules::art_data::ArtRegistry;
@@ -1106,5 +1106,47 @@ fn a_fly_reactivated_while_heading_elsewhere_keeps_its_destination() {
             .as_ref()
             .unwrap()
             .is_powered()
+    );
+}
+
+#[test]
+fn rear_approach_offsets_the_last_arc_along_the_pad_side() {
+    let destination = DriveCoord { x: 0, y: 0, z: 100 };
+    let owner = DriveCoord {
+        x: 0,
+        y: 1000,
+        z: 0,
+    };
+    // North landing direction, aircraft due south: the face turns to the
+    // far (south) side of the pad and the destination moves one cell south.
+    let rear = rear_approach_destination(destination, owner, 0, 256, 100, 0);
+    assert_eq!(
+        rear,
+        DriveCoord {
+            x: 0,
+            y: 256,
+            z: 100
+        }
+    );
+}
+
+#[test]
+fn rear_approach_offsets_the_opposite_approach_toward_the_side() {
+    let destination = DriveCoord { x: 0, y: 0, z: 100 };
+    let owner = DriveCoord {
+        x: 0,
+        y: -1000,
+        z: 0,
+    };
+    // South approach against a north landing direction: the extra side
+    // offset carries both the pad face and the side face.
+    let rear = rear_approach_destination(destination, owner, 0, 256, 100, 0);
+    assert_eq!(
+        rear,
+        DriveCoord {
+            x: -256,
+            y: 256,
+            z: 100
+        }
     );
 }

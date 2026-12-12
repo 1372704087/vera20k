@@ -203,6 +203,7 @@ struct ExtendedHost {
     health: i32,
     status: bool,
     area_hit: bool,
+    dock: Option<u64>,
     calls: Vec<&'static str>,
 }
 
@@ -251,7 +252,8 @@ impl GuardHost for ExtendedHost {
     }
 
     fn find_dock(&mut self) -> Option<u64> {
-        None
+        self.calls.push("find_dock");
+        self.dock
     }
 
     fn assign_dock(&mut self, _dock: u64) {}
@@ -303,6 +305,10 @@ impl GuardHost for ExtendedHost {
 
     fn mission_status(&mut self) -> bool {
         self.status
+    }
+
+    fn mark_hovering(&mut self) {
+        self.calls.push("mark_hovering");
     }
 
     fn clear_archive(&mut self) {
@@ -362,7 +368,10 @@ fn empty_extended_area_guard_hovers_until_idle_finds_no_dock() {
         ..Default::default()
     };
     assert_eq!(area_guard_visit(&facts, &mut host), 1);
-    assert_eq!(host.calls, ["enter_idle_mode", "hover_archive"]);
+    assert_eq!(
+        host.calls,
+        ["enter_idle_mode", "mark_hovering", "hover_archive"]
+    );
 }
 
 #[test]
@@ -406,5 +415,39 @@ fn extended_area_guard_acquires_around_the_archive_and_attacks() {
     assert_eq!(
         host.calls,
         ["area_target_around", "clear_archive", "queue_attack"]
+    );
+}
+
+#[test]
+fn armed_area_guard_refreshes_the_dock_before_hovering() {
+    let facts = extended_facts(2);
+    let mut host = ExtendedHost {
+        archive: Some(ARCHIVE),
+        ..Default::default()
+    };
+    assert_eq!(area_guard_visit(&facts, &mut host), 1);
+    assert_eq!(
+        host.calls,
+        [
+            "area_target_around",
+            "find_dock",
+            "mark_hovering",
+            "hover_archive"
+        ]
+    );
+}
+
+#[test]
+fn armed_area_guard_keeps_hovering_status_when_a_dock_answers() {
+    let facts = extended_facts(2);
+    let mut host = ExtendedHost {
+        archive: Some(ARCHIVE),
+        dock: Some(7),
+        ..Default::default()
+    };
+    assert_eq!(area_guard_visit(&facts, &mut host), 1);
+    assert_eq!(
+        host.calls,
+        ["area_target_around", "find_dock", "hover_archive"]
     );
 }

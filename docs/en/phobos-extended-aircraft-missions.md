@@ -101,17 +101,6 @@ available. `-1` crashes it at once (only meaningful with extended missions on);
 
 ## Residuals
 
-- Native `TargetingTimer` and `IsLocked` are not modelled; the Area Guard
-  acquisition runs every update and the hover destination is recomputed
-  without the lock flag.
-- `DockNowHeadingTo` is read as the first dock radio contact; the native
-  building pointer is not stored separately.
-- RearApproach adjusts the approach facing, not Phobos' extra
-  destination-side offset that makes the final curve; the offset only affects
-  the visible turn radius.
-- `TryNearestDockBuilding` every-frame discovery is not run for extended
-  missions; docking bay search stays on the `Enter` mission and the four-frame
-  stock UnlandDamage path.
 - The MouseOver guard-object override and the `GreatestThreat` allowed-threats
   replacement are not ported.
 - The sideways hover uses `f64` arithmetic and the direct Fly `Move_To`, not an

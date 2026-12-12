@@ -99,17 +99,6 @@ ab, während das Flugzeug weiter kreist.
 
 ## Restpunkte
 
-- `TargetingTimer` und `IsLocked` sind nicht modelliert; die Area-Guard-
-  Zielsuche läuft bei jedem Update, und das Kreisziel wird ohne Lock-Flag neu
-  berechnet.
-- `DockNowHeadingTo` wird als erster Funkkontakt zum Landeplatz gelesen; der
-  native Gebäudezeiger wird nicht separat gespeichert.
-- RearApproach ändert die Anflugrichtung, nicht den zusätzlichen
-  Zielversatz von Phobos für die letzte Kurve; der Versatz betrifft nur den
-  sichtbaren Wendekreis.
-- `TryNearestDockBuilding` läuft bei erweiterten Missionen nicht jeden Frame;
-  die Landeplatzsuche bleibt bei der `Enter`-Mission und dem Vanilla-Pfad alle
-  vier Frames.
 - Die MouseOver-Ersetzung des Guard-Ziels und `GreatestThreat` sind nicht
   portiert.
 - Das seitliche Kreisen nutzt `f64` und das direkte Fly-`Move_To`, keine

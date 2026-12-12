@@ -102,6 +102,74 @@ const STRAFE_HOLD_ANGLE: i32 = 0x2000;
 /// (`0x007E3568`, 5.0).
 const LANDING_DRIFT_STEP: i32 = 5;
 
+/// `Unsorted::AdjacentCoord @ 0x0089F6D8`: the eight adjacent-cell offsets in
+/// leptons, indexed by an eight-way facing (`[0]` north, `[2]` east). Phobos'
+/// rear approach reads them (`Ext/Aircraft/Hooks.cpp:631-643`).
+const ADJACENT_COORD: [[i32; 2]; 8] = [
+    [0, -256],
+    [181, -181],
+    [256, 0],
+    [181, 181],
+    [0, 256],
+    [-181, 181],
+    [-256, 0],
+    [-181, -181],
+];
+
+/// Phobos `FlyLocomotionClass_StateUpdate_SpecialLanding`'s destination
+/// offset (`Ext/Aircraft/Hooks.cpp:600-646`): the last arc approaches a point
+/// shifted sideways from the pad, scaled by the turning radius and the
+/// aircraft's horizontal distance.
+fn rear_approach_destination(
+    destination: DriveCoord,
+    owner: DriveCoord,
+    landing_dir: u16,
+    slowdown_distance: i32,
+    speed: i32,
+    rot_per_frame: i16,
+) -> DriveCoord {
+    let rot = f64::from(rot_per_frame) * std::f64::consts::TAU / 65536.0;
+    let turning_radius = if rot.abs() > 1e-10 {
+        f64::from(speed) / rot.abs()
+    } else {
+        0.0
+    };
+    // `diameter = 2 * radius`.
+    let cells = (slowdown_distance / 256).max(turning_radius as i32 / 128);
+    let current = crate::util::direction_tables::facing16_between(
+        [owner.x, owner.y],
+        [destination.x, destination.y],
+    );
+    let difference = current.wrapping_sub(landing_dir) as i16;
+    // `landingDir.GetFacing<8>(4)` (`DirStruct::GetValue<3>(4)`).
+    let landing_face = (((landing_dir >> 12) + 1) >> 1).wrapping_add(4) & 7;
+    let adjacent = |face: u16| ADJACENT_COORD[usize::from(face & 7)];
+    let offset = if i32::from(difference).abs() >= 12288 {
+        let side = if difference > 0 {
+            landing_face + 2
+        } else {
+            landing_face + 6
+        };
+        let [ax, ay] = adjacent(landing_face);
+        let [bx, by] = adjacent(side);
+        [(ax + bx) * cells, (ay + by) * cells]
+    } else {
+        let step = if landing_face & 1 != 0 { 724 } else { 512 };
+        let horizontal = crate::sim::cell_kernel::native_xy_distance(
+            owner.x.wrapping_sub(destination.x),
+            owner.y.wrapping_sub(destination.y),
+        );
+        let scale = cells.min(horizontal / step);
+        let [ax, ay] = adjacent(landing_face);
+        [ax * scale, ay * scale]
+    };
+    DriveCoord {
+        x: destination.x.wrapping_add(offset[0]),
+        y: destination.y.wrapping_add(offset[1]),
+        z: destination.z,
+    }
+}
+
 /// The map-edge push back toward the map (`0x004CDB8F`) and the scatter's
 /// radius (`0x004CDC99`).
 const MAP_EDGE_PUSH: i32 = 0x80;
@@ -1136,7 +1204,14 @@ fn fly_horizontal_step(
         .as_ref()
         .and_then(|locomotor| locomotor.fly_runtime())
         .expect("Horizontal_Step owner flies");
-    let returning_to_dock = entity.seldom.radio_contacts.slot(0).is_some();
+    let returning_to_dock = entity
+        .navigation
+        .nav_com()
+        .and_then(|nav| nav.object_id())
+        .is_some_and(|destination| {
+            entity.ammo().and_then(|ammo| ammo.dock()) == Some(destination)
+                || entity.seldom.spawn_owner_id.owner() == Some(destination)
+        });
     let rear_approach = object.is_some_and(|object| {
         object.extended_aircraft_rear_approach(
             object.extended_aircraft_missions(rules.general.extended_aircraft_missions),
@@ -1157,10 +1232,32 @@ fn fly_horizontal_step(
     let landing_aligned =
         i32::from(landing_dir.wrapping_sub(entity.body_facing.current(frame)) as i16).abs() < 16384;
     // Phobos `FlyLocomotionClass_StateUpdate_SpecialLanding` (`0x4CF190`):
-    // a RearApproach aircraft returning to its dock faces the landing
-    // direction instead of its destination.
-    let primary = if aircraft && rear_approach && returning_to_dock {
-        Some(landing_dir)
+    // a RearApproach aircraft returning to its dock flies the last arc to a
+    // destination offset sideways from the pad, then faces that point, instead
+    // of turning straight onto the landing direction.
+    let rear_destination = if aircraft && rear_approach && returning_to_dock && !locked {
+        object.and_then(|object| {
+            Some(rear_approach_destination(
+                state.destination(),
+                owner,
+                landing_dir,
+                object.slowdown_distance,
+                object.speed,
+                entity.body_facing.rot_per_frame() as i16,
+            ))
+        })
+    } else {
+        None
+    };
+    let primary = if let Some(rear) = rear_destination {
+        if owner.y != rear.y || owner.x != rear.x {
+            Some(crate::util::direction_tables::facing16_between(
+                [owner.x, owner.y],
+                [rear.x, rear.y],
+            ))
+        } else {
+            Some(landing_dir)
+        }
     } else {
         primary
     };

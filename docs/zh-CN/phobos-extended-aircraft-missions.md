@@ -65,9 +65,5 @@ ExtendedAircraftMissions.UnlandDamage=         ; integer，默认继承 General
 
 ## 残留
 
-- 未建模原生 `TargetingTimer` 与 `IsLocked`；AreaGuard 每次更新都重新选目标，盘旋目的地也不受锁定标志影响。
-- `DockNowHeadingTo` 用第一个停机坪无线电接触代替，未单独保存原生建筑指针。
-- RearApproach 只调整进场朝向，未复制 Phobos 目的地侧向偏移形成的最后一段弧线；该偏移只影响可见转弯半径。
-- 扩展任务没有每帧执行 `TryNearestDockBuilding`；停机位搜索仍由 `Enter` 任务与每 4 帧的原版 UnlandDamage 路径负责。
 - 鼠标悬停替换 Guard 目标与 `GreatestThreat` 的允许威胁替换尚未移植。
 - 侧向盘旋使用 `f64` 运算与 Fly 的直接 `Move_To`，不是 x87 精确复刻；偏移量在一帧移动分辨率内。

@@ -235,10 +235,13 @@ pub(crate) fn area_guard_visit(facts: &GuardFacts, host: &mut impl GuardHost) ->
             let entered = if host.mission_status() {
                 false
             } else {
-                host.enter_idle_mode_result()
+                let entered = host.enter_idle_mode_result();
+                if !entered {
+                    host.mark_hovering();
+                }
+                entered
             };
             if !entered {
-                host.mark_hovering();
                 if host.alive()
                     && host.health() > 0
                     && let Some(archive) = archive
@@ -257,6 +260,12 @@ pub(crate) fn area_guard_visit(facts: &GuardFacts, host: &mut impl GuardHost) ->
                 }
                 host.queue(MissionType::Attack);
                 return 1;
+            }
+            // `0x41A??`: before hovering, a non-hovering aircraft refreshes
+            // `DockNowHeadingTo` and marks MissionStatus only when no dock
+            // answers.
+            if !host.mission_status() && host.find_dock().is_none() {
+                host.mark_hovering();
             }
             host.hover_archive(archive);
             return 1;

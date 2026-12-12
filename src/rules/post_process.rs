@@ -190,11 +190,9 @@ pub struct PostProcessRules {
     /// resolution, composited back over the frame; `None` leaves it out.
     pub pirate_bloom: Option<PirateBloomRules>,
     /// ReShade-style screen-space water: a frame-colour water cue, a
-    /// depth-buffer object rejection and depth-aware refraction/reflection;
-    /// `None` leaves the terrain untouched.
+    /// depth-buffer object rejection and an animated normal-map surface with
+    /// a sky reflection; `None` leaves the terrain untouched.
     pub water: Option<WaterSurfaceRules>,
-    /// Mask-gated water displacement; `None` leaves it out.
-    pub water_ripple: Option<WaterRippleRules>,
 }
 
 /// Linear-space colour grading applied to the composed match frame.
@@ -789,8 +787,9 @@ impl Default for PirateBloomRules {
 }
 
 /// ReShade-style screen-space water: the composed frame supplies the water
-/// colour cue and the scene depth supplies object rejection and refraction
-/// safety. No engine-specific water texture is read, so the values below tune
+/// colour cue and the scene depth supplies object rejection. The surface is
+/// shaded from an authored normal map and sky texture; no engine-specific
+/// water texture or terrain displacement is read, so the values below tune
 /// the same inputs a generic ReShade effect would receive.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WaterSurfaceRules {
@@ -800,11 +799,11 @@ pub struct WaterSurfaceRules {
     pub magnification: f32,
     /// Animation divisor: the shader advances by `ms / speed`.
     pub speed: f32,
-    /// Sky-reflection strength, 0..1.
+    /// Sky-highlight sharpness; higher values concentrate it into smaller crests.
     pub reflection: f32,
     /// Deep-water tint strength, 0..1.
     pub diffuse: f32,
-    /// Broad sun-sheen strength, 0..1.
+    /// Sky-highlight strength, 0..1.
     pub specular: f32,
     /// Largest shore land-colour contribution at the water edge, 0..1.
     pub max_land: f32,
@@ -812,7 +811,7 @@ pub struct WaterSurfaceRules {
     pub land_color: [f32; 3],
     /// Deep-ocean multiplier colour, 0..1 per channel.
     pub deep_color: [f32; 3],
-    /// Sky-reflection tint, 0..1 per channel.
+    /// Sky-highlight tint, 0..1 per channel.
     pub reflection_color: [f32; 3],
 }
 
@@ -829,39 +828,6 @@ impl Default for WaterSurfaceRules {
             land_color: [153.0 / 255.0, 97.0 / 255.0, 31.0 / 255.0],
             deep_color: [13.0 / 255.0, 13.0 / 255.0, 77.0 / 255.0],
             reflection_color: [1.0, 1.0, 1.0],
-        }
-    }
-}
-
-/// Water-tile refraction driven by the engine water mask.
-///
-/// The terrain (Z-depth) shader offsets water-tile UVs by the field this
-/// generates, so bridges, units, overlays and UI drawn later are never
-/// displaced. The amplitude/wavelength/speed pair drives the field itself;
-/// `anim_interval_ms` steps the field's animation instead of scrolling it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WaterRippleRules {
-    /// Peak sampling offset in frame pixels.
-    pub amplitude: f32,
-    /// Distortion-field noise cell size in frame pixels.
-    pub wavelength: f32,
-    /// Animation speed, in cells per second.
-    pub speed: f32,
-    /// Step the distortion animation this many milliseconds per frame; 0
-    /// scrolls continuously.
-    pub anim_interval_ms: f32,
-    /// Tint masked texels magenta, to verify mask alignment.
-    pub debug: bool,
-}
-
-impl Default for WaterRippleRules {
-    fn default() -> Self {
-        Self {
-            amplitude: 2.0,
-            wavelength: 32.0,
-            speed: 0.4,
-            anim_interval_ms: 0.0,
-            debug: false,
         }
     }
 }
@@ -1175,17 +1141,6 @@ impl PostProcessRules {
                     )),
                 }
             }),
-            water_ripple: section.read_bool("WaterRipple", false).then(|| {
-                let defaults = WaterRippleRules::default();
-                WaterRippleRules {
-                    amplitude: section.read_float("WaterRipple.Amplitude", defaults.amplitude),
-                    wavelength: section.read_float("WaterRipple.Wavelength", defaults.wavelength),
-                    speed: section.read_float("WaterRipple.Speed", defaults.speed),
-                    anim_interval_ms: section
-                        .read_float("WaterRipple.AnimInterval", defaults.anim_interval_ms),
-                    debug: section.read_bool("WaterRipple.Debug", defaults.debug),
-                }
-            }),
         }
     }
 }
@@ -1241,7 +1196,7 @@ mod tests {
              SMAA=yes\nDLAA=yes\nBlur=yes\nSharpen=yes\nSuperResolution=yes\n\
              Deband=yes\nClarity=yes\nVibrance=yes\n\
              DepthOfField=yes\nSSAO=yes\nTonemap=yes\nLut=yes\nLut.Atlas=yes\n\
-             Bloom=yes\nPirateBloom=yes\nWaterRipple=yes\nWater=yes\n",
+             Bloom=yes\nPirateBloom=yes\nWater=yes\n",
         ));
         assert_eq!(defaults.filmic_pass, Some(FilmicPassRules::default()));
         assert_eq!(defaults.colourfulness, Some(ColourfulnessRules::default()));
@@ -1265,7 +1220,6 @@ mod tests {
         assert_eq!(defaults.lut_atlas, Some(AtlasLutRules::default()));
         assert_eq!(defaults.bloom, Some(BloomRules::default()));
         assert_eq!(defaults.pirate_bloom, Some(PirateBloomRules::default()));
-        assert_eq!(defaults.water_ripple, Some(WaterRippleRules::default()));
         assert_eq!(defaults.water, Some(WaterSurfaceRules::default()));
 
         let off = PostProcessRules::from_ini(&IniFile::from_str(
@@ -1279,8 +1233,7 @@ mod tests {
              DepthOfField=no\nDepthOfField.Strength=0\nSSAO=no\nSSAO.Intensity=0\n\
              Tonemap=no\nTonemap.Exposure=0\nLut=no\nLut.Strength=0\nLut.Strength2=0\n\
              Lut.Strength3=0\nLut.Atlas=no\nLut.AtlasFile=atlas.png\nLut.AtlasChroma=0\n\
-             Bloom=no\nBloom.Intensity=1\nPirateBloom=no\nPirateBloom.Strength=1\n\
-             WaterRipple=no\nWaterRipple.Amplitude=9\nWater=no\nWater.Sigma=2\n",
+             Bloom=no\nBloom.Intensity=1\nPirateBloom=no\nPirateBloom.Strength=1\nWater=no\nWater.Sigma=2\n",
         ));
         assert_eq!(off, PostProcessRules::default(), "switches gate every key");
 
@@ -1310,9 +1263,7 @@ mod tests {
              Bloom=yes\nBloom.Threshold=0.3\nBloom.Intensity=0.6\nBloom.Radius=1.5\n\
              PirateBloom=yes\nPirateBloom.Threshold=0.4\nPirateBloom.Strength=0.7\n\
              PirateBloom.Radius=4\nPirateBloom.Saturation=0.5\nPirateBloom.Blend=2\n\
-             WaterRipple=yes\nWaterRipple.Amplitude=3\nWaterRipple.Wavelength=24\n\
-             WaterRipple.Speed=0.8\nWaterRipple.AnimInterval=66\n\
-             WaterRipple.Debug=yes\nWater=yes\nWater.Sigma=12\nWater.Magnification=1.5\n\
+             Water=yes\nWater.Sigma=12\nWater.Magnification=1.5\n\
              Water.Speed=9000\nWater.Reflection=2\nWater.Diffuse=0.8\nWater.Specular=1.2\n\
              Water.MaxLand=0.4\nWater.LandColor=200,150,90\nWater.DeepColor=10,20,60\n\
              Water.ReflectionColor=230,240,255\n",
@@ -1399,12 +1350,6 @@ mod tests {
         assert!((pirate.radius - 4.0).abs() < 1e-6);
         assert!((pirate.saturation - 0.5).abs() < 1e-6);
         assert_eq!(pirate.blend, 2);
-        let ripple = authored.water_ripple.expect("authored water ripple");
-        assert!((ripple.amplitude - 3.0).abs() < 1e-6);
-        assert!((ripple.wavelength - 24.0).abs() < 1e-6);
-        assert!((ripple.speed - 0.8).abs() < 1e-6);
-        assert!((ripple.anim_interval_ms - 66.0).abs() < 1e-6);
-        assert!(ripple.debug);
         let water = authored.water.expect("authored water surface");
         assert!((water.sigma - 12.0).abs() < 1e-6);
         assert!((water.magnification - 1.5).abs() < 1e-6);
@@ -1429,7 +1374,7 @@ mod tests {
 
         let rules = PostProcessRules::from_ini(&IniFile::from_str(
             "[PostProcess]\nColorGrade=yes\nColorGrade.Saturation=0.5\n\
-             FilmicPass=yes\nFXAA=yes\nBloom=yes\nWaterRipple=yes\n",
+             FilmicPass=yes\nFXAA=yes\nBloom=yes\n",
         ));
         assert_eq!(
             rules.color_grade,
@@ -1442,6 +1387,5 @@ mod tests {
         assert_eq!(rules.filmic_pass, Some(FilmicPassRules::default()));
         assert_eq!(rules.fxaa, Some(FxaaRules::default()));
         assert_eq!(rules.bloom, Some(BloomRules::default()));
-        assert_eq!(rules.water_ripple, Some(WaterRippleRules::default()));
     }
 }

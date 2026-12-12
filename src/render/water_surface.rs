@@ -12,6 +12,7 @@
 
 const SHADER_SRC: &str = include_str!("water_surface.wgsl");
 const WAVE_PNG: &[u8] = include_bytes!("water_assets/normal.png");
+const SKY_PNG: &[u8] = include_bytes!("water_assets/sky.png");
 
 /// Uniform block, laid out to match `WaterParams` in the WGSL shader.
 #[repr(C)]
@@ -80,8 +81,9 @@ pub struct WaterSurface {
     pipeline: wgpu::RenderPipeline,
     params_buffer: wgpu::Buffer,
     wave_view: wgpu::TextureView,
-    source_sampler: wgpu::Sampler,
     wave_sampler: wgpu::Sampler,
+    sky_view: wgpu::TextureView,
+    sky_sampler: wgpu::Sampler,
 }
 
 impl WaterSurface {
@@ -93,6 +95,7 @@ impl WaterSurface {
         format: wgpu::TextureFormat,
     ) -> Option<Self> {
         let wave = texture_from_png(device, queue, WAVE_PNG, "Water wave normals")?;
+        let sky = texture_from_png(device, queue, SKY_PNG, "Water sky reflection")?;
         let wave_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Water wave sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -101,10 +104,10 @@ impl WaterSurface {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let source_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Water source sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
+        let sky_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Water sky sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -136,7 +139,8 @@ impl WaterSurface {
                 },
                 texture_entry(3),
                 sampler_entry(4),
-                sampler_entry(5),
+                texture_entry(5),
+                sampler_entry(6),
             ],
         });
 
@@ -191,8 +195,9 @@ impl WaterSurface {
             pipeline,
             params_buffer,
             wave_view: wave,
-            source_sampler,
             wave_sampler,
+            sky_view: sky,
+            sky_sampler,
         })
     }
 
@@ -232,11 +237,15 @@ impl WaterSurface {
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&self.source_sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.wave_sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&self.wave_sampler),
+                    resource: wgpu::BindingResource::TextureView(&self.sky_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::Sampler(&self.sky_sampler),
                 },
             ],
         });
@@ -349,7 +358,19 @@ fn texture_from_png(
 
 #[cfg(all(test, tests_render_s_z))]
 mod tests {
-    use super::{SHADER_SRC, WaterParams};
+    use super::{SHADER_SRC, SKY_PNG, WAVE_PNG, WaterParams};
+
+    #[test]
+    fn embedded_water_textures_decode() {
+        let wave = image::load_from_memory(WAVE_PNG)
+            .expect("wave normal texture decodes")
+            .to_rgba8();
+        assert_eq!(wave.dimensions(), (512, 512));
+        let sky = image::load_from_memory(SKY_PNG)
+            .expect("sky reflection texture decodes")
+            .to_rgba8();
+        assert_eq!(sky.dimensions(), (2000, 1333));
+    }
 
     #[test]
     fn water_shader_parses_and_validates() {

@@ -3483,6 +3483,7 @@ impl App {
                         (width, height),
                         [vx as f32, vy as f32, vw as f32, vh as f32],
                         lut_dir,
+                        picture_clock.wall_ms() as f32,
                     );
                 }
                 // The Surrender box paints from its nodes, kept on its layout.

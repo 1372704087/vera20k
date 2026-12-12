@@ -81,3 +81,39 @@ rect, so the sidebar column and bottom strip outside it keep their native
 pixels. Window UI and the software cursor are drawn after the chain and stay
 native too. A zoomed match is filtered in place after the zoom pass through an
 intermediate frame.
+
+## Water surface
+
+`Water=yes` adds a water pass ported from `show_water_depth.fx`. It runs only
+over visible cells whose live land type is `Water`. The cell mask also carries
+the cell's native Z ground row; the pass compares it with the scene depth
+buffer and leaves any pixel alone where a unit, bridge, building or overlay
+drew nearer, so only open water is tinted. The effect is off by default.
+
+```ini
+[PostProcess]
+Water=no
+Water.Sigma=24
+Water.Magnification=1
+Water.Speed=30000
+Water.Reflection=1
+Water.Diffuse=1
+Water.Specular=1
+Water.MaxLand=0.6
+Water.LandColor=153,97,31
+Water.DeepColor=13,13,77
+Water.ReflectionColor=255,255,255
+```
+
+`Sigma` is the shore-blur radius in frame pixels. `Magnification` scales the
+four scrolling wave-normal samples; `Speed` is the divisor of the frame clock
+that advances them. `Reflection` is the specular exponent, `Diffuse` the sun
+diffuse strength, and `Specular` the sky-reflection strength. `MaxLand` caps
+the land-colour partition; `LandColor`, `DeepColor` and `ReflectionColor` are
+RGB bytes. The wave normals and sky sheet are the ReShade source assets
+embedded in the executable; the sidebar and bottom strip stay outside the
+pass.
+
+`WaterRipple` is a separate, older VERA effect and does not switch this pass
+on. An empty or `no` `Water` key keeps the retail frame and post-chain path
+byte-for-byte unchanged.

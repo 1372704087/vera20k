@@ -55,6 +55,13 @@ pub struct RendererState {
     /// Intermediate frame for the chain when the source is the swapchain image
     /// itself (a zoomed match presents into the window before filtering).
     pub post_output: Option<wgpu::Texture>,
+    /// The `show_water_depth.fx` water pass, when `[PostProcess] Water=yes`.
+    pub water_surface: Option<crate::render::water_surface::WaterSurface>,
+    /// Its immutable per-frame uniform block.
+    water_params: Option<crate::render::water_surface::WaterParams>,
+    /// Intermediate frame for the water pass when the source is the window
+    /// (a zoomed match presents before filtering).
+    pub water_output: Option<wgpu::Texture>,
     /// `.cube` tables the live `[PostProcess]` names, with the source rules
     /// cached so a frame does not re-read the files.
     pub post_luts: [Option<crate::render::post_process::PostLut>; 3],
@@ -376,6 +383,9 @@ impl RendererState {
             post_chain: None,
             post_mask: None,
             post_output: None,
+            water_surface: None,
+            water_params: None,
+            water_output: None,
             post_luts: [None, None, None],
             post_atlas: None,
             post_lut_source: None,
@@ -565,6 +575,21 @@ impl RendererState {
         self.combat_light_renderer.composition_texture()
     }
 
+    /// Rasterize the visible water cells into the post-process mask. Runs
+    /// before the frame's draw passes so the water-surface stage samples a
+    /// mask for this frame's camera and viewport.
+    pub fn draw_post_water_mask(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        water: &[[f32; 5]],
+        zoom: f32,
+    ) {
+        let queue = self.gpu.queue();
+        if let Some(mask) = self.post_mask.as_mut() {
+            mask.draw(queue, encoder, water, zoom);
+        }
+    }
+
     /// Copy the completed match frame into `destination`, a window-sized
     /// target with no zoom pass: then the frame is the window.
     pub fn copy_game_frame_to(
@@ -600,6 +625,7 @@ impl RendererState {
         size: (u32, u32),
         viewport: [f32; 4],
         lut_dir: Option<&std::path::Path>,
+        time_ms: f32,
     ) {
         let color_grade = rules
             .color_grade
@@ -665,10 +691,7 @@ impl RendererState {
                                 &text,
                             );
                             if table.is_none() {
-                                log::warn!(
-                                    "[PostProcess] {} is not a readable .cube table",
-                                    file
-                                );
+                                log::warn!("[PostProcess] {} is not a readable .cube table", file);
                             }
                             *slot = table;
                         }
@@ -792,8 +815,13 @@ impl RendererState {
         });
         let Some(params) = params else {
             self.post_chain = None;
-            self.post_mask = None;
             self.post_output = None;
+            self.configure_water(rules.water.as_ref(), (size.0, size.1), viewport, time_ms);
+            if rules.water.is_none() {
+                self.post_mask = None;
+            } else {
+                self.ensure_post_mask(size);
+            }
             return;
         };
         let format = self.gpu.surface_format();
@@ -825,6 +853,13 @@ impl RendererState {
         chain.set_ambient_light(rules.ambient_light);
         chain.set_dlaa(rules.dlaa);
         let size = (size.0.max(1), size.1.max(1));
+        self.ensure_post_mask(size);
+        self.configure_water(rules.water.as_ref(), size, viewport, time_ms);
+    }
+
+    /// Keep the water-cell mask at the current frame size. It is needed both
+    /// by the post chain's debug arm and by the water surface itself.
+    fn ensure_post_mask(&mut self, size: (u32, u32)) {
         match self.post_mask.as_mut() {
             Some(mask) if mask.size() == size => {}
             Some(mask) => {
@@ -840,6 +875,67 @@ impl RendererState {
         }
     }
 
+    /// Build and update the ReShade-style water pass. `None` clears it and the
+    /// frame keeps the copy/post-chain paths untouched.
+    fn configure_water(
+        &mut self,
+        rules: Option<&crate::rules::post_process::WaterSurfaceRules>,
+        size: (u32, u32),
+        viewport: [f32; 4],
+        time_ms: f32,
+    ) {
+        let Some(rules) = rules else {
+            self.water_surface = None;
+            self.water_params = None;
+            self.water_output = None;
+            return;
+        };
+        let format = self.gpu.surface_format();
+        if self
+            .water_surface
+            .as_ref()
+            .is_none_or(|surface| surface.format() != format)
+        {
+            self.water_surface = crate::render::water_surface::WaterSurface::new(
+                self.gpu.device(),
+                self.gpu.queue(),
+                format,
+            );
+        }
+        let size = (size.0.max(1), size.1.max(1));
+        if self.water_output.as_ref().is_none_or(|output| {
+            output.size().width != size.0
+                || output.size().height != size.1
+                || output.format() != format
+        }) {
+            self.water_output = Some(self.gpu.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("Water surface output"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }));
+        }
+        self.water_params = Some(crate::render::water_surface::WaterParams::from_rules(
+            rules, viewport, time_ms,
+        ));
+        let camera = self.batch_renderer.camera_uniform();
+        if let Some(params) = self.water_params.as_mut() {
+            params.view_top_row =
+                camera.camera_pos[1] + camera.native_z_origin_y - camera.native_z_pan;
+        }
+    }
+
     /// The completed match frame into `destination`, through the configured
     /// chain when one is active and the retail copy otherwise.
     pub fn present_game_frame(
@@ -848,10 +944,64 @@ impl RendererState {
         destination: &wgpu::Texture,
     ) {
         let source = self.game_frame_texture().clone();
+        if self.water_surface.is_some() && self.draw_water(encoder, &source) {
+            let water = self.water_output.as_ref().expect("water output").clone();
+            if self.draw_post_chain(encoder, &water, destination) {
+                return;
+            }
+            self.copy_texture_to(encoder, &water, destination);
+            return;
+        }
         if self.draw_post_chain(encoder, &source, destination) {
             return;
         }
         self.copy_game_frame_to(encoder, destination);
+    }
+
+    /// Run the water pass from `source` into the intermediate. False when the
+    /// section is off, the mask is missing or the assets failed to decode.
+    fn draw_water(&self, encoder: &mut wgpu::CommandEncoder, source: &wgpu::Texture) -> bool {
+        let (Some(surface), Some(params), Some(mask), Some(output)) = (
+            self.water_surface.as_ref(),
+            self.water_params.as_ref(),
+            self.post_mask.as_ref(),
+            self.water_output.as_ref(),
+        ) else {
+            return false;
+        };
+        let source_view = source.create_view(&wgpu::TextureViewDescriptor::default());
+        let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = self.depth_target.view().clone();
+        surface.draw(
+            self.gpu.device(),
+            self.gpu.queue(),
+            encoder,
+            &source_view,
+            mask.view(),
+            &depth,
+            &output_view,
+            params,
+        );
+        true
+    }
+
+    fn copy_texture_to(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        destination: &wgpu::Texture,
+    ) {
+        debug_assert_eq!(destination.size(), source.size());
+        encoder.copy_texture_to_texture(
+            source.as_image_copy(),
+            wgpu::TexelCopyTextureInfo {
+                texture: destination,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            source.size(),
+        );
     }
 
     /// A zoomed match has already presented into `destination`; filter it in
@@ -861,8 +1011,32 @@ impl RendererState {
         encoder: &mut wgpu::CommandEncoder,
         destination: &wgpu::Texture,
     ) {
+        if self.water_surface.is_some() && self.draw_water(encoder, destination) {
+            let water = self.water_output.as_ref().expect("water output").clone();
+            if self.post_chain.is_some() {
+                let size = destination.size();
+                let format = destination.format();
+                self.ensure_post_output(size, format);
+                let output = self.post_output.as_ref().expect("output allocated").clone();
+                if self.draw_post_chain(encoder, &water, &output) {
+                    self.copy_texture_to(encoder, &output, destination);
+                    return;
+                }
+            }
+            self.copy_texture_to(encoder, &water, destination);
+            return;
+        }
         let size = destination.size();
         let format = destination.format();
+        self.ensure_post_output(size, format);
+        let output = self.post_output.as_ref().expect("output allocated").clone();
+        if !self.draw_post_chain(encoder, destination, &output) {
+            return;
+        }
+        self.copy_texture_to(encoder, &output, destination);
+    }
+
+    fn ensure_post_output(&mut self, size: wgpu::Extent3d, format: wgpu::TextureFormat) {
         let needs_output = self
             .post_output
             .as_ref()
@@ -882,20 +1056,6 @@ impl RendererState {
                 texture_binding_view_dimension: None,
             }));
         }
-        let output = self.post_output.as_ref().expect("output allocated").clone();
-        if !self.draw_post_chain(encoder, destination, &output) {
-            return;
-        }
-        encoder.copy_texture_to_texture(
-            output.as_image_copy(),
-            wgpu::TexelCopyTextureInfo {
-                texture: destination,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            size,
-        );
     }
 
     /// Draw the chain from `source` into `destination`; false when no chain or

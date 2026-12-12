@@ -120,6 +120,17 @@
 //! PirateBloom.Radius=5
 //! PirateBloom.Saturation=1
 //! PirateBloom.Blend=1
+//! Water=no
+//! Water.Sigma=24
+//! Water.Magnification=1
+//! Water.Speed=30000
+//! Water.Reflection=1
+//! Water.Diffuse=1
+//! Water.Specular=1
+//! Water.MaxLand=0.6
+//! Water.LandColor=153,97,31
+//! Water.DeepColor=13,13,77
+//! Water.ReflectionColor=255,255,255
 //! ```
 
 use crate::rules::ini_parser::IniFile;
@@ -179,6 +190,10 @@ pub struct PostProcessRules {
     /// `Pirate_Bloom.fx`: two thresholded box-blur pass pairs at quarter
     /// resolution, composited back over the frame; `None` leaves it out.
     pub pirate_bloom: Option<PirateBloomRules>,
+    /// The `show_water_depth.fx` water surface: wave normals, sky specular and
+    /// shallow/deep tint over the engine's own water-cell mask; `None` leaves
+    /// the terrain untouched.
+    pub water: Option<WaterSurfaceRules>,
     /// Mask-gated water displacement; `None` leaves it out.
     pub water_ripple: Option<WaterRippleRules>,
 }
@@ -774,6 +789,53 @@ impl Default for PirateBloomRules {
     }
 }
 
+/// `show_water_depth.fx` water surface: wave-normal specular and diffuse over
+/// the engine's water-cell mask, with shallow land and deep-ocean tints.
+///
+/// The wave normal map and sky sheet ship with the renderer, so the effect
+/// needs no external files; the values below are the shader's authored
+/// defaults unless `[PostProcess]` overrides them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaterSurfaceRules {
+    /// Gaussian radius of the shore-depth blur, in frame pixels.
+    pub sigma: f32,
+    /// Wave-map zoom; larger values make the ripples smaller.
+    pub magnification: f32,
+    /// Animation divisor: the shader advances by `ms / speed`.
+    pub speed: f32,
+    /// Specular lobe exponent.
+    pub reflection: f32,
+    /// Diffuse multiplier on the water colour.
+    pub diffuse: f32,
+    /// Sky-specular multiplier.
+    pub specular: f32,
+    /// Largest land-colour contribution at the shoreline.
+    pub max_land: f32,
+    /// Shallow-water land colour, 0..1 per channel.
+    pub land_color: [f32; 3],
+    /// Deep-ocean multiplier colour, 0..1 per channel.
+    pub deep_color: [f32; 3],
+    /// Sky-reflection tint, 0..1 per channel.
+    pub reflection_color: [f32; 3],
+}
+
+impl Default for WaterSurfaceRules {
+    fn default() -> Self {
+        Self {
+            sigma: 24.0,
+            magnification: 1.0,
+            speed: 30000.0,
+            reflection: 1.0,
+            diffuse: 1.0,
+            specular: 1.0,
+            max_land: 0.6,
+            land_color: [153.0 / 255.0, 97.0 / 255.0, 31.0 / 255.0],
+            deep_color: [13.0 / 255.0, 13.0 / 255.0, 77.0 / 255.0],
+            reflection_color: [1.0, 1.0, 1.0],
+        }
+    }
+}
+
 /// Water-tile refraction driven by the engine water mask.
 ///
 /// The terrain (Z-depth) shader offsets water-tile UVs by the field this
@@ -807,9 +869,16 @@ impl Default for WaterRippleRules {
     }
 }
 
+fn read_unit_color(rgb: [u8; 3]) -> [f32; 3] {
+    [
+        f32::from(rgb[0]) / 255.0,
+        f32::from(rgb[1]) / 255.0,
+        f32::from(rgb[2]) / 255.0,
+    ]
+}
+
 impl PostProcessRules {
-    /// Read `[PostProcess]`. Each `Effect=` key is that effect's own switch;
-    /// when it is `no` (the default) the effect's other keys are not read.
+    /// Read `[PostProcess]`. Each `Effect=` key is that effect's own switch;    /// when it is `no` (the default) the effect's other keys are not read.
     pub fn from_ini(ini: &IniFile) -> Self {
         let section = ini.section_or_empty("PostProcess");
         // The shader consumes binary32, so read each key through the native
@@ -1068,6 +1137,47 @@ impl PostProcessRules {
                     luma: section.read_float("Lut.AtlasLuma", defaults.luma),
                 }
             }),
+            water: section.read_bool("Water", false).then(|| {
+                let defaults = WaterSurfaceRules::default();
+                WaterSurfaceRules {
+                    sigma: section
+                        .read_float("Water.Sigma", defaults.sigma)
+                        .clamp(1.0, 100.0),
+                    magnification: section
+                        .read_float("Water.Magnification", defaults.magnification)
+                        .clamp(0.01, 5.0),
+                    speed: section
+                        .read_float("Water.Speed", defaults.speed)
+                        .clamp(1.0, 200000.0),
+                    reflection: section
+                        .read_float("Water.Reflection", defaults.reflection)
+                        .clamp(0.0, 5.0),
+                    diffuse: section
+                        .read_float("Water.Diffuse", defaults.diffuse)
+                        .clamp(0.0, 5.0),
+                    specular: section
+                        .read_float("Water.Specular", defaults.specular)
+                        .clamp(0.0, 3.0),
+                    max_land: section
+                        .read_float("Water.MaxLand", defaults.max_land)
+                        .clamp(0.0, 1.0),
+                    land_color: read_unit_color(section.read_color_rgb(
+                        "Water.LandColor",
+                        [153, 97, 31],
+                        None,
+                    )),
+                    deep_color: read_unit_color(section.read_color_rgb(
+                        "Water.DeepColor",
+                        [13, 13, 77],
+                        None,
+                    )),
+                    reflection_color: read_unit_color(section.read_color_rgb(
+                        "Water.ReflectionColor",
+                        [255, 255, 255],
+                        None,
+                    )),
+                }
+            }),
             water_ripple: section.read_bool("WaterRipple", false).then(|| {
                 let defaults = WaterRippleRules::default();
                 WaterRippleRules {
@@ -1134,7 +1244,7 @@ mod tests {
              SMAA=yes\nDLAA=yes\nBlur=yes\nSharpen=yes\nSuperResolution=yes\n\
              Deband=yes\nClarity=yes\nVibrance=yes\n\
              DepthOfField=yes\nSSAO=yes\nTonemap=yes\nLut=yes\nLut.Atlas=yes\n\
-             Bloom=yes\nPirateBloom=yes\nWaterRipple=yes\n",
+             Bloom=yes\nPirateBloom=yes\nWaterRipple=yes\nWater=yes\n",
         ));
         assert_eq!(defaults.filmic_pass, Some(FilmicPassRules::default()));
         assert_eq!(defaults.colourfulness, Some(ColourfulnessRules::default()));
@@ -1159,6 +1269,7 @@ mod tests {
         assert_eq!(defaults.bloom, Some(BloomRules::default()));
         assert_eq!(defaults.pirate_bloom, Some(PirateBloomRules::default()));
         assert_eq!(defaults.water_ripple, Some(WaterRippleRules::default()));
+        assert_eq!(defaults.water, Some(WaterSurfaceRules::default()));
 
         let off = PostProcessRules::from_ini(&IniFile::from_str(
             "[PostProcess]\nFilmicPass=no\nFilmicPass.Strength=0\n\
@@ -1172,7 +1283,7 @@ mod tests {
              Tonemap=no\nTonemap.Exposure=0\nLut=no\nLut.Strength=0\nLut.Strength2=0\n\
              Lut.Strength3=0\nLut.Atlas=no\nLut.AtlasFile=atlas.png\nLut.AtlasChroma=0\n\
              Bloom=no\nBloom.Intensity=1\nPirateBloom=no\nPirateBloom.Strength=1\n\
-             WaterRipple=no\nWaterRipple.Amplitude=9\n",
+             WaterRipple=no\nWaterRipple.Amplitude=9\nWater=no\nWater.Sigma=2\n",
         ));
         assert_eq!(off, PostProcessRules::default(), "switches gate every key");
 
@@ -1204,7 +1315,10 @@ mod tests {
              PirateBloom.Radius=4\nPirateBloom.Saturation=0.5\nPirateBloom.Blend=2\n\
              WaterRipple=yes\nWaterRipple.Amplitude=3\nWaterRipple.Wavelength=24\n\
              WaterRipple.Speed=0.8\nWaterRipple.AnimInterval=66\n\
-             WaterRipple.Debug=yes\n",
+             WaterRipple.Debug=yes\nWater=yes\nWater.Sigma=12\nWater.Magnification=1.5\n\
+             Water.Speed=9000\nWater.Reflection=2\nWater.Diffuse=0.8\nWater.Specular=1.2\n\
+             Water.MaxLand=0.4\nWater.LandColor=200,150,90\nWater.DeepColor=10,20,60\n\
+             Water.ReflectionColor=230,240,255\n",
         ));
         let filmic = authored.filmic_pass.expect("authored filmic pass");
         assert!((filmic.strength - 0.5).abs() < 1e-6);
@@ -1294,6 +1408,19 @@ mod tests {
         assert!((ripple.speed - 0.8).abs() < 1e-6);
         assert!((ripple.anim_interval_ms - 66.0).abs() < 1e-6);
         assert!(ripple.debug);
+        let water = authored.water.expect("authored water surface");
+        assert!((water.sigma - 12.0).abs() < 1e-6);
+        assert!((water.magnification - 1.5).abs() < 1e-6);
+        assert!((water.speed - 9_000.0).abs() < 1e-6);
+        assert!((water.reflection - 2.0).abs() < 1e-6);
+        assert!((water.diffuse - 0.8).abs() < 1e-6);
+        assert!((water.specular - 1.2).abs() < 1e-6);
+        assert!((water.max_land - 0.4).abs() < 1e-6);
+        assert!((water.land_color[0] - 200.0 / 255.0).abs() < 1e-6);
+        assert!((water.land_color[1] - 150.0 / 255.0).abs() < 1e-6);
+        assert!((water.land_color[2] - 90.0 / 255.0).abs() < 1e-6);
+        assert!((water.deep_color[0] - 10.0 / 255.0).abs() < 1e-6);
+        assert!((water.reflection_color[2] - 1.0).abs() < 1e-6);
     }
 
     /// The production `RuleSet` publishes the section; an empty INI leaves the

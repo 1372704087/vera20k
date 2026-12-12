@@ -1023,6 +1023,9 @@ pub fn render_game<S>(
     let after_effects = render_started.map(|_| Instant::now());
 
     // Phase 7: Dispatch draw calls in render order.
+    state
+        .renderer
+        .draw_post_water_mask(encoder, &world.terrain.water, world_camera.zoom);
     draw_passes::dispatch_draw_passes(
         state.platform,
         state.renderer,

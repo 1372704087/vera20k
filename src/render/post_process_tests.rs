@@ -1685,13 +1685,16 @@ fn the_water_mask_covers_the_rasterized_diamond() {
             label: Some("Water mask raster"),
         });
     // One iso diamond from x 0..8, y 0..8: centre (4,4), vertices on the axes.
-    mask.draw(&gpu.queue, &mut encoder, &[[0.0, 0.0, 8.0, 8.0]]);
+    mask.draw(&gpu.queue, &mut encoder, &[[0.0, 0.0, 8.0, 8.0, 0.0]], 1.0);
     gpu.queue.submit([encoder.finish()]);
 
-    let bytes = gpu.read_r8(mask.test_texture(), size);
-    let at = |x: usize, y: usize| bytes[y * size[0] as usize + x];
-    assert_eq!(at(4, 4), 255, "the diamond centre is water");
-    assert_eq!(at(4, 1), 255, "just below the top vertex is water");
+    let bytes = gpu.read_rg16f(mask.test_texture(), size);
+    let at = |x: usize, y: usize| {
+        let start = (y * size[0] as usize + x) * 4;
+        u16::from_le_bytes([bytes[start], bytes[start + 1]])
+    };
+    assert_eq!(at(4, 4), 0x3C00, "the diamond centre is water");
+    assert_eq!(at(4, 1), 0x3C00, "just below the top vertex is water");
     assert_eq!(at(0, 0), 0, "the diamond bounding-box corner is dry");
     assert_eq!(at(12, 12), 0, "outside the diamond stays dry");
 }
@@ -1762,4 +1765,226 @@ fn the_mask_debug_tint_covers_water() {
             );
         }
     }
+}
+
+/// The water pass compiles its WGSL, binds the `Rg16Float` coverage/depth
+/// mask and leaves dry or out-of-viewport texels as the source. This is the
+/// only test that exercises the production pipeline on a real adapter.
+#[test]
+#[ignore = "needs a wgpu adapter; run explicitly"]
+fn the_water_surface_shades_covered_texels_and_copies_dry_ones() {
+    use crate::render::water_surface::{WaterParams, WaterSurface};
+    use crate::rules::post_process::WaterSurfaceRules;
+
+    let gpu = Gpu::new();
+    let size = [32, 24];
+    let format = FORMAT;
+    let source = gpu.texture(
+        size,
+        wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+    );
+    let source_bytes = pattern(size);
+    gpu.upload(&source, &source_bytes, size);
+
+    let mask = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        texture_binding_view_dimension: None,
+        label: Some("Water surface test mask"),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rg16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    // Half-float 1.0 in both R (coverage) and G (expected native Z).
+    let wet = [0x00u8, 0x3C, 0x00, 0x3C];
+    let dry = [0u8; 4];
+    let mut mask_bytes = Vec::with_capacity((size[0] * size[1] * 4) as usize);
+    for _ in 0..size[1] {
+        for x in 0..size[0] {
+            mask_bytes.extend_from_slice(if x < size[0] / 2 { &wet } else { &dry });
+        }
+    }
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &mask,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &mask_bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size[0] * 4),
+            rows_per_image: Some(size[1]),
+        },
+        wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+    );
+
+    let depth = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        texture_binding_view_dimension: None,
+        label: Some("Water surface test depth"),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Depth32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut depth_encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Water surface test depth"),
+        });
+    {
+        let _ = depth_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Water surface test depth clear"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+    }
+    gpu.queue.submit([depth_encoder.finish()]);
+
+    let target = gpu.texture(
+        size,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
+    let surface = WaterSurface::new(&gpu.device, &gpu.queue, format).expect("water surface builds");
+    let params = WaterParams::from_rules(
+        &WaterSurfaceRules::default(),
+        [0.0, 0.0, size[0] as f32, size[1] as f32],
+        0.0,
+    );
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Water surface shade"),
+        });
+    surface.draw(
+        &gpu.device,
+        &gpu.queue,
+        &mut encoder,
+        &source.create_view(&wgpu::TextureViewDescriptor::default()),
+        &mask.create_view(&wgpu::TextureViewDescriptor::default()),
+        &depth_view,
+        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+        &params,
+    );
+    gpu.queue.submit([encoder.finish()]);
+
+    let out = gpu.read(&target, size);
+    let stride = size[0] as usize * 4;
+    let mut wet_changed = false;
+    for y in 0..size[1] as usize {
+        for x in 0..size[0] as usize {
+            let start = y * stride + x * 4;
+            if x < size[0] as usize / 2 {
+                if out[start..start + 3] != source_bytes[start..start + 3] {
+                    wet_changed = true;
+                }
+            } else {
+                assert_eq!(
+                    out[start..start + 4],
+                    source_bytes[start..start + 4],
+                    "dry texel ({x}, {y}) must stay a byte copy"
+                );
+            }
+        }
+    }
+    assert!(wet_changed, "covered texels must be shaded");
+    assert_eq!(out[3], source_bytes[3], "alpha is preserved");
+
+    // A drawn object wrote a nearer depth (0.1 < the water's ~0.5), so the
+    // whole pass leaves the source alone.
+    let occluded_depth = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        texture_binding_view_dimension: None,
+        label: Some("Water surface occluded depth"),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Depth32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let occluded_view = occluded_depth.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut depth_encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Water surface occluded depth clear"),
+        });
+    {
+        let _ = depth_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Water surface occluded depth clear"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &occluded_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.1),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+    }
+    gpu.queue.submit([depth_encoder.finish()]);
+    let occluded_target = gpu.texture(
+        size,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Water surface occluded shade"),
+        });
+    surface.draw(
+        &gpu.device,
+        &gpu.queue,
+        &mut encoder,
+        &source.create_view(&wgpu::TextureViewDescriptor::default()),
+        &mask.create_view(&wgpu::TextureViewDescriptor::default()),
+        &occluded_view,
+        &occluded_target.create_view(&wgpu::TextureViewDescriptor::default()),
+        &params,
+    );
+    gpu.queue.submit([encoder.finish()]);
+    assert_eq!(
+        gpu.read(&occluded_target, size),
+        source_bytes,
+        "nearer depth must leave the source unchanged"
+    );
 }

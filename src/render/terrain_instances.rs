@@ -21,6 +21,12 @@ pub struct TerrainInstances {
     pub normal: Vec<SpriteInstance>,
     /// Each tile's [`walk_key`], ascending.
     pub walk: Vec<u32>,
+    /// Frame-space diamonds `[x, y, width, height, world_ground_row]` of
+    /// visible water cells. The water-surface mask rasterizes these; cells
+    /// whose live land type is not `Water` are omitted. The row is the TMP
+    /// depth origin (`canvas_top - z_adjust`), which the water pass compares
+    /// with the scene depth on the native Z axis.
+    pub water: Vec<[f32; 5]>,
 }
 
 /// A cell's place in the tile walk (`Render_Tiles_In_Rect @ 0x006D7560`):
@@ -72,6 +78,7 @@ pub fn build_visible_instances(
     let mut instances = TerrainInstances {
         normal: buffer,
         walk: Vec::new(),
+        water: Vec::new(),
     };
 
     for cell in visible_cell_slice(grid, view_top, view_bottom) {
@@ -118,11 +125,19 @@ pub fn build_visible_instances(
             let variant = terrain
                 .tactical_draw_variant(cell.rx, cell.ry)
                 .unwrap_or(live.variant);
-            Some((place(tile_id, sub_tile, variant)?, live.level))
+            Some((
+                place(tile_id, sub_tile, variant)?,
+                live.level,
+                live.land_type,
+            ))
         });
-        let Some((p, level)) =
-            live.or_else(|| Some((place(cell.tile_id, cell.sub_tile, cell.variant)?, cell.z)))
-        else {
+        let Some((p, level, live_land_type)) = live.or_else(|| {
+            Some((
+                place(cell.tile_id, cell.sub_tile, cell.variant)?,
+                cell.z,
+                crate::rules::terrain_rules::LandType::Clear.as_index(),
+            ))
+        }) else {
             continue;
         };
         let level = i32::from(level as i8);
@@ -145,6 +160,19 @@ pub fn build_visible_instances(
             .map(|lights| lights.terrain_tile_tint_at((cell.rx, cell.ry)))
             .unwrap_or(cell.tint);
         let draw_state = DrawState::default();
+        let frame_x = cell.screen_x - camera_x;
+        let frame_y = screen_y - camera_y;
+        if live_land_type == crate::rules::terrain_rules::LandType::Water.as_index() {
+            // The water mask has no camera uniform, so the diamond is emitted
+            // in frame pixels. It covers the cell's iso diamond, not an
+            // extra-data tile's full canvas: water tiles carry no elevated art.
+            // G keeps the world ground row the TMP blitter's depth starts
+            // from: `canvas_top - z_adjust`, before the tile's zdata byte.
+            let ground_row = screen_y + p.draw_offset[1] - z_adjust;
+            instances
+                .water
+                .push([frame_x, frame_y, TILE_WIDTH, TILE_HEIGHT, ground_row]);
+        }
         let inst = SpriteInstance {
             position: [
                 cell.screen_x + p.draw_offset[0],
@@ -234,6 +262,61 @@ mod tests {
             bytemuck::cast_slice::<_, u8>(&draw(stale)),
             bytemuck::cast_slice::<_, u8>(&fresh)
         );
+    }
+
+    /// A cell whose live land type is Water supplies one mask diamond; a
+    /// clear cell beside it does not. The pass can therefore shade only real
+    /// water rather than every terrain tile.
+    #[test]
+    fn water_cells_feed_the_water_mask() {
+        use crate::map::resolved_terrain::{ResolvedTerrainCell, test_flat_cell, test_grid};
+        use crate::rules::terrain_rules::LandType;
+
+        let cell = |rx: u16, ry: u16| TerrainCell {
+            screen_x: 0.0,
+            screen_y: 0.0,
+            tile_id: 0,
+            sub_tile: 0,
+            z: 0,
+            rx,
+            ry,
+            variant: 0,
+            tint: [1.0; 3],
+            radar_left: [0; 3],
+            radar_right: [0; 3],
+        };
+        let grid = TerrainGrid {
+            cells: vec![cell(0, 0), cell(1, 1)],
+            world_width: 600.0,
+            world_height: 600.0,
+            origin_x: 0.0,
+            origin_y: 0.0,
+            bridge_middle_tiles: None,
+            deformation_tiles: Vec::new(),
+            ice_tiles: Vec::new(),
+        };
+        let live = test_grid(2, 2, |rx, ry| ResolvedTerrainCell {
+            land_type: if (rx, ry) == (1, 1) {
+                LandType::Water.as_index()
+            } else {
+                LandType::Clear.as_index()
+            },
+            ..test_flat_cell(rx, ry)
+        });
+        let out = build_visible_instances(
+            &grid,
+            None,
+            0.0,
+            0.0,
+            800.0,
+            600.0,
+            None,
+            Some(&live),
+            Vec::new(),
+        );
+        assert_eq!(out.water.len(), 1);
+        assert_eq!(out.water[0][2], TILE_WIDTH);
+        assert_eq!(out.water[0][3], TILE_HEIGHT);
     }
 
     /// The grid is sorted by lifted screen row for culling; the tiles draw

@@ -1,11 +1,13 @@
-//! Frame-sized water mask for the post-process chain.
+//! R/G water mask for the post-process water surface.
 //!
 //! `TerrainInstances::water` carries the visible water cells' iso diamonds in
-//! frame pixels (the same rounded camera subtraction the sprite shader uses);
-//! this pass rasterizes them into an `R8Unorm` target that the post-process
-//! shader samples with `textureLoad`. Only an engine-side cell predicate
-//! (`LandType::Water`) can produce a mask entry, so the displacement never
-//! guesses water from colour or depth like a generic ReShade shader would.
+//! frame pixels (the same rounded camera subtraction the sprite shader uses)
+//! with the cell's world ground row. This pass rasterizes them into an
+//! `Rg16Float` target: R is the cell flag, G the row the TMP depth starts
+//! from. A later water pass turns G into the native Z the scene depth buffer
+//! stores, so a unit, bridge or overlay in front of the water is not tinted. Only an engine-side cell predicate
+//! (`LandType::Water`) can produce a mask entry; the effect never guesses
+//! water from colour or depth like a generic ReShade shader would.
 //!
 //! Depends on: `render/gpu.rs` (through the caller) and wgpu only.
 
@@ -35,14 +37,14 @@ impl WaterMask {
 
         let size_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Water mask size"),
-            size: 8,
+            size: 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(
             &size_buffer,
             0,
-            bytemuck::cast_slice(&[size.0 as f32, size.1 as f32]),
+            bytemuck::cast_slice(&[size.0 as f32, size.1 as f32, 1.0f32, 0.0f32]),
         );
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -83,10 +85,10 @@ impl WaterMask {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 8,
+                    array_stride: 12,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x2,
+                        format: wgpu::VertexFormat::Float32x3,
                         offset: 0,
                         shader_location: 0,
                     }],
@@ -97,7 +99,7 @@ impl WaterMask {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::R8Unorm,
+                    format: wgpu::TextureFormat::Rg16Float,
                     blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -115,7 +117,7 @@ impl WaterMask {
 
         let vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Water mask vertices"),
-            size: (MAX_QUADS * VERTS_PER_QUAD * 8) as u64,
+            size: (MAX_QUADS * VERTS_PER_QUAD * 12) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -139,21 +141,33 @@ impl WaterMask {
         self.size
     }
 
-    /// Clear the mask to 0 and rasterize the visible water diamonds.
+    /// Clear the mask to 0 and rasterize the visible water diamonds with their
+    /// world ground row in G.
     pub fn draw(
         &mut self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        water: &[[f32; 4]],
+        water: &[[f32; 5]],
+        zoom: f32,
     ) {
+        queue.write_buffer(
+            &self.size_buffer,
+            0,
+            bytemuck::cast_slice(&[
+                self.size.0 as f32,
+                self.size.1 as f32,
+                zoom.max(0.01),
+                0.0f32,
+            ]),
+        );
         let quads = water.len().min(MAX_QUADS);
         let mut vertices = Vec::with_capacity(quads * VERTS_PER_QUAD);
-        for [x, y, width, height] in water.iter().take(quads) {
-            let (x, y, w, h) = (*x, *y, *width, *height);
-            let top = [x + w * 0.5, y];
-            let right = [x + w, y + h * 0.5];
-            let bottom = [x + w * 0.5, y + h];
-            let left = [x, y + h * 0.5];
+        for [x, y, width, height, depth] in water.iter().take(quads) {
+            let (x, y, w, h, z) = (*x, *y, *width, *height, *depth);
+            let top = [x + w * 0.5, y, z];
+            let right = [x + w, y + h * 0.5, z];
+            let bottom = [x + w * 0.5, y + h, z];
+            let left = [x, y + h * 0.5, z];
             vertices.extend_from_slice(&[top, right, bottom, top, bottom, left]);
         }
         if !vertices.is_empty() {
@@ -196,7 +210,7 @@ impl WaterMask {
         queue.write_buffer(
             &self.size_buffer,
             0,
-            bytemuck::cast_slice(&[size.0 as f32, size.1 as f32]),
+            bytemuck::cast_slice(&[size.0 as f32, size.1 as f32, 1.0f32, 0.0f32]),
         );
         self.size = size;
     }
@@ -219,7 +233,7 @@ fn create_mask_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
+        format: wgpu::TextureFormat::Rg16Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,

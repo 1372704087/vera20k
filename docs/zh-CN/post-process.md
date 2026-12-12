@@ -39,3 +39,35 @@ Vibrance=no
 效果链在战斗合成之后运行，并接收战术视口矩形，因此视口之外的侧边栏
 列和底部条保持原版像素。窗口 UI 和软件光标也在效果链之后绘制，不受
 滤镜影响。缩放过的战斗画面会在缩放通道之后经过一个中间帧原地过滤。
+
+## 水面效果
+
+`Water=yes` 打开从 `show_water_depth.fx` 移植的水面通道。它只处理实时地形
+中 `Water` 类型的可见格子。水格掩码同时保存该格子的原生 Z 地面行；通道
+把它与场景深度比较，单位、桥、建筑或覆盖物画得更近的像素保持原样，只有
+真正露出水面的部分会着色。默认关闭。
+
+```ini
+[PostProcess]
+Water=no
+Water.Sigma=24
+Water.Magnification=1
+Water.Speed=30000
+Water.Reflection=1
+Water.Diffuse=1
+Water.Specular=1
+Water.MaxLand=0.6
+Water.LandColor=153,97,31
+Water.DeepColor=13,13,77
+Water.ReflectionColor=255,255,255
+```
+
+`Sigma` 是岸边模糊半径（按画面像素计）；`Magnification` 缩放四组滚动法线
+采样；`Speed` 是推进动画的帧时钟除数。`Reflection` 是高光指数，`Diffuse`
+是太阳漫反射强度，`Specular` 是天空反射强度；`MaxLand` 限制陆地色混合
+比例，`LandColor`、`DeepColor`、`ReflectionColor` 为 0–255 的 RGB。
+法线图和天空图是嵌入程序内的 ReShade 源素材。侧边栏和底部条在通道之外，
+保持原版像素。
+
+`WaterRipple` 是另一套较早的 VERA 效果，不会打开本通道。`Water` 缺省或
+写 `no` 时，原版画面和后处理链路径保持逐字节不变。

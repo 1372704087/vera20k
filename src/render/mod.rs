@@ -44,6 +44,7 @@ pub mod magic_bloom;
 pub mod pirate_bloom;
 pub mod post_process;
 pub mod water_mask;
+pub mod water_surface;
 // The GPU harnesses, which the client's tests share.
 #[cfg(any(test, feature = "test-support"))]
 pub mod depth_gpu_tests;

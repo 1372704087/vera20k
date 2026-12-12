@@ -286,6 +286,7 @@ pub(super) fn build_world_instances(
         crate::render::terrain_instances::TerrainInstances {
             normal: terrain_buffer,
             walk: Vec::new(),
+            water: Vec::new(),
         }
     };
     let terrain_span = terrain_started.elapsed();

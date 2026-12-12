@@ -47,3 +47,40 @@ taktischen Viewports; die Sidebar-Spalte und der untere Streifen außerhalb
 bleiben dadurch native Pixel. Fenster-UI und Software-Cursor werden erst nach
 der Kette gezeichnet und bleiben unverändert. Ein gezoomtes Match wird nach
 dem Zoom-Pass über ein Zwischenbild direkt im Ziel gefiltert.
+
+## Wasseroberfläche
+
+`Water=yes` schaltet einen aus `show_water_depth.fx` portierten Wasser-Pass
+ein. Er läuft nur über sichtbare Zellen, deren aktuelle Landart `Water` ist.
+Die Zellmaske trägt außerdem die native Z-Grundzeile der Zelle; der Pass
+vergleicht sie mit dem Szenentiefenpuffer und lässt Pixel unverändert, an
+denen eine Einheit, Brücke, ein Gebäude oder eine Auflage näher gezeichnet
+hat. Nur offenes Wasser wird eingefärbt. Standardmäßig ist der Effekt aus.
+
+```ini
+[PostProcess]
+Water=no
+Water.Sigma=24
+Water.Magnification=1
+Water.Speed=30000
+Water.Reflection=1
+Water.Diffuse=1
+Water.Specular=1
+Water.MaxLand=0.6
+Water.LandColor=153,97,31
+Water.DeepColor=13,13,77
+Water.ReflectionColor=255,255,255
+```
+
+`Sigma` ist der Uferunschärferadius in Bildpixeln; `Magnification` skaliert
+die vier rollenden Wellennormalen; `Speed` ist der Divisor der Frame-Uhr für
+deren Fortschritt. `Reflection` ist der Specular-Exponent, `Diffuse` die
+Sonnen-Diffusintensität und `Specular` die Himmelsreflexionsstärke.
+`MaxLand` begrenzt den Landfarbenanteil; `LandColor`, `DeepColor` und
+`ReflectionColor` sind RGB-Bytes von 0 bis 255. Wellennormalen und Himmelbild
+sind die eingebetteten ReShade-Quellassets. Sidebar und unterer Streifen
+liegen außerhalb des Passes.
+
+`WaterRipple` ist ein separater älterer VERA-Effekt und schaltet diesen Pass
+nicht ein. Ohne `Water` oder mit `Water=no` bleiben Retail-Bild und
+Post-Chain-Pfad byteweise unverändert.

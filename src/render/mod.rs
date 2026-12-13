@@ -48,6 +48,7 @@ pub mod entity_atlas_growth;
 pub mod foot_depth;
 pub mod frame_handoff;
 pub mod frame_readback;
+pub mod glass_pass;
 pub mod gpu;
 pub mod gpu_timer;
 // The browser's lost and restored graphics (`web` re-exports it).
@@ -144,6 +145,8 @@ pub mod webgl;
 pub mod xbr;
 pub mod zshape_skips;
 
+#[cfg(all(test, tests_render_a_r))]
+mod glass_gpu_tests;
 #[cfg(all(test, tests_render_s_z))]
 mod smooth_chrome_gpu_tests;
 #[cfg(all(test, tests_render_s_z))]

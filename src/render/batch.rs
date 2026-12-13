@@ -1810,6 +1810,19 @@ impl BatchRenderer {
         height: u32,
         format: wgpu::TextureFormat,
     ) -> BatchTexture {
+        self.create_render_target_texture_owned(device, width, height, format)
+            .1
+    }
+
+    /// [`Self::create_render_target_texture`], keeping the texture too, for a
+    /// caller that reads it back.
+    pub fn create_render_target_texture_owned(
+        &self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> (wgpu::Texture, BatchTexture) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             texture_binding_view_dimension: None,
             label: Some("Batch Render Target"),
@@ -1828,13 +1841,14 @@ impl BatchRenderer {
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        self.batch_texture(
+        let batch = self.batch_texture(
             device,
             &texture,
             &self.default_source_indices,
             width,
             height,
-        )
+        );
+        (texture, batch)
     }
 
     /// Create a single-channel R8Uint atlas texture from byte data.

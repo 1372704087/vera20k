@@ -5,20 +5,27 @@
 //! quad under the rows, so its rounded corners, rim and light are plain pixel
 //! work here and nothing new reaches the GPU pipelines. Presentation only.
 //!
-//! The blur comes from [`crate::render::cpu_blur`]: the read-back battlefield
-//! is averaged down to a small picture, blurred there, and scaled back up
-//! bilinearly, which costs a few thousand texels whatever the window is. The
-//! picture follows the design's CSS: its backdrop filter, its 158 degree wash,
-//! its radial top light, its inset light and its 152 degree rim.
+//! The blur comes from [`crate::render::cpu_blur`]: the battlefield read back
+//! around the card is averaged down to a small picture, blurred there, and
+//! scaled back up bilinearly, which costs a few thousand texels whatever the
+//! window is. The read-back reaches [`MARGIN`] design pixels past the card on
+//! every side, so its edges refract the battlefield beside them instead of
+//! smearing their own rim inward. The picture follows the design's CSS: its
+//! backdrop filter, its 158 degree wash, its radial top light, its inset
+//! light and its 152 degree rim.
 
 use crate::render::cpu_blur;
 
-/// How far below the card's own size the battlefield is averaged before it is
-/// blurred. Eight card pixels per texel, three box passes of radius two: a
-/// soft Gaussian-like blur over about a quarter of the card's width.
-const DOWNSCALE: usize = 8;
+/// How far below the window's own size the battlefield is averaged before it
+/// is blurred. Four window pixels per texel, three box passes of radius six:
+/// a soft Gaussian-like blur of about 26 window pixels, close to the design's
+/// `blur(30px)`.
+const DOWNSCALE: usize = 4;
 const BLUR_PASSES: usize = 3;
-const BLUR_RADIUS: usize = 2;
+const BLUR_RADIUS: usize = 6;
+/// How far past the card the battlefield is read, in design pixels: the
+/// blur's reach, so what shows at the card's edge comes from outside it.
+const MARGIN: f32 = 60.0;
 /// The rim's width, in design pixels.
 const RIM: f32 = 1.5;
 /// The tint the ground is drawn in where no battlefield has been read back.
@@ -63,18 +70,87 @@ const RIM_COLORS: [(f32, [u8; 4]); 4] = [
     (1.0, [255, 172, 222, 148]),
 ];
 
+/// One blob of the card's own colour field: soft light the glass carries where
+/// the battlefield behind it has little to refract. Its colour, its strength
+/// at the middle, its middle in shares of the card, its reach in shares of the
+/// card's width, how far it wanders and how long a wander takes.
+struct Aurora {
+    color: [u8; 3],
+    share: f32,
+    at: [f32; 2],
+    reach: f32,
+    drift: [f32; 2],
+    period: f32,
+}
+
+/// A dark battlefield — the sky, the shroud — leaves the card a plain slab.
+/// These blobs stand in for the wallpaper the design's glass had behind it,
+/// and fade out as the battlefield under the card gains light of its own.
+const AURORA: [Aurora; 3] = [
+    Aurora {
+        color: [96, 132, 255],
+        share: 0.50,
+        at: [0.20, 0.28],
+        reach: 0.62,
+        drift: [0.05, 0.03],
+        period: 11.0,
+    },
+    Aurora {
+        color: [158, 104, 255],
+        share: 0.44,
+        at: [0.74, 0.66],
+        reach: 0.66,
+        drift: [-0.06, 0.02],
+        period: 13.0,
+    },
+    Aurora {
+        color: [72, 198, 210],
+        share: 0.26,
+        at: [0.88, 0.16],
+        reach: 0.44,
+        drift: [0.03, -0.04],
+        period: 9.0,
+    },
+];
+/// A soft sheen the light slides across the card on, as it does across glass:
+/// its colour, its strength, where its middle crosses the card in shares of
+/// the card's width and how wide it is.
+const SHEEN_COLOR: [u8; 3] = [232, 242, 255];
+const SHEEN: f32 = 0.17;
+const SHEEN_AT: f32 = 0.30;
+const SHEEN_WIDTH: f32 = 0.15;
+/// The battlefield's mean brightness under the card, in 255ths, at or above
+/// which the blobs are off: its own colours already fill the glass. Below
+/// [`AURORA_DARK`] they are at full strength.
+const AURORA_LIT: f32 = 120.0;
+const AURORA_DARK: f32 = 20.0;
+
+/// The battlefield read back around the card: the window's BGRA pixels, the
+/// region's size and where the card's top-left corner sits in it.
+pub(super) struct Backdrop<'a> {
+    pub(super) pixels: &'a [u8],
+    pub(super) size: (usize, usize),
+    pub(super) at: (isize, isize),
+}
+
+/// How far past the card the battlefield is read for its blur, in window
+/// pixels.
+pub(super) fn margin(scale: f32) -> u32 {
+    (MARGIN * scale).round().max(0.0) as u32
+}
+
 /// Paint the card into `out` (RGBA, `width` by `height`, straight alpha):
 /// `radius` its corner radius and `scale` its design pixels per window pixel,
-/// `backdrop` the BGRA battlefield under it, when one has been read back, and
-/// `time` the seconds the panel has been shown, which moves the rim's bright
-/// spot and breathes the top light.
+/// `backdrop` the BGRA battlefield around it, when one has been read back,
+/// and `time` the seconds the panel has been shown, which moves the rim's
+/// bright spot and breathes the top light.
 pub(super) fn compose(
     out: &mut Vec<u8>,
     width: usize,
     height: usize,
     radius: f32,
     scale: f32,
-    backdrop: Option<&[u8]>,
+    backdrop: Option<&Backdrop>,
     time: f32,
 ) {
     out.clear();
@@ -83,10 +159,11 @@ pub(super) fn compose(
     }
     out.resize(width * height * 4, 0);
     let small = backdrop.map(|backdrop| {
-        let (small_width, small_height) = (small_side(width), small_side(height));
+        let (small_width, small_height) =
+            (small_side(backdrop.size.0), small_side(backdrop.size.1));
         let pixels = cpu_blur::blurred(
-            backdrop,
-            (width, height),
+            backdrop.pixels,
+            backdrop.size,
             (small_width, small_height),
             BLUR_PASSES,
             BLUR_RADIUS,
@@ -95,17 +172,39 @@ pub(super) fn compose(
         .into_iter()
         .map(|[blue, green, red]| filtered([red, green, blue]))
         .collect::<Vec<_>>();
-        (pixels, small_width, small_height)
+        (
+            pixels,
+            small_width,
+            small_height,
+            backdrop.at,
+            backdrop.size,
+        )
     });
     let (half_width, half_height) = (width as f32 / 2.0, height as f32 / 2.0);
     let radius = radius.clamp(0.0, half_width.min(half_height));
+    let lit = small
+        .as_ref()
+        .map(|(pixels, _, _, _, _)| mean_luma(pixels))
+        .unwrap_or(0.0);
+    let aurora = ((AURORA_LIT - lit) / (AURORA_LIT - AURORA_DARK)).clamp(0.0, 1.0);
+    let blobs = AURORA.map(|blob| {
+        let wander = (time * std::f32::consts::TAU / blob.period).sin();
+        (
+            [
+                blob.at[0] + blob.drift[0] * wander,
+                blob.at[1] + blob.drift[1] * wander,
+            ],
+            blob,
+        )
+    });
     let ground_axis = axis(158.0, half_width, half_height);
     let rim_axis = axis(152.0, half_width, half_height);
     let rim_width = (RIM * scale).max(1.0);
     let glow_box = (GLOW_REACH * height as f32).max(1.0);
     let glow = GLOW
         * (GLOW_FLOOR
-            + (1.0 - GLOW_FLOOR) * (0.5 + 0.5 * (time * std::f32::consts::TAU / GLOW_PERIOD).sin()));
+            + (1.0 - GLOW_FLOOR)
+                * (0.5 + 0.5 * (time * std::f32::consts::TAU / GLOW_PERIOD).sin()));
     let inset_reach = (INSET_REACH * scale).max(1.0);
     let spot = (time * SPOT_SPEED).fract();
     for y in 0..height {
@@ -126,24 +225,35 @@ pub(super) fn compose(
             let rim_share = ((cover - inner) / cover).clamp(0.0, 1.0);
 
             let base = match &small {
-                Some((pixels, small_width, small_height)) => upscaled(
+                Some((pixels, small_width, small_height, at, size)) => upscaled(
                     pixels,
                     *small_width,
                     *small_height,
-                    px / width as f32,
-                    py / height as f32,
+                    (px + at.0 as f32) / size.0 as f32,
+                    (py + at.1 as f32) / size.1 as f32,
                 ),
                 None => UNREAD,
             };
-            let ground = gradient(
-                &GROUND,
-                share(ground_axis, px, py, half_width, half_height),
-            );
+            let ground = gradient(&GROUND, share(ground_axis, px, py, half_width, half_height));
             let mut color = mix(
                 base,
                 [ground[0], ground[1], ground[2]],
                 f32::from(ground[3]),
             );
+            // The card's own light, where the battlefield has none to lend it:
+            // soft blobs at their middles, gone by their reach.
+            if aurora > 0.0 {
+                let (across, down) = (px / width as f32, py / height as f32);
+                for (at, blob) in &blobs {
+                    let from =
+                        ((across - at[0]).powi(2) + (down - at[1]).powi(2)).sqrt() / blob.reach;
+                    let fall = (1.0 - from).max(0.0);
+                    let share = blob.share * fall * fall * aurora;
+                    if share > 0.0 {
+                        color = mix(color, blob.color, share * 255.0);
+                    }
+                }
+            }
             // The top light: a radial wash over the card's upper part, at its
             // full width and fading to nothing by its radius.
             if py < glow_box {
@@ -163,8 +273,18 @@ pub(super) fn compose(
             if inset > 0.0 {
                 color = mix(color, INSET_COLOR, inset * 255.0);
             }
+            // The sheen: a wide, soft band the light crosses the card on.
+            let band = (px / width as f32) * 0.82 + (py / height as f32) * 0.30;
+            let from_band = (band - SHEEN_AT) / SHEEN_WIDTH;
+            let sheen = SHEEN * (-(from_band * from_band)).exp();
+            if sheen > 0.01 {
+                color = mix(color, SHEEN_COLOR, sheen * 255.0);
+            }
             if rim_share > 0.0 {
-                let mut rim = gradient(&RIM_COLORS, share(rim_axis, px, py, half_width, half_height));
+                let mut rim = gradient(
+                    &RIM_COLORS,
+                    share(rim_axis, px, py, half_width, half_height),
+                );
                 // The spot is where the rim's own angle from the card's centre
                 // is nearest the travelling one's.
                 let turn = (py - half_height).atan2(px - half_width) / std::f32::consts::TAU;
@@ -195,6 +315,20 @@ fn filtered([red, green, blue]: [u32; 3]) -> [u32; 3] {
         let saturated = luma + (channel as f32 - luma) * SATURATE;
         (saturated * BRIGHTEN).clamp(0.0, 255.0).round() as u32
     })
+}
+
+/// How bright the blurred battlefield under the card is on average, in 255ths.
+fn mean_luma(pixels: &[[u32; 3]]) -> f32 {
+    if pixels.is_empty() {
+        return 0.0;
+    }
+    let total: f32 = pixels
+        .iter()
+        .map(|[red, green, blue]| {
+            0.2126 * *red as f32 + 0.7152 * *green as f32 + 0.0722 * *blue as f32
+        })
+        .sum();
+    total / pixels.len() as f32
 }
 
 /// A CSS gradient's direction as the unit vector along its line, and the
@@ -279,8 +413,8 @@ fn upscaled(
     let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
     let mut color = [0.0; 3];
     for (channel, value) in color.iter_mut().enumerate() {
-        let top = sample(x0, y0)[channel] as f32 * (1.0 - tx)
-            + sample(x0 + 1, y0)[channel] as f32 * tx;
+        let top =
+            sample(x0, y0)[channel] as f32 * (1.0 - tx) + sample(x0 + 1, y0)[channel] as f32 * tx;
         let bottom = sample(x0, y0 + 1)[channel] as f32 * (1.0 - ty)
             + sample(x0 + 1, y0 + 1)[channel] as f32 * ty;
         *value = top * (1.0 - ty) + bottom * ty;
@@ -294,7 +428,12 @@ mod tests {
 
     fn card(width: usize, height: usize, radius: f32, backdrop: Option<&[u8]>) -> Vec<u8> {
         let mut out = Vec::new();
-        compose(&mut out, width, height, radius, 1.0, backdrop, 0.0);
+        let backdrop = backdrop.map(|pixels| Backdrop {
+            pixels,
+            size: (width, height),
+            at: (0, 0),
+        });
+        compose(&mut out, width, height, radius, 1.0, backdrop.as_ref(), 0.0);
         out
     }
 
@@ -324,10 +463,30 @@ mod tests {
         };
         let (start, middle, end) = (pixel(4, 3), pixel(32, 16), pixel(59, 28));
         // The gradient's first stop is its brightest blue and its middle stop
-        // its darkest, so the corner it starts at outshines the centre.
-        assert!(start[2] > middle[2] + 30, "{start:?} vs {middle:?}");
+        // its darkest, so the corner it starts at outshines the centre. The
+        // card's own colour field lifts both, so the gap is the wash's alone.
+        assert!(start[2] > middle[2] + 8, "{start:?} vs {middle:?}");
         // Its last stop is violet, which the corner it ends at takes.
-        assert!(end[0] > middle[0] + 20, "{end:?} vs {middle:?}");
+        assert!(end[0] > middle[0] + 8, "{end:?} vs {middle:?}");
+    }
+
+    #[test]
+    fn the_cards_own_light_shows_over_a_dark_field_and_gives_way_to_a_bright_one() {
+        let middle = |backdrop: Option<&[u8]>| {
+            let out = card(32, 16, 4.0, backdrop);
+            let at = (8 * 32 + 16) * 4;
+            let red = f32::from(out[at]);
+            let blue = f32::from(out[at + 2]);
+            red / blue
+        };
+        // The sky and the shroud give the card almost nothing, so its own
+        // violet-blue light carries it: red stays well under blue.
+        let dark = vec![0, 0, 0, 255].repeat(32 * 16);
+        // A lit battlefield already has colour of its own, so the blobs stand
+        // down and the card keeps the field's near-neutral tone.
+        let lit = vec![255, 255, 255, 255].repeat(32 * 16);
+        let (own, field) = (middle(Some(&dark)), middle(Some(&lit)));
+        assert!(own + 0.2 < field, "own light {own} vs lit field {field}");
     }
 
     #[test]
@@ -356,8 +515,12 @@ mod tests {
         };
         let rim = pixel(20, 0);
         let inside = pixel(20, 3);
-        let brightness = |color: [u8; 3]| u32::from(color[0]) + u32::from(color[1]) + u32::from(color[2]);
-        assert!(brightness(rim) > brightness(inside) + 60, "{rim:?} vs {inside:?}");
+        let brightness =
+            |color: [u8; 3]| u32::from(color[0]) + u32::from(color[1]) + u32::from(color[2]);
+        assert!(
+            brightness(rim) > brightness(inside) + 60,
+            "{rim:?} vs {inside:?}"
+        );
     }
 
     #[test]

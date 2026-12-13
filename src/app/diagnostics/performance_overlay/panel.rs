@@ -303,7 +303,7 @@ pub(super) enum Row {
     Rates {
         fps: String,
         unit: String,
-        readings: Vec<Part>,
+        readings: Vec<Reading>,
     },
     /// A label, and the hot spots that took the most of the last second:
     /// three to a line, each with its share's track under its reading.
@@ -315,7 +315,7 @@ pub(super) enum Row {
         summary: String,
     },
     /// A label and its readings on one line.
-    Line { label: String, parts: Vec<Part> },
+    Line { label: String, parts: Vec<Reading> },
     /// A label, one track across the card and its reading at the right end.
     Gauge {
         label: String,
@@ -348,12 +348,11 @@ pub(super) struct Spot {
     pub(super) share: f32,
 }
 
-/// A stretch of a row's readings: text in a colour, or one bar per core.
+/// One stretch of a row's readings: its text and the colour it draws in.
 #[derive(Debug, PartialEq)]
-pub(super) enum Part {
-    Text(String, [u8; 3]),
-    /// One bar per core, in the load's colour.
-    Bars(Vec<f32>),
+pub(super) struct Reading {
+    pub(super) text: String,
+    pub(super) color: [u8; 3],
 }
 
 /// The hot spots the Most CPU section shows: two lines of three.
@@ -416,18 +415,21 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool, palette: &Palette, compact:
         rows.push(Row::Line {
             label: tr("VERA:FpsPanelThreads").to_owned(),
             parts: vec![
-                Part::Text(load("VERA:FpsPanelMainThread", threads.main), palette.value),
-                Part::Text(
-                    format!(
+                Reading {
+                    text: load("VERA:FpsPanelMainThread", threads.main),
+                    color: palette.value,
+                },
+                Reading {
+                    text: format!(
                         "{DOT}{}",
                         load("VERA:FpsPanelSimThread", threads.simulation)
                     ),
-                    palette.value,
-                ),
-                Part::Text(
-                    format!("{DOT}{}", load("VERA:FpsPanelOtherThreads", threads.others)),
-                    palette.value,
-                ),
+                    color: palette.value,
+                },
+                Reading {
+                    text: format!("{DOT}{}", load("VERA:FpsPanelOtherThreads", threads.others)),
+                    color: palette.value,
+                },
             ],
         });
     }
@@ -437,21 +439,21 @@ pub(super) fn rows(shown: &Shown, thread_rows: bool, palette: &Palette, compact:
         rows.push(Row::Line {
             label: tr("VERA:FpsPanelTicks").to_owned(),
             parts: vec![
-                Part::Text(
-                    count("VERA:FpsPanelTicksMain", rates.main_ticks),
-                    palette.value,
-                ),
-                Part::Text(
-                    format!(
+                Reading {
+                    text: count("VERA:FpsPanelTicksMain", rates.main_ticks),
+                    color: palette.value,
+                },
+                Reading {
+                    text: format!(
                         "{DOT}{}",
                         count("VERA:FpsPanelTicksSim", rates.simulation_ticks)
                     ),
-                    palette.value,
-                ),
-                Part::Text(
-                    format!("{DOT}{}", count("VERA:FpsPanelLoopTurns", rates.turns)),
-                    palette.value,
-                ),
+                    color: palette.value,
+                },
+                Reading {
+                    text: format!("{DOT}{}", count("VERA:FpsPanelLoopTurns", rates.turns)),
+                    color: palette.value,
+                },
             ],
         });
     }
@@ -482,25 +484,25 @@ fn rates(shown: &Shown, palette: &Palette) -> Row {
     let (fps, mut readings) = if frame_ms.is_finite() && frame_ms > 0.0 {
         (
             format!("{:.0}", 1000.0 / frame_ms),
-            vec![Part::Text(
-                tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(frame_ms))]),
-                palette.value,
-            )],
+            vec![Reading {
+                text: tr_fill("VERA:FpsPanelFrameTime", &[("ms", &milliseconds(frame_ms))]),
+                color: palette.value,
+            }],
         )
     } else {
         ("--".to_owned(), Vec::new())
     };
     if let Some(tps) = shown.tps {
-        readings.push(Part::Text(
-            tr_fill("VERA:FpsPanelSim", &[("tps", &format!("{tps:.0}"))]),
-            palette.value,
-        ));
+        readings.push(Reading {
+            text: tr_fill("VERA:FpsPanelSim", &[("tps", &format!("{tps:.0}"))]),
+            color: palette.value,
+        });
     }
     if let Some(units) = shown.units {
-        readings.push(Part::Text(
-            tr_fill("VERA:FpsPanelUnits", &[("count", &thousands(units))]),
-            palette.value,
-        ));
+        readings.push(Reading {
+            text: tr_fill("VERA:FpsPanelUnits", &[("count", &thousands(units))]),
+            color: palette.value,
+        });
     }
     Row::Rates {
         fps,
@@ -546,11 +548,8 @@ fn thousands(value: usize) -> String {
 mod tests {
     use super::*;
 
-    fn text(part: &Part) -> &str {
-        match part {
-            Part::Text(text, _) => text,
-            Part::Bars(_) => "",
-        }
+    fn text(reading: &Reading) -> &str {
+        &reading.text
     }
 
     /// A row's readings as one string, for the rows that have them.
@@ -597,9 +596,18 @@ mod tests {
                 fps: "60".to_owned(),
                 unit: "FPS".to_owned(),
                 readings: vec![
-                    Part::Text("17 ms".to_owned(), GLASS.value),
-                    Part::Text("Sim 30 TPS".to_owned(), GLASS.value),
-                    Part::Text("Units 12,345".to_owned(), GLASS.value),
+                    Reading {
+                        text: "17 ms".to_owned(),
+                        color: GLASS.value
+                    },
+                    Reading {
+                        text: "Sim 30 TPS".to_owned(),
+                        color: GLASS.value
+                    },
+                    Reading {
+                        text: "Units 12,345".to_owned(),
+                        color: GLASS.value
+                    },
                 ],
             }
         );

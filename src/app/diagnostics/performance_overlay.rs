@@ -36,7 +36,7 @@ use crate::render::text_engine::Fit;
 
 use super::state::FrameTimer;
 pub use panel::MatchSample;
-use panel::{Palette, PanelStats, Part, Row};
+use panel::{Palette, PanelStats, Reading, Row};
 use view::PanelView;
 
 /// The gap between the panel and the battlefield's or window's top and left
@@ -168,9 +168,9 @@ struct OverlayFrame {
 #[derive(Default)]
 struct GlassCard {
     texture: Option<GlassTexture>,
-    /// The last battlefield under the card, BGRA, with its size.
-    backdrop: Option<(Vec<u8>, (u32, u32))>,
-    /// This frame's copy of the window under the card, encoded into the
+    /// The battlefield read back around the card last frame, BGRA.
+    backdrop: Option<Backdrop>,
+    /// This frame's copy of the window around the card, encoded into the
     /// frame's own submission; its map starts once that submission lands.
     encoded: Option<PendingTextureReadback>,
     /// The copy of an earlier frame still mapping.
@@ -180,6 +180,14 @@ struct GlassCard {
     /// When the card last appeared, which moves the rim's light and the top
     /// glow.
     shown_at: Option<Instant>,
+}
+
+/// A round window region read back for the glass's blur: the region's BGRA
+/// pixels, its size and the window point it starts at.
+struct Backdrop {
+    pixels: Vec<u8>,
+    size: (u32, u32),
+    origin: (u32, u32),
 }
 
 struct GlassTexture {
@@ -672,22 +680,45 @@ impl GlassCard {
         if let Some(encoded) = self.encoded.take() {
             self.pending = Some(encoded.begin());
         }
+        // The window region the blur reads: the card and the battlefield a
+        // blur's reach around it, kept inside the window.
+        let margin = glass::margin(scale);
+        let left = x.saturating_sub(margin);
+        let top = y.saturating_sub(margin);
+        let right = (x + width + margin).min(destination.width());
+        let bottom = (y + height + margin).min(destination.height());
+        let region = (left, top, right - left, bottom - top);
         // A card that moved or changed size takes the next copy.
         if let Some(pending) = self.pending.as_mut()
             && let Some(result) = pending.try_finish()
         {
             self.pending = None;
             if let Ok(bytes) = result
-                && bytes.len() == (width * height * 4) as usize
+                && bytes.len() == (region.2 * region.3 * 4) as usize
             {
-                self.backdrop = Some((bytes, (width, height)));
+                self.backdrop = Some(Backdrop {
+                    pixels: bytes,
+                    size: (region.2, region.3),
+                    origin: (region.0, region.1),
+                });
             }
         }
-        let backdrop = self
-            .backdrop
-            .as_ref()
-            .filter(|(_, size)| *size == (width, height))
-            .map(|(bytes, _)| bytes.as_slice());
+        // Only a picture of the same region, with the card at the same place
+        // in it, shows through.
+        let backdrop = self.backdrop.as_ref().filter(|backdrop| {
+            backdrop.size == (region.2, region.3)
+                && backdrop.origin == (region.0, region.1)
+                && x + width <= region.0 + region.2
+                && y + height <= region.1 + region.3
+        });
+        let backdrop = backdrop.map(|backdrop| glass::Backdrop {
+            pixels: &backdrop.pixels,
+            size: (backdrop.size.0 as usize, backdrop.size.1 as usize),
+            at: (
+                (x - backdrop.origin.0) as isize,
+                (y - backdrop.origin.1) as isize,
+            ),
+        });
         let radius = radius.clamp(0.0, width.min(height) as f32 / 2.0);
         glass::compose(
             &mut self.pixels,
@@ -695,7 +726,7 @@ impl GlassCard {
             height as usize,
             radius,
             scale,
-            backdrop,
+            backdrop.as_ref(),
             time,
         );
         let size = (width, height);
@@ -730,10 +761,7 @@ impl GlassCard {
             );
         }
         // One copy at a time: a map still in flight keeps its buffer.
-        if self.pending.is_none()
-            && x + width <= destination.width()
-            && y + height <= destination.height()
-        {
+        if self.pending.is_none() && right > left && bottom > top {
             // A surface format the readback does not take leaves the card
             // with its tinted ground alone.
             self.encoded = PendingTextureReadback::encode_bgra_rect(
@@ -741,8 +769,8 @@ impl GlassCard {
                 encoder,
                 destination,
                 destination.format(),
-                [x, y],
-                [width, height],
+                [region.0, region.1],
+                [region.2, region.3],
             )
             .ok();
         }
@@ -955,7 +983,7 @@ fn content_width(font: &BitFont, row: &Row, hero: f32) -> f32 {
 
 /// The font pixels the readings after the header's FPS figure take, with the
 /// gap between them and it.
-fn readings_after(font: &BitFont, readings: &[Part]) -> f32 {
+fn readings_after(font: &BitFont, readings: &[Reading]) -> f32 {
     if readings.is_empty() {
         0.0
     } else {
@@ -964,22 +992,19 @@ fn readings_after(font: &BitFont, readings: &[Part]) -> f32 {
 }
 
 /// The readings side by side with their gaps.
-fn readings_width(font: &BitFont, readings: &[Part]) -> f32 {
+fn readings_width(font: &BitFont, readings: &[Reading]) -> f32 {
     if readings.is_empty() {
         return 0.0;
     }
     parts_width(font, readings) + (readings.len() - 1) as f32 * READING_GAP
 }
 
-fn parts_width(font: &BitFont, parts: &[Part]) -> f32 {
+fn parts_width(font: &BitFont, parts: &[Reading]) -> f32 {
     parts.iter().map(|part| part_width(font, part)).sum()
 }
 
-fn part_width(font: &BitFont, part: &Part) -> f32 {
-    match part {
-        Part::Text(text, _) => font.text_width(text) as f32,
-        Part::Bars(loads) => bars_width(loads.len()),
-    }
+fn part_width(font: &BitFont, reading: &Reading) -> f32 {
+    font.text_width(&reading.text) as f32
 }
 
 /// One hot spot's cell in font pixels: room for its name, a gap and its
@@ -1028,7 +1053,7 @@ fn shorten(font: &BitFont, row: &mut Row, room: f32, hero: f32) {
                 .skip(1)
                 .map(|part| part_width(font, part))
                 .sum();
-            if let Some(Part::Text(text, _)) = parts.last_mut() {
+            if let Some(Reading { text, color: _ }) = parts.last_mut() {
                 cut(font, text, room - before);
             }
         }
@@ -1052,7 +1077,7 @@ fn shorten(font: &BitFont, row: &mut Row, room: f32, hero: f32) {
             } else {
                 0.0
             };
-            if let Some(Part::Text(text, _)) = readings.last_mut() {
+            if let Some(Reading { text, color: _ }) = readings.last_mut() {
                 cut(font, text, room - before);
             }
         }
@@ -1140,13 +1165,9 @@ fn draw_row(
             let mut x = (right - total).max(content_left);
             for (part, width) in readings.iter().zip(&widths) {
                 draw_part(
-                    font,
-                    part,
                     [x, y + height - cell * scale],
                     [*width, cell * scale],
-                    palette,
-                    style,
-                    scale,
+                    part,
                     view,
                 );
                 x += width + READING_GAP * scale;
@@ -1230,13 +1251,9 @@ fn draw_row(
             for part in parts {
                 let width = part_width(font, part) * scale;
                 draw_part(
-                    font,
-                    part,
                     [x, y + height - cell * scale],
                     [width, cell * scale],
-                    palette,
-                    style,
-                    scale,
+                    part,
                     view,
                 );
                 x += width;
@@ -1274,44 +1291,9 @@ fn draw_row(
     }
 }
 
-/// Draw one reading: its text, or its core bars.
-fn draw_part(
-    font: &BitFont,
-    part: &Part,
-    at: [f32; 2],
-    size: [f32; 2],
-    palette: &panel::Palette,
-    style: CardStyle,
-    scale: f32,
-    view: &mut PanelView,
-) {
-    match part {
-        Part::Text(text, color) => view.text(at, size, text, *color, Fit::NONE, 1.0),
-        Part::Bars(loads) => {
-            let cell = size[1] / scale;
-            let bar_height = (cell - BAR_DROP * 2.0).max(4.0) * scale;
-            for (bar, &load) in loads.iter().enumerate() {
-                let x = at[0] + bar as f32 * (BAR_WIDTH + BAR_GAP) * scale;
-                view.solid_rgba([x, at[1]], [BAR_WIDTH * scale, bar_height], palette.track);
-                let filled = (bar_height * load.clamp(0.0, 100.0) / 100.0)
-                    .round()
-                    .max(1.0);
-                let color = panel::bar_color(palette, load);
-                let breathing =
-                    style.theme == PanelTheme::Glass && load >= panel::BAR_BREATHING_LOAD;
-                let alpha = if breathing {
-                    (255.0 * (0.55 + 0.45 * style.breath)).round() as u8
-                } else {
-                    255
-                };
-                view.solid_rgba(
-                    [x, at[1] + bar_height - filled],
-                    [BAR_WIDTH * scale, filled],
-                    [color[0], color[1], color[2], alpha],
-                );
-            }
-        }
-    }
+/// Draw one reading's text at `at`, `size` window pixels tall and wide.
+fn draw_part(at: [f32; 2], size: [f32; 2], reading: &Reading, view: &mut PanelView) {
+    view.text(at, size, &reading.text, reading.color, Fit::NONE, 1.0);
 }
 
 #[cfg(all(test, tests_app_leaf))]
@@ -1344,7 +1326,7 @@ mod tests {
     }
 
     /// A row of readings with no label of its own.
-    fn line(parts: Vec<Part>) -> Row {
+    fn line(parts: Vec<Reading>) -> Row {
         Row::Line {
             label: String::new(),
             parts,
@@ -1378,15 +1360,16 @@ mod tests {
             &[(u16::from(b'a'), 4), (u16::from(b'.'), 1)],
             3,
         );
-        let mut row = line(vec![Part::Text("aaaaaaaa".to_owned(), panel::NATIVE.value)]);
+        let mut row = line(vec![Reading {
+            text: "aaaaaaaa".to_owned(),
+            color: panel::NATIVE.value,
+        }]);
         let fits = font.text_width("aaaaaaaa") as f32 - 9.0;
         shorten(&font, &mut row, fits, 1.0);
         let Row::Line { parts, .. } = &row else {
             panic!("the row stays a line");
         };
-        let Part::Text(text, _) = &parts[0] else {
-            panic!("the row stays text");
-        };
+        let text = &parts[0].text;
         assert!(text.ends_with(ELLIPSIS) && text.len() < "aaaaaaaa...".len());
         assert!(font.text_width(text) as f32 <= fits);
     }
@@ -1400,8 +1383,8 @@ mod tests {
         // Room for the first entry, not for the second: the second goes whole
         // instead of both losing their ends.
         let mut row = line(vec![
-            Part::Text("aaaa".to_owned(), panel::NATIVE.value),
-            Part::Text(format!("aa{DOT}aa"), panel::NATIVE.label),
+            Reading { text: "aaaa".to_owned(), color: panel::NATIVE.value },
+            Reading { text: format!("aa{DOT}aa"), color: panel::NATIVE.label },
         ]);
         let fits = font.text_width("aaaa") as f32 + 1.0;
         shorten(&font, &mut row, fits, 1.0);
@@ -1410,7 +1393,7 @@ mod tests {
         };
         assert_eq!(
             parts.as_slice(),
-            [Part::Text("aaaa".to_owned(), panel::NATIVE.value)]
+            [Reading { text: "aaaa".to_owned(), color: panel::NATIVE.value }]
         );
     }
 
@@ -1446,7 +1429,7 @@ mod tests {
         let font = crate::render::bit_font::tests::make_vector_test_font();
         let text = "Most CPU:  Objects 38%";
         let natural = font.text_width(text) as f32;
-        let mut rows = vec![line(vec![Part::Text(text.to_owned(), panel::NATIVE.value)])];
+        let mut rows = vec![line(vec![Reading { text: text.to_owned(), color: panel::NATIVE.value }])];
         // The card's padding comes out of the text's room, so give the card
         // back the padding and make only the text itself a little too wide.
         let max_width = natural * 0.9 + 2.0 * PAD_X;
@@ -1462,7 +1445,7 @@ mod tests {
         };
         assert_eq!(
             parts.as_slice(),
-            [Part::Text(text.to_owned(), panel::NATIVE.value)]
+            [Reading { text: text.to_owned(), color: panel::NATIVE.value }]
         );
         assert!(
             card[2] as f32 <= max_width + 1.0,
@@ -1475,7 +1458,7 @@ mod tests {
     #[test]
     fn rows_hang_from_the_top_left_corner_above_the_messages() {
         let font = crate::render::bit_font::tests::make_test_font(&[(u16::from(b'a'), 4)], 3);
-        let text = |width: usize| line(vec![Part::Text("a".repeat(width), panel::NATIVE.value)]);
+        let text = |width: usize| line(vec![Reading { text: "a".repeat(width), color: panel::NATIVE.value }]);
         let mut rows = vec![text(2), text(4)];
         // A 400-pixel battlefield at (100, 50), zoomed 2x.
         let placement = PanelPlacement::top_left(100.0, 50.0, 400.0, 2.0);
@@ -1502,10 +1485,7 @@ mod tests {
     #[test]
     fn the_glass_card_is_one_picture_and_the_native_one_is_rectangles() {
         let font = crate::render::bit_font::tests::make_test_font(&[(u16::from(b'a'), 4)], 3);
-        let mut rows = vec![line(vec![Part::Text(
-            "aaaa".to_owned(),
-            panel::GLASS.value,
-        )])];
+        let mut rows = vec![line(vec![Reading { text: "aaaa".to_owned(), color: panel::GLASS.value, }])];
         let placement = PanelPlacement::top_left(0.0, 0.0, 400.0, 1.0);
         let mut view = PanelView::new();
         let card = draw_card(
@@ -1592,7 +1572,7 @@ mod tests {
     fn a_card_is_as_tall_as_its_rows() {
         let font = crate::render::bit_font::tests::make_test_font(&[(u16::from(b'a'), 4)], 3);
         let placement = PanelPlacement::top_left(0.0, 0.0, 400.0, 1.0);
-        let row = || line(vec![Part::Text("aaaa".to_owned(), panel::NATIVE.value)]);
+        let row = || line(vec![Reading { text: "aaaa".to_owned(), color: panel::NATIVE.value }]);
         let (compact, _) = painted(&font, &mut [row()], placement, native());
         let (full, _) = painted(&font, &mut [row(), row()], placement, native());
         assert!(compact[3] < full[3], "{compact:?} shorter than {full:?}");

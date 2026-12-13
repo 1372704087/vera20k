@@ -98,6 +98,8 @@ overlay drawn in front. The effect is off by default.
 ```ini
 [PostProcess]
 Water=no
+Water.NormalTexture=
+Water.SkyTexture=
 Water.Sigma=24
 Water.Magnification=1
 Water.Speed=30000
@@ -115,9 +117,13 @@ Water.ReflectionColor=255,255,255
 the frame clock that advances them. `Reflection` is the sky-reflection
 strength, `Diffuse` the deep-water tint strength, and `Specular` the broad
 sun-sheen strength, all 0..1. `MaxLand` caps the shore land-colour mix;
-`LandColor`, `DeepColor` and `ReflectionColor` are RGB bytes. The wave normal
-map is embedded in the executable; the sidebar and bottom strip stay outside
-the pass.
+`LandColor`, `DeepColor` and `ReflectionColor` are RGB bytes.
+`Water.NormalTexture` and `Water.SkyTexture` name a wave-normal map and a
+sky-reflection image (PNG or JPEG), relative to the game folder; subfolders
+are allowed. Empty names, or files that cannot be read, keep the embedded
+textures. The normal map is sampled on the authored 512×512 layout, so a
+different size is stretched to that scale. Textures are capped at 4096 pixels
+per edge. The sidebar and bottom strip stay outside the pass.
 
 `WaterRipple` is a separate, older VERA effect and does not switch this pass
 on. An empty or `no` `Water` key keeps the retail frame and post-chain path

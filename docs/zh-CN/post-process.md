@@ -54,6 +54,8 @@ Vibrance=no
 ```ini
 [PostProcess]
 Water=no
+Water.NormalTexture=
+Water.SkyTexture=
 Water.Sigma=24
 Water.Magnification=1
 Water.Speed=30000
@@ -70,8 +72,11 @@ Water.ReflectionColor=255,255,255
 法线；`Speed` 是推进动画的帧时钟除数。`Reflection` 是天空反射强度，
 `Diffuse` 是深水染色强度，`Specular` 是较宽的太阳光泽强度，范围均为 0–1；
 `MaxLand` 限制岸边陆地色混合比例，`LandColor`、`DeepColor`、
-`ReflectionColor` 为 0–255 的 RGB。法线图嵌入程序内；侧边栏和底部条在
-通道之外，保持原版像素。
+`ReflectionColor` 为 0–255 的 RGB。`Water.NormalTexture` 和
+`Water.SkyTexture` 可以指定法线图和天空反射文件（PNG 或 JPEG），路径相对于
+游戏文件夹，可以包含子目录；留空或读取失败时使用程序内嵌的同名纹理。法线图
+按原效果的 512×512 布局采样，换用其它尺寸时会按固定比例拉伸；贴图边长上限
+为 4096。侧边栏和底部条在通道之外，保持原版像素。
 
 `WaterRipple` 是另一套较早的 VERA 效果，不会打开本通道。`Water` 缺省或
 写 `no` 时，原版画面和后处理链路径保持逐字节不变。

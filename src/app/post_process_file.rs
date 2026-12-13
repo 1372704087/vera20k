@@ -189,7 +189,7 @@ mod tests {
             .expect("write initial file");
         let mut file = PostProcessFile::from_candidates(vec![path.clone()]);
         assert_eq!(
-            file.rules().and_then(|rules| rules.water),
+            file.rules().and_then(|rules| rules.water.clone()),
             Some(crate::rules::post_process::WaterSurfaceRules::default())
         );
 
@@ -199,7 +199,7 @@ mod tests {
             .expect("write edited file");
         drop(edited);
         file.refresh_now();
-        assert!((file.rules().unwrap().water.unwrap().sigma - 8.0).abs() < 1e-6);
+        assert!((file.rules().unwrap().water.clone().unwrap().sigma - 8.0).abs() < 1e-6);
 
         std::fs::remove_file(&path).expect("remove file");
         file.refresh_now();
@@ -225,10 +225,10 @@ mod tests {
         .expect("game file");
 
         let mut file = PostProcessFile::new(Some(&game_dir), Some(&mod_dir));
-        assert!((file.rules().unwrap().water.unwrap().sigma - 10.0).abs() < 1e-6);
+        assert!((file.rules().unwrap().water.clone().unwrap().sigma - 10.0).abs() < 1e-6);
 
         std::fs::remove_file(mod_dir.join(FILE_NAME)).expect("remove mod file");
         file.refresh_now();
-        assert!((file.rules().unwrap().water.unwrap().sigma - 20.0).abs() < 1e-6);
+        assert!((file.rules().unwrap().water.clone().unwrap().sigma - 20.0).abs() < 1e-6);
     }
 }

@@ -62,6 +62,9 @@ pub struct RendererState {
     /// Intermediate frame for the water pass when the source is the window
     /// (a zoomed match presents before filtering).
     pub water_output: Option<wgpu::Texture>,
+    /// The texture directory and names the current water pass was built from,
+    /// so a live `[PostProcess]` edit rebuilds its bindings.
+    water_texture_source: Option<(Option<std::path::PathBuf>, String, String)>,
     /// `.cube` tables the live `[PostProcess]` names, with the source rules
     /// cached so a frame does not re-read the files.
     pub post_luts: [Option<crate::render::post_process::PostLut>; 3],
@@ -386,6 +389,7 @@ impl RendererState {
             water_surface: None,
             water_params: None,
             water_output: None,
+            water_texture_source: None,
             post_luts: [None, None, None],
             post_atlas: None,
             post_lut_source: None,
@@ -816,7 +820,13 @@ impl RendererState {
         let Some(params) = params else {
             self.post_chain = None;
             self.post_output = None;
-            self.configure_water(rules.water.as_ref(), (size.0, size.1), viewport, time_ms);
+            self.configure_water(
+                rules.water.as_ref(),
+                (size.0, size.1),
+                viewport,
+                lut_dir,
+                time_ms,
+            );
             if rules.water.is_none() {
                 self.post_mask = None;
             } else {
@@ -854,7 +864,7 @@ impl RendererState {
         chain.set_dlaa(rules.dlaa);
         let size = (size.0.max(1), size.1.max(1));
         self.ensure_post_mask(size);
-        self.configure_water(rules.water.as_ref(), size, viewport, time_ms);
+        self.configure_water(rules.water.as_ref(), size, viewport, lut_dir, time_ms);
     }
 
     /// Keep the water-cell mask at the current frame size. It is needed both
@@ -882,25 +892,36 @@ impl RendererState {
         rules: Option<&crate::rules::post_process::WaterSurfaceRules>,
         size: (u32, u32),
         viewport: [f32; 4],
+        texture_dir: Option<&std::path::Path>,
         time_ms: f32,
     ) {
         let Some(rules) = rules else {
             self.water_surface = None;
             self.water_params = None;
             self.water_output = None;
+            self.water_texture_source = None;
             return;
         };
         let format = self.gpu.surface_format();
+        let texture_source = (
+            texture_dir.map(std::path::Path::to_path_buf),
+            rules.normal_texture.clone(),
+            rules.sky_texture.clone(),
+        );
         if self
             .water_surface
             .as_ref()
             .is_none_or(|surface| surface.format() != format)
+            || self.water_texture_source.as_ref() != Some(&texture_source)
         {
             self.water_surface = crate::render::water_surface::WaterSurface::new(
                 self.gpu.device(),
                 self.gpu.queue(),
                 format,
+                texture_dir,
+                rules,
             );
+            self.water_texture_source = self.water_surface.is_some().then_some(texture_source);
         }
         let size = (size.0.max(1), size.1.max(1));
         if self.water_output.as_ref().is_none_or(|output| {

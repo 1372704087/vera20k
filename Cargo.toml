@@ -336,11 +336,11 @@ parley = { version = "0.12", default-features = false, features = ["std"] }
 swash = { version = "0.2.10", default-features = false, features = ["std", "render"] }
 
 # --- Image processing ---
-# Used for texture atlas creation and debug image output, not for asset parsing.
-# Only PNG (every image written) and ICO (the window icon) are enabled: the default
-# formats compile an AV1 encoder (rav1e) and EXR, TIFF, WebP, GIF, JPEG and QOI
-# codecs that nothing reads or writes.
-image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+# Used for texture atlas creation, debug image output and the optional water
+# textures a player names. PNG, ICO (the window icon) and JPEG (the ReShade
+# water normal map) are enabled; the default formats compile an AV1 encoder
+# (rav1e) and EXR, TIFF, WebP, GIF and QOI codecs that nothing reads or writes.
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg"] }
 
 # --- Audio ---
 # rodio is the standard Rust audio playback crate, maintained by the rust-audio org

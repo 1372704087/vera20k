@@ -1909,12 +1909,10 @@ fn the_water_surface_shades_open_water_and_copies_dry_or_covered_texels() {
         size,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     );
-    let surface = WaterSurface::new(&gpu.device, &gpu.queue, format).expect("water surface builds");
-    let params = WaterParams::from_rules(
-        &WaterSurfaceRules::default(),
-        [0.0, 0.0, size[0] as f32, size[1] as f32],
-        0.0,
-    );
+    let rules = WaterSurfaceRules::default();
+    let surface = WaterSurface::new(&gpu.device, &gpu.queue, format, None, &rules)
+        .expect("water surface builds");
+    let params = WaterParams::from_rules(&rules, [0.0, 0.0, size[0] as f32, size[1] as f32], 0.0);
     let mut encoder = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {

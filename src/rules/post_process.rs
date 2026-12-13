@@ -120,6 +120,8 @@
 //! PirateBloom.Saturation=1
 //! PirateBloom.Blend=1
 //! Water=no
+//! Water.NormalTexture=
+//! Water.SkyTexture=
 //! Water.Sigma=24
 //! Water.Magnification=1
 //! Water.Speed=30000
@@ -791,8 +793,14 @@ impl Default for PirateBloomRules {
 /// shaded from an authored normal map and sky texture; no engine-specific
 /// water texture or terrain displacement is read, so the values below tune
 /// the same inputs a generic ReShade effect would receive.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WaterSurfaceRules {
+    /// Optional authored wave normal map, relative to the game folder. Empty
+    /// keeps the embedded `normal.png`.
+    pub normal_texture: String,
+    /// Optional authored sky reflection, relative to the game folder. Empty
+    /// keeps the embedded `sky.png`.
+    pub sky_texture: String,
     /// Neighbourhood radius, in frame pixels, for the water-colour average.
     pub sigma: f32,
     /// Wave-map zoom; larger values make the ripples smaller.
@@ -818,6 +826,8 @@ pub struct WaterSurfaceRules {
 impl Default for WaterSurfaceRules {
     fn default() -> Self {
         Self {
+            normal_texture: String::new(),
+            sky_texture: String::new(),
             sigma: 24.0,
             magnification: 1.0,
             speed: 30000.0,
@@ -1103,6 +1113,16 @@ impl PostProcessRules {
             water: section.read_bool("Water", false).then(|| {
                 let defaults = WaterSurfaceRules::default();
                 WaterSurfaceRules {
+                    normal_texture: section.read_string(
+                        "Water.NormalTexture",
+                        &defaults.normal_texture,
+                        260,
+                    ),
+                    sky_texture: section.read_string(
+                        "Water.SkyTexture",
+                        &defaults.sky_texture,
+                        260,
+                    ),
                     sigma: section
                         .read_float("Water.Sigma", defaults.sigma)
                         .clamp(1.0, 100.0),
@@ -1263,7 +1283,7 @@ mod tests {
              Bloom=yes\nBloom.Threshold=0.3\nBloom.Intensity=0.6\nBloom.Radius=1.5\n\
              PirateBloom=yes\nPirateBloom.Threshold=0.4\nPirateBloom.Strength=0.7\n\
              PirateBloom.Radius=4\nPirateBloom.Saturation=0.5\nPirateBloom.Blend=2\n\
-             Water=yes\nWater.Sigma=12\nWater.Magnification=1.5\n\
+             Water=yes\nWater.NormalTexture=waves.jpg\nWater.SkyTexture=clouds.png\nWater.Sigma=12\nWater.Magnification=1.5\n\
              Water.Speed=9000\nWater.Reflection=2\nWater.Diffuse=0.8\nWater.Specular=1.2\n\
              Water.MaxLand=0.4\nWater.LandColor=200,150,90\nWater.DeepColor=10,20,60\n\
              Water.ReflectionColor=230,240,255\n",
@@ -1351,6 +1371,8 @@ mod tests {
         assert!((pirate.saturation - 0.5).abs() < 1e-6);
         assert_eq!(pirate.blend, 2);
         let water = authored.water.expect("authored water surface");
+        assert_eq!(water.normal_texture, "waves.jpg");
+        assert_eq!(water.sky_texture, "clouds.png");
         assert!((water.sigma - 12.0).abs() < 1e-6);
         assert!((water.magnification - 1.5).abs() < 1e-6);
         assert!((water.speed - 9_000.0).abs() < 1e-6);

@@ -65,6 +65,8 @@ der Effekt aus.
 ```ini
 [PostProcess]
 Water=no
+Water.NormalTexture=
+Water.SkyTexture=
 Water.Sigma=24
 Water.Magnification=1
 Water.Speed=30000
@@ -83,8 +85,13 @@ der Frame-Uhr für deren Fortschritt. `Reflection` ist die
 Himmelsreflexionsstärke, `Diffuse` die Tiefwasser-Tönungsstärke und
 `Specular` die breite Sonnenglanzstärke, jeweils 0..1. `MaxLand` begrenzt den
 Ufer-Landfarbenanteil; `LandColor`, `DeepColor` und `ReflectionColor` sind
-RGB-Bytes von 0 bis 255. Die Wellennormalen sind im Programm eingebettet;
-Sidebar und unterer Streifen liegen außerhalb des Passes.
+RGB-Bytes von 0 bis 255. `Water.NormalTexture` und `Water.SkyTexture` benennen
+eine Wellennormalen- und eine Himmelsreflexionsdatei (PNG oder JPEG) relativ
+zum Spielordner; Unterordner sind erlaubt. Leere Namen oder unlesbare Dateien
+behalten die eingebetteten Texturen. Die Normalen werden im ursprünglichen
+512×512-Layout abgetastet; andere Größen werden auf dieses Maß gestreckt.
+Texturen sind auf 4096 Pixel pro Kante begrenzt. Sidebar und unterer Streifen
+liegen außerhalb des Passes.
 
 `WaterRipple` ist ein separater älterer VERA-Effekt und schaltet diesen Pass
 nicht ein. Ohne `Water` oder mit `Water=no` bleiben Retail-Bild und

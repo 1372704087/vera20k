@@ -292,6 +292,13 @@ fn open_anchored_parent_path(
         ) -> *mut std::ffi::c_void;
     }
 
+    fn parent_component_error(path: &std::path::Path) -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} contains a parent component", path.display()),
+        )
+    }
+
     fn open_directory(path: &std::path::Path) -> std::io::Result<std::fs::File> {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // Do not share DELETE on parent directories. Once this handle exists,
@@ -322,6 +329,14 @@ fn open_anchored_parent_path(
         Ok(file)
     }
 
+    if path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(parent_component_error(path));
+    }
+    // `std::path::absolute` folds `..` lexically on Windows, so reject parent
+    // components on the raw path before requesting an absolute path.
     let absolute = std::path::absolute(path)?;
     let mut components = absolute.components().peekable();
     let mut current = std::path::PathBuf::new();
@@ -335,12 +350,7 @@ fn open_anchored_parent_path(
                 directories.push(open_directory(&current)?);
             }
             std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("{} contains a parent component", path.display()),
-                ));
-            }
+            std::path::Component::ParentDir => return Err(parent_component_error(path)),
             std::path::Component::Normal(name) => {
                 if components.peek().is_some() {
                     current.push(name);
@@ -419,9 +429,14 @@ pub(crate) fn replace_regular_from_stage(
 ) -> std::io::Result<()> {
     // Holding every parent directory handle in a no-delete chain keeps
     // ancestors from being renamed while the final rename traverses them.
-    let (_target_anchors, _) = open_anchored_parent_path(target)?;
-    let (_stage_anchors, _) = open_anchored_parent_path(stage)?;
-    std::fs::rename(stage, target)
+    // Use the absolute paths built by the anchored walk so a concurrent
+    // current-directory change cannot re-resolve relative caller paths.
+    let (target_anchors, target_path) = open_anchored_parent_path(target)?;
+    let (stage_anchors, stage_path) = open_anchored_parent_path(stage)?;
+    let result = std::fs::rename(stage_path, target_path);
+    drop(stage_anchors);
+    drop(target_anchors);
+    result
 }
 
 #[cfg(not(any(all(unix, not(target_os = "horizon")), windows)))]
@@ -1698,6 +1713,49 @@ mod anchored_file_tests {
         );
         std::fs::remove_file(&stage).unwrap();
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(all(test, tests_util, windows, not(target_os = "horizon")))]
+mod windows_anchored_file_tests {
+    use super::{open_regular_write, regular_file, replace_regular_from_stage};
+
+    #[test]
+    fn parent_components_are_rejected_before_lexical_normalization() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("linked")).unwrap();
+        std::fs::create_dir_all(root.join("outside")).unwrap();
+        let secret = root.join("outside").join("secret.txt");
+        std::fs::write(&secret, b"secret").unwrap();
+        let escaped = root
+            .join("linked")
+            .join("..")
+            .join("outside")
+            .join("secret.txt");
+
+        assert_eq!(
+            regular_file(&escaped).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            open_regular_write(&escaped, false, true)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(std::fs::read(&secret).unwrap(), b"secret");
+
+        let stage = root.join("stage.tmp");
+        std::fs::write(&stage, b"new").unwrap();
+        assert_eq!(
+            replace_regular_from_stage(&stage, &escaped)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(std::fs::read(&secret).unwrap(), b"secret");
+        assert_eq!(std::fs::read(&stage).unwrap(), b"new");
     }
 }
 

@@ -312,8 +312,8 @@ Input files are opened through a directory-handle anchored no-follow chain, so
 renaming a `logs/`, `crashes/` or `replays/` parent to a symlink/reparse point
 during export cannot redirect the read. On Unix only root-managed first-level
 system links (such as macOS `/var` and `/tmp`) are resolved first; other parent
-symlinks remain rejected, and paths containing `..` are rejected instead of
-being normalized lexically. Diagnostics staging files use the same
+symlinks remain rejected. On every platform, paths containing `..` are rejected
+instead of being normalized lexically. Diagnostics staging files use the same
 final-handle checks.
 
 The package collects the current run's live log (`ra2.log`, an active

@@ -1665,7 +1665,9 @@ fn right_drag_pan_request(
 fn keyboard_scroll_distance(input: &MatchInputState, world: CameraWorld<'_>) -> f32 {
     if crate::app::input::dispatch::is_shift_held(input) {
         (KEY_SCROLL_DISTANCE * KEY_SCROLL_SHIFT_MULTIPLIER).trunc()
-    } else if crate::app::input::dispatch::is_ctrl_held(input) {
+    } else if input.hotkey_modifiers().control_key() || input.touch_force_fire() {
+        // The unit panel's Force Fire is a pending order. It must not
+        // turn an arrow-key pan into a Ctrl jump while choosing a target.
         let cells = world
             .sim_runtime
             .runtime()
@@ -3886,7 +3888,8 @@ pub fn update_building_placement_preview(
         }
         return;
     };
-    if input.building_placement_issuer().is_none() {
+    let cheat_owner = input.cheat_building_owner();
+    if cheat_owner.is_none() && input.building_placement_issuer().is_none() {
         // Product-only pointer expiry retains the current type/foundation;
         // it is neither an abandon nor a permission to emit another PLACE.
         // RESIDUAL: `0x004A91B0` reads only the foundation (+0x117C), not the
@@ -3900,9 +3903,7 @@ pub fn update_building_placement_preview(
     if world.sim_runtime.is_lent() {
         return;
     }
-    let owner = world.sim_runtime.local_player_owner();
-    let (Some(owner), Some(sim), Some(rules)) = (
-        owner,
+    let (Some(sim), Some(rules)) = (
         world.sim_runtime.runtime().map(|rt| &rt.simulation),
         crate::app::shell_rules::active_rules(
             rules_source,
@@ -3910,6 +3911,29 @@ pub fn update_building_placement_preview(
             world.sim_runtime.rules(),
         ),
     ) else {
+        input.clear_building_placement_preview();
+        return;
+    };
+    if let Some(owner) = cheat_owner {
+        // Remember only the cheat preview's origin while off the battlefield.
+        // Its unrestricted visibility must never enter ordinary construction's latch.
+        let previous = input.building_placement_preview().map(|p| (p.rx, p.ry));
+        let preview = (|| {
+            let owner = sim.interner().try_resolve(owner)?;
+            let object = rules.object_in_category(crate::rules::object_type::ObjectCategory::Building, type_id)?;
+            let (rx, ry) = centre
+                .cell(previous.is_some(), over_viewport, || cursor_cell(input))
+                .map(|cell| crate::sim::skirmish_cheats::cheat_building_origin(object, cell))
+                .or(previous)?;
+            let overlays = crate::app::shell_rules::active_overlays(shell_rules, world.sim_runtime.rules());
+            crate::sim::production::placement_preview_for_cheat_with_overlays(
+                sim, rules, owner, type_id, rx, ry, overlays,
+            )
+        })();
+        input.set_building_placement_preview(preview);
+        return;
+    }
+    let Some(owner) = world.sim_runtime.local_player_owner() else {
         input.clear_building_placement_preview();
         return;
     };
@@ -3964,6 +3988,25 @@ pub fn update_building_placement_preview(
 #[cfg(all(test, tests_app_input_a_c))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aiming_a_panel_order_keeps_normal_arrow_key_distance() {
+        use crate::app::input::state::UnitTarget;
+        let mut input = MatchInputState::new(Default::default());
+        let world = CameraWorld {
+            sim_runtime: &crate::app::match_runtime::sim_host::SimHost::without_drivers_for_test(),
+            sidebar_layout_spec: &Default::default(),
+            terrain_rect: None,
+            scroll_rate: DEFAULT_SCROLL_RATE,
+            is_replay: false,
+            panel_dragged: false,
+        };
+        for target in [UnitTarget::ForceFire, UnitTarget::Advance] {
+            input.arm_unit_target(target);
+            assert_eq!(keyboard_scroll_distance(&input, world), KEY_SCROLL_DISTANCE);
+            assert!(input.cancel_unit_target());
+        }
+    }
 
     #[test]
     fn tactical_tooltip_gate_reads_focus_rate_independently_of_pending_scroll() {

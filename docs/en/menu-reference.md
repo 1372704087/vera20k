@@ -38,15 +38,14 @@ Launch
     │   │   ├─ Sliders: Game Speed (incl. 90 ticks/s and Unlimited), Credits (5000–10000, plus 30000 and 100000), Unit Count
     │   │   ├─ Checkboxes: Short Game, MCV Repacks, Crates Appear, Super Weapons, Build Off Ally
     │   │   │     【all of the above in [Skirmish]; the rows in SkirmishSetups.ini】
-    │   │   ├─ Profile dropdown (Basic, Advanced, saved profiles and Customize Profiles)
-    │   │   ├─ Optional setup helpers (Advanced or enabled in a [Play Profile](play-profiles.md))
+    │   │   ├─ Setup tools
     │   │   │     Quick Team Setup list (Team Starts, Assign AI starts in order, Team Colors, Balance teams, Players vs AI, AIs in 2/3/4 teams, No teams),
     │   │   │     Bulk Seat Actions list (Fill with AI, Open closed seats, Remove all AI),
     │   │   │     Setups button and, in widescreen, Switch Layout
     │   │   │     row numbers appear when the player roster scrolls past 8 rows
     │   │   ├─ Map preview (click enlarges)
     │   │   ├─ Start Game / Back
-    │   │   ├─ Game Options (Advanced shows all rules, Basic shows changed rules)
+    │   │   ├─ Game Options
     │   │   │     Tech Level (1–10)【[Skirmish] TechLevel】, Bases, Fog of War, Multi-Engineer, Harvester Truce, No Harvester Auto-Attack
     │   │   │     【[Skirmish] Bases / FogOfWar / MultiEngineer / HarvesterTruce / NoHarvesterAutoAttack】,
     │   │   │     Superweapon Limit (Off, 2–20)【[VERA] SuperweaponLimit】 with a dedicated final **Superweapons** page for per-weapon limits,
@@ -98,6 +97,8 @@ Launch
     │   │     the quick teams), Bulk Seat Actions list (Fill with AI, Close all, Open closed seats, Remove all AI);
     │   │     each group has a Join/Watch/Join Queue button, and the host also gets Add AI
     │   ├─ Co-op difficulty, chat; with a missing map: Download / Leave
+    │   ├─ Host chat command `/hc`: each player's own starting credits, shown after the name in the roster
+    │   │     (`/hc 9050/10950` in seat order, `/hc -950` or `/hc +950` between two players, `/hc off`)
     │   └─ Room Game Options popup, two pages:
     │       ├─ speed, credits, unit count, Tech Level, the five retail checkboxes, Bases, Fog of War,
     │       │     Multi-Engineer, Harvester Truce, No Harvester Auto-Attack, VERA20K Pathfinding, More Options
@@ -108,23 +109,18 @@ Launch
     ├─ Movies & Credits: Sneak Peeks, Play Movies → movie list (Play Movie/Back), View Credits, Main Menu
     │
     ├─ Options
-    │   ├─ Profile dropdown (switch immediately between Basic, Advanced and saved profiles)
-    │   │   Basic shows Visual Details, Zoom, Full Screen, Language, Tooltips,
-    │   │   Target Lines, See Hidden Objects, Scroll Rate and three volume sliders.
-    │   │   Advanced adds hardware controls, queue options, Enhancements, Experimental, Extensions and General.
+    │   ├─ Display, Game Options, UI Options and Audio Options
+    │   ├─ Enhancements, Experimental, Extensions and General
     │   ├─ Keyboard: category, command list, shortcut capture, Assign, Reset All【[Hotkey]】
     │   ├─ Mods (not in the web build): mod list, Use This Mod【VERA.INI [Paths] Mod; restarts】,
     │   │   Open Mods Folder, Check Files, New Mod
-    │   ├─ Profiles ([Play Profiles](play-profiles.md)) for Basic, Advanced, mod and custom profiles
-    │   │   Editing dropdown, search, one list with In menus (Shown / Hidden) and Value (click to change, right-click to go back), Use Profile【[VERA] ActiveProfile】
-    │   │   Copy Profile, Share / Import (clipboard share code or JSON, desktop), Delete / Reset Basic (2-click confirm), Rename (custom profiles)【PlayProfiles/*.veraprofile.json】
     │   ├─ Check for Updates → updater dialogs (checking / up to date / new version: Update, Skip Version, Later / download progress)
     │   └─ Main Menu (saves and returns)
     │
     ├─ Exit Game → confirmation (OK saves then quits / Cancel)
     │
     └─ Front-end Esc menu (VERA's own; Esc on the main menu, Single Player, Skirmish, Choose Map and similar pages)
-        Options, Exit Game (quits at once, no confirmation), Cancel, Full Screen, Language; Advanced (or the `system` group) adds Performance Stats and Set Window Size (desktop only)
+        Options, Exit Game (quits at once, no confirmation), Cancel, Full Screen, Language, Performance Stats and Set Window Size (desktop only)
 ```
 
 ### Options window (shared by the main menu and the match)
@@ -137,8 +133,6 @@ Launch
 | **Audio Options** | Output Device【[VERA] AudioOutput】*(not in the web build)*, Music Volume【[Audio] ScoreVolume】, Sound Volume【[Audio] SoundVolume】, Voice Volume【[Audio] VoiceVolume】, Mix Edition Playlists【[VERA] MixEditionPlaylists】*(off by default: Yuri's Revenge plays only `THEMEMD.INI`'s songs and RA2 Mode only `THEME.INI`'s; on, each also plays the other edition's songs)* |
 | **Controls** | Scroll Rate【[Options] ScrollRate】, Right-Click Orders【[VERA] RightClickOrders】, Minimap Beacons【[VERA] MinimapBeacons】, Mouse Wheel Zoom【[VERA] MouseWheelZoom】, Mouse Wheel Unit Queue【[VERA] ScrollWheelQueue】, Touch Controls【[VERA] TouchControls】*(Android only, next battle)*, Lock Cursor to Window【[VERA] LockCursorInMatch】*(during a match, freed while the in-game menu is open; the browser page's `?lock-cursor=on|off`, or `VERA20K_LOCK_CURSOR=on|off` when the game starts, sets it and saves it)* |
 | **General** | Language【[VERA] Language】, Original YR Style【[VERA] YROriginalStyle】, Smooth unit movement【[VERA] RenderInterpolation】, Smooth Online Menus【[VERA] SmoothOnlineMenus】, Widescreen Menus【[VERA] WideMainMenu】, HD Map Previews【[VERA] HdMapPreviews】*(not in the web build)*, VERA Icon【[VERA] VeraIcon】, Skip Intro【[VERA] SkipIntro】*(next launch)*, Show String Keys【[VERA] ShowStringKeys】; button: Check for Updates *(locked in a match, not in the web build)* |
-
-Zoom, Right-Click Orders, Mouse Wheel Zoom, Mouse Wheel Unit Queue, Shift-Click Batch Queue and Widescreen Menus are shared across [Play Profiles](play-profiles.md). Each profile can hide any of the five checkboxes. Zoom remains visible.
 
 EVA Notification Compensation is off by default and keeps the current audio path unchanged. Low (4 per 10s), Medium (2 per 10s) and High (1 per 10s) throttle EVA voice lines and paired alert sounds (such as the base-under-attack siren) to the listed per-10-seconds budget while radar pings and text notifications stay visible; any non-Off level effectively enables Detailed EVA Text. Victory and defeat lines, superweapon warnings and a map's scripted speech are never limited.
 
@@ -154,6 +148,22 @@ Set `GroupCreditsDigits=yes` under `[VERA]` in `VERA.INI` to group the sidebar m
 
 Four `[VERA]` keys in `VERA.INI` need a mod's or map's own data and have no menu control: `CustomEndGameBanner`, `CustomEndGameScore` and `CustomEndGameMovie` (default `no`, see [End-game screens](ini-end-game-screens.md)) and `CommanderFeedback` (default `yes`, see [Commander personalities](ini-commander-personalities.md)).
 
+**VERA20k Extended** enables the Unit Command Panel. Select a unit to see its portrait, health and orders. With a mixed selection, the drawer shows each type with its count and the orders they share. Click a portrait to isolate that type. Drag the title bar up to float the drawer or down to dock it. Drag its left edge to resize it. The arrow in the title bar also switches between docked and floating views. The close button clears the selection.
+
+In Extended local skirmishes, select a radar building or Skywarden to see its coverage in green. Hills block the signal and other friendly stations show a dimmer field. A powered radar building has a 30-cell radius. Select a site during placement to preview its range. An amber edge marks a station without a working link.
+
+Select Skywarden and drag **Hold** to aim. **Spin** keeps the array turning. **Auto** chooses a direction and an arc, switches to air tracking when it acquires aircraft and restores the ground display when it loses the last track.
+
+**Air Track** searches for aircraft at up to 1.5 times the ground range. Skywarden can track three aircraft at once. Each beam follows a live contact, and the panel shows how many tracks are in use. Ground coverage and ground contacts stay hidden in this mode, even while searching.
+
+Click **Arc** to cycle through Auto, 120° (30 cells on the ground), 90° (36 cells) and 60° (45 cells). The corresponding air ranges are 45, 54 and 67.5 cells. Expand the panel to see range and returns. **Pin map** keeps combined coverage visible after deselection. EMP, transport and loss of the radar link interrupt scanning.
+
+Diamonds mark unidentified contacts. A unit you have seen keeps its class symbol while radar tracks it. Contacts give approximate positions. Ordering an attack on a contact targets the reported ground cell. The faint moving waves show coverage. Ground contacts refresh when the radar scans them.
+
+With **Fog of War** on, a powered **Spy Satellite Uplink** reveals a different strip every game minute. A faint blue tint on the minimap shows the area in view. Fog returns about six seconds after the satellite passes each point.
+
+The unit panel and local radar coverage default to off in the original game. To override a mod's defaults, set `UnitCommandPanel` or `RadarCoverage` to `yes` or `no` under `[VERA]` in `VERA.INI`. Remove the key to follow the selected mod again.
+
 The following campaign options in `[VERA]` in `VERA.INI` all default to `no`:
 
 - `CampaignWideLayout=yes` places the objectives beside the mission artwork with a glass progress bar on 16:9 displays. Original Shape, incompatible artwork or text that does not fit keeps the classic layout.
@@ -166,7 +176,7 @@ The Audio page's Output Device list picks where the music and sound play. Its fi
 
 ## 2. In a match
 
-With **Basic**, **Game Controls** keeps retail's **Sound**, **Keyboard**, and **Back** buttons (plus **Controls** on Android). With **Advanced** (or the `battle-menu` group enabled), campaign and skirmish show all seven tabs on the right and network matches keep the five shortcuts and full Options pages. **Sound** opens Themes and the volume sliders. Choose the output device beside Language in **General** on supported platforms.
+In campaign and skirmish, **Game Controls** shows seven tabs on the right. Network matches have five shortcuts and the full Options pages. **Sound** opens Themes and the volume sliders. Choose the output device beside Language in **General** on supported platforms.
 
 ```
 In a match
@@ -177,6 +187,7 @@ In a match
 │   │   ├─ Display → Display Options, including Set Window Size beside Zoom (desktop)
 │   │   ├─ Gameplay → Game Options, including Connection and Game Speed in non-relay Internet matches (sent on Resume)
 │   │   ├─ General → language, menus, startup, Experimental and the audio output device in single player
+│   │   │      Experimental: New chat box【[VERA] ChatBox】, Top-left messages【[VERA] ChatBoxTopLeft】(see in-match-chat-box.md)
 │   │   ├─ Interface (single player) → radar, health bars, timers and Edit Layout
 │   │   ├─ Mouse (single player, Controls on Android) → scrolling, orders, beacons, wheel zoom and queues
 │   │   └─ Back → Game Controls from a settings tab, then the pause menu

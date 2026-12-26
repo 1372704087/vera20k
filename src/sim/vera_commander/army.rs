@@ -1148,6 +1148,7 @@ fn group_alarms<'a>(
     profiles: &Profiles,
     groups: &[EnemyGroup],
     intruders: &[&'a Seen],
+    adapt: bool,
 ) -> Vec<Alarm<'a>> {
     let worth = |enemies: &[&Seen]| {
         let mut force = Force::default();
@@ -1210,7 +1211,7 @@ fn group_alarms<'a>(
         });
     }
     raids.sort_by_key(|alarm| (std::cmp::Reverse(alarm.force.value), alarm.cell));
-    let mut coming: Vec<Alarm<'a>> = groups::approaching(view, groups, &raiding)
+    let mut coming: Vec<Alarm<'a>> = groups::approaching(view, groups, &raiding, adapt.then_some(profiles))
         .into_iter()
         .map(|approach| {
             let enemies = members(approach.group);
@@ -1830,7 +1831,7 @@ pub(crate) fn think_keeping(
     // What its units answer: the raid; with `ReadGroups=`, each enemy group
     // raiding apart, and each group on its way to its buildings or miners.
     let alarms: Vec<Alarm<'_>> = if tuning.read_groups {
-        group_alarms(view, profiles, &state.groups, &intruders)
+        group_alarms(view, profiles, &state.groups, &intruders, tuning.next_gen)
     } else {
         threat_cell
             .map(|cell| Alarm {
@@ -1843,6 +1844,22 @@ pub(crate) fn think_keeping(
             .into_iter()
             .collect()
     };
+
+    // Offer approaching artillery to the normal airstrike planner too.
+    let mut intruders = intruders;
+    if tuning.next_gen {
+        let mut known: BTreeSet<_> = intruders.iter().map(|unit| unit.id).collect();
+        for &enemy in alarms.iter().filter(|a| a.approach.is_some()).flat_map(|a| &a.enemies) {
+            if enemy.kind == Kind::Vehicle
+                && profiles.get(enemy.type_id).is_some_and(|p| {
+                    p.ground_range >= crate::sim::ai_tower_caps::SIEGE_RANGE
+                })
+                && known.insert(enemy.id)
+            {
+                intruders.push(enemy);
+            }
+        }
+    }
 
     // Defenders: the army while it is home; while it is away, the units
     // still home, and the whole army back if a raid is too big.
@@ -1898,24 +1915,24 @@ pub(crate) fn think_keeping(
                     && (object.kind == Kind::Defense
                         || (profile.occupy_fire && !object.cargo.is_empty()))
                 {
+                    let (reach, ground) = object.cargo.iter().filter_map(|&id| {
+                        profiles.part(Part::Rider(object.type_id, id)).or_else(|| profiles.get(id))
+                    }).fold((profile.range, profile.ground_range), |(any, ground), rider| {
+                        (any.max(rider.range), ground.max(rider.ground_range))
+                    });
                     let reach_sq = if tuning.group_forces {
-                        let cargo_range = object
-                            .cargo
-                            .iter()
-                            .filter_map(|&id| {
-                                profiles
-                                    .part(Part::Rider(object.type_id, id))
-                                    .or_else(|| profiles.get(id))
-                            })
-                            .map(|p| p.range)
-                            .max()
-                            .unwrap_or(0);
-                        let reach = profile.range.max(cargo_range).saturating_add(1);
-                        reach.saturating_mul(reach)
+                        reach.saturating_add(1).saturating_pow(2)
                     } else {
                         100
                     };
-                    if distance_sq(object.cell, cell) <= reach_sq {
+                    let outranged = tuning.next_gen && alarm.enemies.iter().any(|enemy| {
+                        enemy.kind == Kind::Vehicle && profiles.get(enemy.type_id).is_some_and(|p| {
+                            p.ground_range >= crate::sim::ai_tower_caps::SIEGE_RANGE
+                                && p.ground_range > ground
+                                && distance_sq(object.cell, enemy.cell) > ground.saturating_pow(2)
+                        })
+                    });
+                    if !outranged && distance_sq(object.cell, cell) <= reach_sq {
                         static_defense.add_loaded(profiles, object.type_id, object.hp, &object.cargo);
                     }
                 }

@@ -1310,18 +1310,13 @@ impl Simulation {
                 self.apply_call_follow_ups(rules, frame_effects);
                 CommandRefusal::Other.unless(undeployed)
             }
-            // The synchronized self-deploy order is the Unload MEGAMISSION
-            // (see the transport arm of `UnloadPassengers`); the concrete
-            // Infantry51F6E0 handler selects Doing27/31 on the object's visit.
-            // CanDeploySlashUnload (`0x00700D50`) is the sender's admission
-            // (deploy key, `Simulation::can_deploy_slash_unload`), not this
-            // receiver's.
-            //
-            // RESIDUAL: this arm uses the clicked-mission owner instead of
-            // Event9 (`0x004C76D7..0x004C7818`). Trigger: a deployer infantry
-            // in Construction/Selling, a WeaponsFactory cell or a rejected
-            // ground projection. Effect: it can deploy where native ignores D.
-            // Frequency: rare; downstream risk: low.
+            // Native Event9 DEPLOY (`0x004C76D7..0x004C7818`) is the shared
+            // receiver for MCVs, deployers, deploy-fire units, transports and
+            // bunker occupants. `deploy::issue_order` owns its flat-cell
+            // projection, Construction/Selling mission and WeaponsFactory cell
+            // gates before the Break/null-destination/null-target/Unload tail.
+            // Local D-key records decode to `DeployMcv` above; semantic
+            // producers (AI and module orders) share this receiver too.
             Command::ToggleInfantryDeploy { entity_id } => {
                 if !command_entity_allowed(
                     &self.substrate.entities,
@@ -1345,16 +1340,12 @@ impl Simulation {
                 {
                     return Err(CommandRefusal::Other);
                 }
-                self.apply_megamission_command(
+                CommandRefusal::Other.unless(crate::sim::deploy::issue_order(
+                    self,
                     *entity_id,
-                    MissionType::Unload,
-                    None,
-                    None,
-                    auxiliary,
                     rules,
                     frame_effects,
-                )
-                .result()
+                ))
             }
             Command::SetRally {
                 rx,
@@ -2800,10 +2791,10 @@ impl Simulation {
     ///   (#3675): the bunker-eject residual about an ungated command-time
     ///   release is gone with it.
     /// * Aircraft reservation teardown remains a legacy command policy.
-    /// * Event9 DEPLOY intentionally carries neither the MEGAMISSION
-    ///   team-membership removal nor its SlaveManager abandon: native Event9
-    ///   (`0x004C76BC..0x004C7812`) calls neither, and `Unload` skips the
-    ///   MEGAMISSION team-removal arm (`0x004C7375`) anyway.
+    /// * For any actor, a queued mission other than Attack resets the slave
+    ///   manager through `reset_slave_manager`. Stop does so only for vehicles.
+    /// * Deploy bypasses both that reset and the queued mission's team removal.
+    ///   Unload also skips team removal, including the dormant aircraft path.
     #[cfg(any(test, feature = "test-support"))]
     pub fn order_actor_admits(&self, stable_id: u64) -> bool {
         order_actor_admits(&self.substrate.entities, stable_id)
@@ -2834,10 +2825,10 @@ impl Simulation {
 ///   (#3675): the bunker-eject residual about an ungated command-time
 ///   release is gone with it.
 /// * Aircraft reservation teardown remains a legacy command policy.
-/// * Event9 DEPLOY intentionally carries neither the MEGAMISSION
-///   team-membership removal nor its SlaveManager abandon: native Event9
-///   (`0x004C76BC..0x004C7812`) calls neither, and `Unload` skips the
-///   MEGAMISSION team-removal arm (`0x004C7375`) anyway.
+/// * For any actor, a queued mission other than Attack resets the slave
+///   manager through `reset_slave_manager`. Stop does so only for vehicles.
+/// * Deploy bypasses both that reset and the queued mission's team removal.
+///   Unload also skips team removal, including the dormant aircraft path.
 pub(crate) fn order_actor_admits(entities: &EntityStore, stable_id: u64) -> bool {
     entities.core_of(stable_id).is_some_and(|core| {
         let status = core.status();

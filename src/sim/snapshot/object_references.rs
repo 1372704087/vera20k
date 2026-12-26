@@ -22,6 +22,7 @@ use crate::map::entities::EntityCategory;
 use crate::sim::combat::TargetKind;
 use crate::sim::docking::bunker_link::BunkerLink;
 use crate::sim::entity_store::EntityStore;
+use crate::sim::game_entity::GameEntity;
 use crate::sim::projectile::ProjectileTarget;
 use crate::sim::world::Simulation;
 
@@ -223,29 +224,31 @@ pub(super) fn restore_object_references(sim: &mut Simulation) -> Result<(), Snap
     // complete modeled pointer graph before mutating even weak references or
     // derived caches, so a failed restore remains an atomic rejection.
     let mut stale_credit = Vec::new();
-    collect_stale_c4_credits(sim, &mut stale_credit);
-
-    validate_unit_followers(sim)?;
-    validate_parasite_grapple_anims(sim)?;
-    validate_tesla_charging(sim)?;
-    validate_radio_contacts(sim)?;
-    validate_passenger_roles(sim)?;
-    validate_airstrike_links(sim)?;
-    validate_spawn_managers(sim)?;
-    validate_spawn_owners(sim)?;
-    validate_bomb_planters(sim)?;
-    validate_attack_targets(sim)?;
-    validate_navigation_targets(sim)?;
-    validate_tethers(sim)?;
-    validate_capture_managers(sim)?;
-    validate_mind_control(sim)?;
-    validate_temporal_references(sim)?;
-    validate_pending_entries(sim)?;
-    validate_ammo_docks(sim)?;
-    validate_slave_links(sim)?;
-    validate_inside_transport(sim)?;
-    validate_entity_particle_systems(sim)?;
-    validate_bunkers(sim)?;
+    // Preserve the first failing object in stable ID order.
+    for (entity_id, entity) in sim.substrate.entities.iter_sorted() {
+        collect_stale_c4_credits(sim, entity_id, entity, &mut stale_credit);
+        validate_unit_followers(sim, entity_id, entity)?;
+        validate_parasite_grapple_anims(sim, entity_id, entity)?;
+        validate_tesla_charging(sim, entity_id, entity)?;
+        validate_radio_contacts(sim, entity_id, entity)?;
+        validate_passenger_roles(sim, entity_id, entity)?;
+        validate_airstrike_links(sim, entity_id, entity)?;
+        validate_spawn_managers(sim, entity_id)?;
+        validate_spawn_owners(sim, entity_id, entity)?;
+        validate_bomb_planters(sim, entity_id)?;
+        validate_attack_targets(sim, entity_id, entity)?;
+        validate_navigation_targets(sim, entity_id, entity)?;
+        validate_tethers(sim, entity_id, entity)?;
+        validate_capture_managers(sim, entity_id, entity)?;
+        validate_mind_control(sim, entity_id, entity)?;
+        validate_temporal_references(sim, entity_id, entity)?;
+        validate_pending_entries(sim, entity_id, entity)?;
+        validate_ammo_docks(sim, entity_id, entity)?;
+        validate_slave_links(sim, entity_id, entity)?;
+        validate_inside_transport(sim, entity_id, entity)?;
+        validate_entity_particle_systems(sim, entity_id, entity)?;
+        validate_bunkers(sim, entity_id, entity)?;
+    }
 
     validate_anim_owners(sim)?;
     validate_particle_system_references(sim)?;
@@ -319,315 +322,263 @@ fn validate_building_anim_slots(
     Ok(claimed_slots)
 }
 
-fn collect_stale_c4_credits(sim: &Simulation, stale_credit: &mut Vec<u64>) {
+fn collect_stale_c4_credits(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+    stale_credit: &mut Vec<u64>,
+) {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        // C4 credit is weak. Defer clearing a lost source until all
-        // required links pass, without taking every actor for writing.
-        if entity
-            .building
-            .pending_c4_detonation
-            .pending()
-            .and_then(|pending| pending.source_entity_id())
-            .is_some_and(|id| !entities.contains(id))
-        {
-            stale_credit.push(entity_id);
-        }
+    // C4 credit is weak. Defer clearing a lost source until all
+    // required links pass, without taking every actor for writing.
+    if entity
+        .building
+        .pending_c4_detonation
+        .pending()
+        .and_then(|pending| pending.source_entity_id())
+        .is_some_and(|id| !entities.contains(id))
+    {
+        stale_credit.push(entity_id);
     }
 }
 
-fn validate_unit_followers(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_unit_followers(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        // UnitClass::Load744470 queues +6C8 for swizzling (gamemd.exe).
-        // Preserve the independent +6D0 byte, cycles and physically present
-        // dead/limbo Units; only class identity and reference resolution apply.
-        if (entity.unit_follower().is_some() || entity.is_unit_follower())
-            && entity.category() != EntityCategory::Unit
+    // UnitClass::Load744470 queues +6C8 for swizzling (gamemd.exe).
+    // Preserve the independent +6D0 byte, cycles and physically present
+    // dead/limbo Units; only class identity and reference resolution apply.
+    if (entity.unit_follower().is_some() || entity.is_unit_follower())
+        && entity.category() != EntityCategory::Unit
+    {
+        return Err(SnapshotRestoreError::InvalidUnitFollowerState {
+            object_id: entity_id,
+            reason: "the relationship and follower byte belong to a Unit",
+        });
+    }
+    if let Some(follower_id) = entity.unit_follower() {
+        require_resolved_reference(
+            entities.contains(follower_id),
+            "EntityStore",
+            entity_id,
+            "unit_follower",
+            "EntityStore",
+            follower_id,
+        )?;
+        if entities
+            .get(follower_id)
+            .is_none_or(|follower| follower.category() != EntityCategory::Unit)
         {
             return Err(SnapshotRestoreError::InvalidUnitFollowerState {
                 object_id: entity_id,
-                reason: "the relationship and follower byte belong to a Unit",
+                reason: "the follower reference must name a Unit",
             });
-        }
-        if let Some(follower_id) = entity.unit_follower() {
-            require_resolved_reference(
-                entities.contains(follower_id),
-                "EntityStore",
-                entity_id,
-                "unit_follower",
-                "EntityStore",
-                follower_id,
-            )?;
-            if entities
-                .get(follower_id)
-                .is_none_or(|follower| follower.category() != EntityCategory::Unit)
-            {
-                return Err(SnapshotRestoreError::InvalidUnitFollowerState {
-                    object_id: entity_id,
-                    reason: "the follower reference must name a Unit",
-                });
-            }
         }
     }
     Ok(())
 }
 
-fn validate_parasite_grapple_anims(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
+fn validate_parasite_grapple_anims(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let anims = &sim.substrate.anims;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(anim_id) = entity
-            .parasite()
-            .class()
-            .and_then(|class| class.grapple_anim())
-        {
-            require_resolved_reference(
-                anims.contains_shared(anim_id),
-                "EntityStore",
-                entity_id,
-                "parasite.grapple.anim",
-                "AnimStore",
-                anim_id,
-            )?;
-        }
+    if let Some(anim_id) = entity
+        .parasite()
+        .class()
+        .and_then(|class| class.grapple_anim())
+    {
+        require_resolved_reference(
+            anims.contains_shared(anim_id),
+            "EntityStore",
+            entity_id,
+            "parasite.grapple.anim",
+            "AnimStore",
+            anim_id,
+        )?;
     }
     Ok(())
 }
 
-fn validate_tesla_charging(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_tesla_charging(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if entity.seldom.tesla_charger.is_active()
-            && !matches!(
-                entity.category(),
-                EntityCategory::Unit | EntityCategory::Infantry | EntityCategory::Aircraft
-            )
+    if entity.seldom.tesla_charger.is_active()
+        && !matches!(
+            entity.category(),
+            EntityCategory::Unit | EntityCategory::Infantry | EntityCategory::Aircraft
+        )
+    {
+        return Err(SnapshotRestoreError::InvalidTeslaChargingState {
+            object_id: entity_id,
+            reason: "charging intent belongs to a Foot",
+        });
+    }
+    if !entity.building.tesla_charge.is_default()
+        && entity.category() != EntityCategory::Structure
+    {
+        return Err(SnapshotRestoreError::InvalidTeslaChargingState {
+            object_id: entity_id,
+            reason: "charger list and weapon latch belong to a Building",
+        });
+    }
+    let mut seen_chargers = BTreeSet::new();
+    for &charger in entity.building.tesla_charge.chargers() {
+        require_resolved_reference(
+            entities.contains(charger),
+            "EntityStore",
+            entity_id,
+            "tesla_charge.chargers",
+            "EntityStore",
+            charger,
+        )?;
+        if !seen_chargers.insert(charger)
+            || entities
+                .get(charger)
+                .is_none_or(|charger| charger.category() != EntityCategory::Infantry)
         {
             return Err(SnapshotRestoreError::InvalidTeslaChargingState {
                 object_id: entity_id,
-                reason: "charging intent belongs to a Foot",
+                reason: "chargers must be distinct Infantry identities",
             });
         }
-        if !entity.building.tesla_charge.is_default()
-            && entity.category() != EntityCategory::Structure
-        {
-            return Err(SnapshotRestoreError::InvalidTeslaChargingState {
-                object_id: entity_id,
-                reason: "charger list and weapon latch belong to a Building",
-            });
-        }
-        let mut seen_chargers = BTreeSet::new();
-        for &charger in entity.building.tesla_charge.chargers() {
-            require_resolved_reference(
-                entities.contains(charger),
-                "EntityStore",
-                entity_id,
-                "tesla_charge.chargers",
-                "EntityStore",
-                charger,
-            )?;
-            if !seen_chargers.insert(charger)
-                || entities
-                    .get(charger)
-                    .is_none_or(|charger| charger.category() != EntityCategory::Infantry)
-            {
-                return Err(SnapshotRestoreError::InvalidTeslaChargingState {
-                    object_id: entity_id,
-                    reason: "chargers must be distinct Infantry identities",
-                });
-            }
-        }
     }
     Ok(())
 }
 
-fn validate_radio_contacts(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_radio_contacts(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        // Do not require a current reciprocal TarCom or recompute +661:
-        // native saves can lie between retarget/expiry and Building AI.
-        for contact_id in entity.seldom.radio_contacts.iter_live() {
-            require_resolved_reference(
-                entities.contains(contact_id),
-                "EntityStore",
-                entity_id,
-                "radio_contacts",
-                "EntityStore",
-                contact_id,
-            )?;
-        }
+    // Do not require a current reciprocal TarCom or recompute +661:
+    // native saves can lie between retarget/expiry and Building AI.
+    for contact_id in entity.seldom.radio_contacts.iter_live() {
+        require_resolved_reference(
+            entities.contains(contact_id),
+            "EntityStore",
+            entity_id,
+            "radio_contacts",
+            "EntityStore",
+            contact_id,
+        )?;
     }
     Ok(())
 }
 
-fn validate_passenger_roles(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_passenger_roles(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(cargo) = entity.passenger_role().cargo() {
-            for &passenger_id in cargo.passengers() {
-                require_resolved_reference(
-                    entities.contains(passenger_id),
-                    "EntityStore",
-                    entity_id,
-                    "passenger_role.cargo.passengers",
-                    "EntityStore",
-                    passenger_id,
-                )?;
-            }
-        }
-
-        // BuildingClass's saved vector+684 contains independent Infantry
-        // references; Cargo+114 is validated above, never reclassified by flags.
-        for &occupant_id in entity.passenger_role().occupants().ids() {
+    if let Some(cargo) = entity.passenger_role().cargo() {
+        for &passenger_id in cargo.passengers() {
             require_resolved_reference(
-                entities.contains(occupant_id),
+                entities.contains(passenger_id),
                 "EntityStore",
                 entity_id,
-                "passenger_role.occupants.ids",
+                "passenger_role.cargo.passengers",
                 "EntityStore",
-                occupant_id,
+                passenger_id,
             )?;
         }
+    }
+
+    // BuildingClass's saved vector+684 contains independent Infantry
+    // references; Cargo+114 is validated above, never reclassified by flags.
+    for &occupant_id in entity.passenger_role().occupants().ids() {
+        require_resolved_reference(
+            entities.contains(occupant_id),
+            "EntityStore",
+            entity_id,
+            "passenger_role.occupants.ids",
+            "EntityStore",
+            occupant_id,
+        )?;
     }
     Ok(())
 }
 
-fn validate_airstrike_links(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_airstrike_links(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(owner) = entity.airstrike_link() {
-            require_resolved_reference(
-                entities
-                    .get(owner)
-                    .is_some_and(|owner| owner.seldom.airstrike.owns_manager()),
-                "EntityStore",
-                entity_id,
-                "airstrike.link",
-                "AirstrikeManager",
-                owner,
-            )?;
-        }
-        for referenced_id in entity.seldom.airstrike.referenced_ids() {
-            require_resolved_reference(
-                entities.contains(referenced_id),
-                "EntityStore",
-                entity_id,
-                "airstrike.reference",
-                "EntityStore",
-                referenced_id,
-            )?;
-        }
+    if let Some(owner) = entity.airstrike_link() {
+        require_resolved_reference(
+            entities
+                .get(owner)
+                .is_some_and(|owner| owner.seldom.airstrike.owns_manager()),
+            "EntityStore",
+            entity_id,
+            "airstrike.link",
+            "AirstrikeManager",
+            owner,
+        )?;
+    }
+    for referenced_id in entity.seldom.airstrike.referenced_ids() {
+        require_resolved_reference(
+            entities.contains(referenced_id),
+            "EntityStore",
+            entity_id,
+            "airstrike.reference",
+            "EntityStore",
+            referenced_id,
+        )?;
     }
     Ok(())
 }
 
-fn validate_spawn_managers(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_spawn_managers(
+    sim: &Simulation,
+    entity_id: u64,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
     // SpawnManagerClass__Load @ 0x006B7F10 queues every non-null SpawnControl
     // child pointer plus its current and queued target slots for the common
     // post-load swizzle pass. Rust keeps stable IDs in those fields, so
     // admission requires the same references to resolve before any cleanup
     // mutates the restored graph.
-    for (entity_id, _) in entities.iter_sorted() {
-        if let Some(manager) = sim.substrate.spawn_managers.get(entity_id) {
-            for slot in manager.slots() {
-                if let Some(spawn_id) = slot.spawn() {
-                    require_resolved_reference(
-                        entities.contains(spawn_id),
-                        "EntityStore",
-                        entity_id,
-                        "spawn_manager.slots.spawn",
-                        "EntityStore",
-                        spawn_id,
-                    )?;
-                }
-            }
-            if let Some(TargetKind::Entity(target_id)) = manager.current_target() {
-                require_object_reference(
-                    entities,
-                    sim.terrain_objects.objects(),
+    if let Some(manager) = sim.substrate.spawn_managers.get(entity_id) {
+        for slot in manager.slots() {
+            if let Some(spawn_id) = slot.spawn() {
+                require_resolved_reference(
+                    entities.contains(spawn_id),
                     "EntityStore",
                     entity_id,
-                    "spawn_manager.current_target",
-                    target_id,
-                )?;
-            }
-            if let Some(TargetKind::Entity(target_id)) = manager.queued_target() {
-                require_object_reference(
-                    entities,
-                    sim.terrain_objects.objects(),
+                    "spawn_manager.slots.spawn",
                     "EntityStore",
-                    entity_id,
-                    "spawn_manager.queued_target",
-                    target_id,
+                    spawn_id,
                 )?;
             }
         }
-    }
-    Ok(())
-}
-
-fn validate_spawn_owners(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        // TechnoClass__Load @ 0x0070BF50 queues the spawned-child parent
-        // pointer at Techno+0x2D4. It is an independently swizzled slot: native
-        // load does not require a reciprocal SpawnControl entry.
-        if let Some(parent_id) = entity.seldom.spawn_owner_id.owner() {
-            require_resolved_reference(
-                entities.contains(parent_id),
-                "EntityStore",
-                entity_id,
-                "spawn_owner_id",
-                "EntityStore",
-                parent_id,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_bomb_planters(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, _) in entities.iter_sorted() {
-        // A bomb's planter (`BombClass+0x24`) is a pointer its expiry nulls
-        // (`BombListClass::PointerGotInvalid @ 0x00439150`).
-        if let Some(planter) = sim.bombs.record(entity_id).and_then(|bomb| bomb.planter()) {
-            require_resolved_reference(
-                entities.contains(planter),
-                "EntityStore",
-                entity_id,
-                "bomb.planter",
-                "EntityStore",
-                planter,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_attack_targets(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(TargetKind::Entity(target_id)) = entities.attack_target_of(entity_id) {
+        if let Some(TargetKind::Entity(target_id)) = manager.current_target() {
             require_object_reference(
                 entities,
                 sim.terrain_objects.objects(),
                 "EntityStore",
                 entity_id,
-                "attack_target",
+                "spawn_manager.current_target",
                 target_id,
             )?;
         }
-        if let Some(TargetKind::Entity(target_id)) = entity.seldom.suspended_attack_target.target()
-        {
+        if let Some(TargetKind::Entity(target_id)) = manager.queued_target() {
             require_object_reference(
                 entities,
                 sim.terrain_objects.objects(),
                 "EntityStore",
                 entity_id,
-                "suspended_attack_target",
+                "spawn_manager.queued_target",
                 target_id,
             )?;
         }
@@ -635,256 +586,349 @@ fn validate_attack_targets(sim: &Simulation) -> Result<(), SnapshotRestoreError>
     Ok(())
 }
 
-fn validate_navigation_targets(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_spawn_owners(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        let nav = &entity.navigation;
-        for (field, targets) in [
-            (
-                "navigation.suspended_nav_com",
-                nav.suspended_nav_com().as_slice(),
-            ),
-            ("navigation.nav_com_aux", nav.nav_com_aux().as_slice()),
-            ("navigation.nav_com", nav.nav_com().as_slice()),
-            ("navigation.nav_queue", nav.nav_queue()),
-            ("navigation.nav_list", nav.nav_list()),
-        ] {
-            for target_id in targets.iter().filter_map(|target| target.object_id()) {
-                require_object_reference(
-                    entities,
-                    sim.terrain_objects.objects(),
-                    "EntityStore",
-                    entity_id,
-                    field,
-                    target_id,
-                )?;
-            }
-        }
+    // TechnoClass__Load @ 0x0070BF50 queues the spawned-child parent
+    // pointer at Techno+0x2D4. It is an independently swizzled slot: native
+    // load does not require a reciprocal SpawnControl entry.
+    if let Some(parent_id) = entity.seldom.spawn_owner_id.owner() {
+        require_resolved_reference(
+            entities.contains(parent_id),
+            "EntityStore",
+            entity_id,
+            "spawn_owner_id",
+            "EntityStore",
+            parent_id,
+        )?;
     }
     Ok(())
 }
 
-fn validate_tethers(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_bomb_planters(
+    sim: &Simulation,
+    entity_id: u64,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(target_id) = entity.seldom.tether.partner() {
-            require_resolved_reference(
-                entities.contains(target_id),
-                "EntityStore",
-                entity_id,
-                "tether",
-                "EntityStore",
-                target_id,
-            )?;
-        }
+    // A bomb's planter (`BombClass+0x24`) is a pointer its expiry nulls
+    // (`BombListClass::PointerGotInvalid @ 0x00439150`).
+    if let Some(planter) = sim.bombs.record(entity_id).and_then(|bomb| bomb.planter()) {
+        require_resolved_reference(
+            entities.contains(planter),
+            "EntityStore",
+            entity_id,
+            "bomb.planter",
+            "EntityStore",
+            planter,
+        )?;
     }
     Ok(())
 }
 
-fn validate_capture_managers(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_attack_targets(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(manager) = entity.capture_manager() {
-            for target_id in manager.victims() {
-                require_resolved_reference(
-                    entities.contains(target_id),
-                    "EntityStore",
-                    entity_id,
-                    "capture_manager.nodes",
-                    "EntityStore",
-                    target_id,
-                )?;
-            }
-        }
+    if let Some(TargetKind::Entity(target_id)) = entities.attack_target_of(entity_id) {
+        require_object_reference(
+            entities,
+            sim.terrain_objects.objects(),
+            "EntityStore",
+            entity_id,
+            "attack_target",
+            target_id,
+        )?;
+    }
+    if let Some(TargetKind::Entity(target_id)) = entity.seldom.suspended_attack_target.target()
+    {
+        require_object_reference(
+            entities,
+            sim.terrain_objects.objects(),
+            "EntityStore",
+            entity_id,
+            "suspended_attack_target",
+            target_id,
+        )?;
     }
     Ok(())
 }
 
-fn validate_mind_control(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_navigation_targets(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(controller_id) = entity.seldom.mind_control.controller() {
-            require_resolved_reference(
-                entities.contains(controller_id),
-                "EntityStore",
-                entity_id,
-                "mind_control.controller",
-                "EntityStore",
-                controller_id,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_temporal_references(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        for target_id in entity.temporal().references() {
-            require_resolved_reference(
-                entities.contains(target_id),
-                "EntityStore",
-                entity_id,
-                "temporal",
-                "EntityStore",
-                target_id,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_pending_entries(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(pending) = entity.pending_entry() {
-            require_resolved_reference(
-                entities.contains(pending),
-                "EntityStore",
-                entity_id,
-                "pending_entry",
-                "EntityStore",
-                pending,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_ammo_docks(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(ammo) = entity.ammo()
-            && let Some(target_id) = ammo.dock()
-        {
-            require_resolved_reference(
-                entities.contains(target_id),
-                "EntityStore",
-                entity_id,
-                "ammo.dock",
-                "EntityStore",
-                target_id,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_slave_links(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(master_id) = entity.seldom.slave.owner() {
-            require_resolved_reference(
-                entities.contains(master_id),
-                "EntityStore",
-                entity_id,
-                "slave.owner",
-                "EntityStore",
-                master_id,
-            )?;
-        }
-        if let Some(manager) = sim.substrate.slave_managers.get(entity.stable_id()) {
-            for slave_id in manager.slaves() {
-                require_resolved_reference(
-                    entities.contains(slave_id),
-                    "EntityStore",
-                    entity_id,
-                    "slave_manager.nodes.slave",
-                    "EntityStore",
-                    slave_id,
-                )?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_inside_transport(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(target_id) = entity.passenger_role().inside_transport_id() {
-            require_resolved_reference(
-                entities.contains(target_id),
-                "EntityStore",
-                entity_id,
-                "passenger_role.inside",
-                "EntityStore",
-                target_id,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_entity_particle_systems(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
-    let entities = &sim.substrate.entities;
-    let systems = &sim.substrate.particle_systems;
-    for (entity_id, entity) in entities.iter_sorted() {
-        for (field, system_id) in [
-            (
-                "fire_particle_system",
-                entity.seldom.fire_particle_system.system(),
-            ),
-            (
-                "spark_particle_system",
-                entity.seldom.spark_particle_system.system(),
-            ),
-            (
-                "railgun_particle_system",
-                entity.seldom.railgun_particle_system.system(),
-            ),
-            (
-                "damage_smoke_system_id",
-                entity.seldom.damage_smoke_system_id.system(),
-            ),
-            (
-                "natural_particle_system",
-                entity.building.natural_particle_system.system(),
-            ),
-            (
-                "destroy_smoke_particle_system",
-                entity.building.destroy_smoke_particle_system.system(),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(field, system)| system.map(|id| (field, id)))
-        {
-            require_resolved_reference(
-                systems.contains_key(system_id),
+    let nav = &entity.navigation;
+    for (field, targets) in [
+        (
+            "navigation.suspended_nav_com",
+            nav.suspended_nav_com().as_slice(),
+        ),
+        ("navigation.nav_com_aux", nav.nav_com_aux().as_slice()),
+        ("navigation.nav_com", nav.nav_com().as_slice()),
+        ("navigation.nav_queue", nav.nav_queue()),
+        ("navigation.nav_list", nav.nav_list()),
+    ] {
+        for target_id in targets.iter().filter_map(|target| target.object_id()) {
+            require_object_reference(
+                entities,
+                sim.terrain_objects.objects(),
                 "EntityStore",
                 entity_id,
                 field,
-                "ParticleSystemStore",
-                system_id,
+                target_id,
             )?;
         }
     }
     Ok(())
 }
 
-fn validate_bunkers(sim: &Simulation) -> Result<(), SnapshotRestoreError> {
+fn validate_tethers(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
     let entities = &sim.substrate.entities;
-    for (entity_id, entity) in entities.iter_sorted() {
-        if let Some(target_id) = entity.bunker.occupant() {
+    if let Some(target_id) = entity.seldom.tether.partner() {
+        require_resolved_reference(
+            entities.contains(target_id),
+            "EntityStore",
+            entity_id,
+            "tether",
+            "EntityStore",
+            target_id,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_capture_managers(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(manager) = entity.capture_manager() {
+        for target_id in manager.victims() {
             require_resolved_reference(
                 entities.contains(target_id),
                 "EntityStore",
                 entity_id,
-                "bunker_occupant",
+                "capture_manager.nodes",
                 "EntityStore",
                 target_id,
             )?;
         }
-        if let BunkerLink::Installed(target_id) = entity.bunker.link() {
+    }
+    Ok(())
+}
+
+fn validate_mind_control(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(controller_id) = entity.seldom.mind_control.controller() {
+        require_resolved_reference(
+            entities.contains(controller_id),
+            "EntityStore",
+            entity_id,
+            "mind_control.controller",
+            "EntityStore",
+            controller_id,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_temporal_references(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    for target_id in entity.temporal().references() {
+        require_resolved_reference(
+            entities.contains(target_id),
+            "EntityStore",
+            entity_id,
+            "temporal",
+            "EntityStore",
+            target_id,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_pending_entries(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(pending) = entity.pending_entry() {
+        require_resolved_reference(
+            entities.contains(pending),
+            "EntityStore",
+            entity_id,
+            "pending_entry",
+            "EntityStore",
+            pending,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_ammo_docks(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(ammo) = entity.ammo()
+        && let Some(target_id) = ammo.dock()
+    {
+        require_resolved_reference(
+            entities.contains(target_id),
+            "EntityStore",
+            entity_id,
+            "ammo.dock",
+            "EntityStore",
+            target_id,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_slave_links(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(master_id) = entity.seldom.slave.owner() {
+        require_resolved_reference(
+            entities.contains(master_id),
+            "EntityStore",
+            entity_id,
+            "slave.owner",
+            "EntityStore",
+            master_id,
+        )?;
+    }
+    if let Some(manager) = sim.substrate.slave_managers.get(entity.stable_id()) {
+        for slave_id in manager.slaves() {
             require_resolved_reference(
-                entities.contains(target_id),
+                entities.contains(slave_id),
                 "EntityStore",
                 entity_id,
-                "bunker_link",
+                "slave_manager.nodes.slave",
                 "EntityStore",
-                target_id,
+                slave_id,
             )?;
         }
+    }
+    Ok(())
+}
+
+fn validate_inside_transport(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(target_id) = entity.passenger_role().inside_transport_id() {
+        require_resolved_reference(
+            entities.contains(target_id),
+            "EntityStore",
+            entity_id,
+            "passenger_role.inside",
+            "EntityStore",
+            target_id,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_entity_particle_systems(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let systems = &sim.substrate.particle_systems;
+    for (field, system_id) in [
+        (
+            "fire_particle_system",
+            entity.seldom.fire_particle_system.system(),
+        ),
+        (
+            "spark_particle_system",
+            entity.seldom.spark_particle_system.system(),
+        ),
+        (
+            "railgun_particle_system",
+            entity.seldom.railgun_particle_system.system(),
+        ),
+        (
+            "damage_smoke_system_id",
+            entity.seldom.damage_smoke_system_id.system(),
+        ),
+        (
+            "natural_particle_system",
+            entity.building.natural_particle_system.system(),
+        ),
+        (
+            "destroy_smoke_particle_system",
+            entity.building.destroy_smoke_particle_system.system(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(field, system)| system.map(|id| (field, id)))
+    {
+        require_resolved_reference(
+            systems.contains_key(system_id),
+            "EntityStore",
+            entity_id,
+            field,
+            "ParticleSystemStore",
+            system_id,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_bunkers(
+    sim: &Simulation,
+    entity_id: u64,
+    entity: &GameEntity,
+) -> Result<(), SnapshotRestoreError> {
+    let entities = &sim.substrate.entities;
+    if let Some(target_id) = entity.bunker.occupant() {
+        require_resolved_reference(
+            entities.contains(target_id),
+            "EntityStore",
+            entity_id,
+            "bunker_occupant",
+            "EntityStore",
+            target_id,
+        )?;
+    }
+    if let BunkerLink::Installed(target_id) = entity.bunker.link() {
+        require_resolved_reference(
+            entities.contains(target_id),
+            "EntityStore",
+            entity_id,
+            "bunker_link",
+            "EntityStore",
+            target_id,
+        )?;
     }
     Ok(())
 }

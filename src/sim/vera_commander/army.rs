@@ -33,6 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod island_ore;
 mod transports;
 use transports::{DROP_FAIL_CELLS, DROP_FAIL_FRAMES, air_drops, ferry};
 mod jet_repair;
@@ -1402,7 +1403,7 @@ pub(crate) fn think_keeping(
             _ => {}
         }
     }
-    let transports: Vec<&Own> = view
+    let mut transports: Vec<&Own> = view
         .own
         .iter()
         .filter(|unit| unit.kind == Kind::Transport && !unit.in_team)
@@ -2178,6 +2179,13 @@ pub(crate) fn think_keeping(
         .filter(|unit| !hunting.contains(&unit.id))
         .collect();
     // A turtle (`Turtle=`) keeps every unit home.
+    if !tuning.turtle && tuning.early_expansion_enabled()
+        && let Some(ship) = island_ore::reserve(
+            sim, rules, view, memory, profiles, state, orders, &transports,
+        )
+    {
+        transports.retain(|unit| unit.id != ship);
+    }
     let boarding = if tuning.turtle {
         Vec::new()
     } else {

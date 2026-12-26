@@ -25,8 +25,8 @@ impl Field {
              [TANK]\nStrength=300\nCost=900\nSpeed=7\nPrimary=Gun\n\
              [SCOUT]\nStrength=300\nCost=100\nSpeed=9\nPrimary=Flak\n\
              [MINER]\nStrength=700\nCost=1400\nSpeed=5\nHarvester=yes\nResourceGatherer=yes\n\
-             [InfantryTypes]\n0=RIFLE\n[RIFLE]\nStrength=100\nCost=200\nSpeed=5\nPrimary=Gun\n\
-             [BuildingTypes]\n0=REF\n1=FACTORY\n2=PLANT\n3=TOWER\n4=SHED\n\
+             [InfantryTypes]\n0=RIFLE\n[RIFLE]\nOccupier=yes\nOccupyWeapon=Gun\nStrength=100\nCost=200\nSpeed=5\nPrimary=Gun\n\
+             [BuildingTypes]\n0=REF\n1=FACTORY\n2=PLANT\n3=TOWER\n4=SHED\n5=POST\n[POST]\nStrength=500\nCanBeOccupied=yes\nCanOccupyFire=yes\nMaxNumberOccupants=4\n\
              [REF]\nRefinery=yes\nCost=2000\nStrength=1000\n\
              [FACTORY]\nFactory=UnitType\nCost=2000\nStrength=1000\n\
              [PLANT]\nStrength=600\nCost=600\nPower=100\n\
@@ -185,6 +185,64 @@ fn shots(state: &ArmyState, id: u64) -> usize {
         .values()
         .filter(|o| o.kind == ATTACK && o.target == id)
         .count()
+}
+
+#[test]
+fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
+    let mut f = Field::new();
+    f.sim.spawn_object("TANK", "Americans", 12, 16, 0, &f.rules).unwrap();
+    for x in [43, 24] {
+        f.sim.spawn_object("TANK", "Russians", x, 20, 0, &f.rules).unwrap();
+    }
+    let units = (1..=12).map(|id| Own {
+        cell: if id <= 6 { (20,12) } else { (20,28) }, ..f.tank(id)
+    }).collect();
+    let mut view = huts_view(1000, units, vec![]);
+    view.seen.push(f.enemy(50,"TOWER",(29,20),500));
+    let mut state = ArmyState { step: (27,20), step_frame: 970, ..Default::default() };
+    let run = |view:&View, state:&mut ArmyState| {
+        let mut orders = Orders::new(view.owner,1,view.frame);
+        staging::regroup(&f.sim,view,&f.profiles,state,&mut orders,&view.army().collect::<Vec<_>>(),(20,20))
+    };
+    assert!(run(&view,&mut state));
+    for order in state.orders.values() {
+        assert!(distance_sq(decode_cell_key(order.target),(29,20)) > 5*5);
+    }
+    view.frame += 180;
+    assert!(!run(&view,&mut state));
+    view.frame = 1000;
+    view.owner = f.key("Americans");
+    view.enemies = vec![f.key("Russians")];
+    let (_,mut attack) = f.wave(view.seen.clone());
+    attack.step = (20,20);
+    attack.step_frame = 100;
+    attack.wave = (1..=12).collect();
+    f.decide(&view, &mut attack);
+    assert_eq!(attack.step, (28,20));
+    assert!(!attack.orders.is_empty());
+    assert!(attack.orders.values().all(|o| o.kind == MOVE && decode_cell_key(o.target).0 == 20));
+    view.seen.push(f.enemy(51, "POST", (23,20), 500));
+    assert!(run(&view, &mut state), "empty garrison");
+    view.seen[1].cargo.push(f.key("RIFLE"));
+    assert!(!run(&view, &mut state), "occupied garrison");
+    view.seen.pop();
+    view.seen[0].cell = (24,20);
+    assert!(!run(&view,&mut state));
+
+    // Only the far tank is a strategic objective. The nearer one covers
+    // the assembly point and must prevent the stop order in either mode.
+    let mut index = crate::sim::vera_commander::view::FrameWorldIndex::default();
+    for grouped in [false, true] {
+        index.rebuild(&f.sim, &f.rules, &f.profiles, grouped);
+        let survey = View::read_with_index(
+            &f.sim, &f.rules, &f.profiles, view.owner, false, false, &index,
+        ).unwrap();
+        assert_eq!(survey.seen.len(), if grouped { 1 } else { 2 });
+        view.seen = vec![f.enemy(50, "TOWER", (29, 20), 500)];
+        view.seen.extend(survey.seen);
+        view.formation = survey.formation;
+        assert!(!run(&view, &mut state));
+    }
 }
 
 #[test]

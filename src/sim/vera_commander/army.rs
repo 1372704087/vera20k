@@ -2154,6 +2154,9 @@ pub(crate) fn think_keeping(
             .filter(|drone| hunting.contains(&drone.id)),
     );
 
+    if tuning.next_gen && state.mode != Mode::Retreat {
+        reinforce(view,sim,profiles,state,orders,&walkers,&air_guard,&mut defenders);
+    }
     // Transports carry land units over the water.
     let free: Vec<&Own> = walkers
         .iter()
@@ -3998,7 +4001,7 @@ fn keep_guard(
         || state.raid <= 0
         || view.frame.saturating_sub(state.raid_frame) > GUARD_FRAMES
     {
-        return guard_worth(view, profiles, &ground, least.min(most), most, capped);
+        return guard_worth(view, profiles, &ground, least.min(most), most, capped, tuning.next_gen);
     }
     let effective_raid = if tuning.group_forces {
         let defense_radius = tuning.base_radius * 3;
@@ -4018,7 +4021,7 @@ fn keep_guard(
     let want = (effective_raid * i64::from(tuning.guard_percent) / 100)
         .max(least)
         .min(most);
-    guard_worth(view, profiles, &ground, want, most, capped)
+    guard_worth(view, profiles, &ground, want, most, capped, tuning.next_gen)
 }
 
 /// The units of `ground` nearest the base worth `want`. With `capped`
@@ -4031,14 +4034,45 @@ fn guard_worth(
     want: i64,
     most: i64,
     capped: bool,
+    mix: bool,
 ) -> Vec<u64> {
     if want <= 0 {
         return Vec::new();
     }
     let mut home = ground.to_vec();
     home.sort_by_key(|unit| (distance_sq(unit.cell, view.base_center), unit.id));
+    // Keep a nearby anti-armor vehicle and a rifleman together when the
+    // existing guard budget covers both. Never borrow a distant raider.
     let mut kept = Vec::new();
-    let mut value = 0;
+    if mix && capped {
+        let candidate = |kind| {
+            home.iter().copied().find(|u| {
+                u.kind == kind
+                    && distance_sq(u.cell, view.base_center) <= 24 * 24
+                    && fighting_profile(profiles, u).is_some_and(|p| {
+                        p.hits_ground()
+                            && p.repair_range == 0
+                            && p.ground_range < 8
+                            && !p.flies
+                            && !p.parasite
+                    })
+            })
+        };
+        if let (Some(tank), Some(infantry)) = (candidate(Kind::Vehicle), candidate(Kind::Infantry))
+        {
+            let pair = [tank, infantry];
+            let cost = force_of(&pair, profiles).value;
+            if cost <= most {
+                kept.extend([tank.id, infantry.id]);
+                home.retain(|u| !kept.contains(&u.id));
+            }
+        }
+    }
+    let mut value = ground
+        .iter()
+        .filter(|u| kept.contains(&u.id))
+        .map(|u| super::model::unit_value(profiles, u.type_id, u.hp, &u.cargo))
+        .sum::<i64>();
     for unit in home {
         if value >= want {
             break;
@@ -4051,6 +4085,122 @@ fn guard_worth(
         kept.push(unit.id);
     }
     kept
+}
+
+/// Nearby idle units can relieve a comrade already trading fire. Stay
+/// within a short response distance and leave special assignments intact.
+fn reinforce<'a>(
+    view: &View,
+    sim: &Simulation,
+    profiles: &Profiles,
+    state: &mut ArmyState,
+    orders: &mut Orders<'_>,
+    walkers: &[&'a Own],
+    air_guard: &[u64],
+    defenders: &mut Vec<&'a Own>,
+) {
+    // Missing health can predate this encounter. Require a combat mission
+    // and a visible opponent that can return fire at this position.
+    if !walkers
+        .iter()
+        .any(|u| u.mission == Some(MissionType::Attack))
+    {
+        return;
+    }
+    let contacts = super::view::ContactGrid::new(
+        view.contacts()
+            .filter(|e| e.kind.fights() && !e.invulnerable && e.hp > 0),
+    );
+    let mut fights = BTreeMap::new();
+    for &u in walkers {
+        if u.mission != Some(MissionType::Attack) || u.in_team || u.docked {
+            continue;
+        }
+        let Some(p) = fighting_profile(profiles, u) else {
+            continue;
+        };
+        if let Some(e) = contacts
+            .within(u.cell, 18)
+            .filter(|e| {
+                profiles.get(e.type_id).is_some_and(|q| {
+                    q.rate_vs(p) > 0
+                        && q.ground_range > 0
+                        && distance_sq(u.cell, e.cell)
+                            <= q.ground_range.saturating_add(1).saturating_pow(2)
+                        && !deck_between(sim, (u.cell, u.on_bridge), (e.cell, e.on_bridge))
+                })
+            })
+            .min_by_key(|e| (distance_sq(e.cell, u.cell), e.id))
+        {
+            fights
+                .entry(u.cell)
+                .or_insert_with(BTreeMap::new)
+                .insert(e.id, e);
+        }
+    }
+    if fights.is_empty() {
+        return;
+    }
+    let unavailable: BTreeSet<_> = air_guard
+        .iter()
+        .copied()
+        .chain(defenders.iter().map(|u| u.id))
+        .chain(state.guard.iter().copied())
+        .chain(state.hunt.iter().flat_map(|hunt| hunt.units.iter().copied()))
+        .chain(state.trips.iter().flat_map(|trip| trip.passengers.iter().copied()))
+        .chain(state.drops.iter().flat_map(|drop| drop.passengers.iter().copied()))
+        .chain(state.boarding.values().map(|&(carrier, _)| carrier))
+        .chain(state.wave.iter().copied())
+        .chain(state.relief.iter().copied())
+        .collect();
+    for &u in walkers {
+        if unavailable.contains(&u.id)
+            || orders.held(u.id)
+            || u.docked
+            || u.deployed
+            || u.deploy_transitioning
+            || u.in_team
+            || state.scout == Some(u.id)
+            || state.raiders.contains_key(&u.id)
+            || state.boarding.contains_key(&u.id)
+            || !matches!(
+                u.mission,
+                None | Some(MissionType::Guard | MissionType::AreaGuard | MissionType::Sleep)
+            )
+        {
+            continue;
+        }
+        let Some(p) = fighting_profile(profiles, u) else {
+            continue;
+        };
+        if p.repair_range > 0
+            || p.speed <= 0
+            || p.ground_range >= 8
+            || p.parasite
+            || i64::from(u.hp) * 2 < i64::from(p.hp)
+        {
+            continue;
+        }
+        let (x, y) = u.cell;
+        let lo = (x.saturating_sub(8), y.saturating_sub(8));
+        let hi = (x.saturating_add(8), y.saturating_add(8));
+        if let Some(enemy) = fights
+            .range(lo..=hi)
+            .filter(|(cell, _)| distance_sq(**cell, u.cell) <= 8 * 8)
+            .flat_map(|(_, targets)| targets.values().copied())
+            .filter(|e| {
+                distance_sq(u.cell, e.cell) <= 10 * 10
+                    && !deck_between(sim, (u.cell, u.on_bridge), (e.cell, e.on_bridge))
+                    && unit_reaches(sim, profiles, u, e.cell, 2)
+                    && profiles.get(e.type_id).is_some_and(|q| p.rate_vs(q) > 0)
+            })
+            .min_by_key(|e| (distance_sq(u.cell, e.cell), e.id))
+        {
+            orders.attack(state, &[u], enemy);
+            orders.hold(u.id);
+            defenders.push(u);
+        }
+    }
 }
 
 /// Frames infantry sent into a carrier has to get in.

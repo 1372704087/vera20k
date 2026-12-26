@@ -589,6 +589,24 @@ fn node_state(sim: &Simulation, owner: InternedId) -> Vec<((i16, i16), i32)> {
 }
 
 #[test]
+fn only_an_opening_placement_wakes_the_adaptive_commander() {
+    for (frame, expected) in [(3599, 3599), (3600, 3620)] {
+        let (mut sim, rules, owner, yard, product) = exit_fixture();
+        sim.session.set_binary_frame_for_test(frame);
+        let house = sim.houses.get_mut(&owner).unwrap();
+        house.set_difficulty_for_test(crate::sim::house_state::HouseDifficulty::Hard);
+        house.play_ai_profile(crate::rules::vera_ai::AiProfile::Adaptive, &rules, 0, 0);
+        house.vera_commander_mut().unwrap().next_think = 3620;
+        let mut effects = crate::sim::world::FrameEffects::default();
+        assert_eq!(
+            exit_building(&mut sim, &rules, yard, product, None, &mut effects),
+            BuildingExit::Placed
+        );
+        assert_eq!(sim.houses[&owner].vera_commander().unwrap().next_think, expected);
+    }
+}
+
+#[test]
 fn a_unit_of_the_house_on_the_site_makes_the_yard_try_later() {
     let (mut sim, rules, owner, yard, product) = exit_fixture();
     let tank = sim

@@ -33,6 +33,9 @@ use crate::sim::trigger_runtime::TriggerRuntime;
 use crate::sim::world::gated::DebugTools;
 use crate::sim::world::{FrameEffects, Simulation, TypeTechLevels};
 
+/// Faster Adaptive production is limited to the opening battle frames.
+pub const OPENING_FRAMES: u32 = 3600;
+
 /// Tick entry point provided by `vera20k-sim-commander`.
 pub type CommanderTickFn = fn(&mut Simulation, &RuleSet, &mut FrameEffects<'_>) -> bool;
 

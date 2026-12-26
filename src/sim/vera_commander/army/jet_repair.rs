@@ -11,6 +11,11 @@ fn deadline(kind: u8) -> u32 {
     if kind == SERVICE { SERVICE_TIMEOUT } else { APPROACH_TIMEOUT }
 }
 
+pub(super) fn reserved_bay(order: &LastOrder, frame: u32) -> Option<u64> {
+    (matches!(order.kind, APPROACH | SERVICE)
+        && frame.saturating_sub(order.frame) < deadline(order.kind)).then_some(order.target)
+}
+
 fn landed(jet: &Own, contact: bool) -> bool {
     contact && !jet.airborne && matches!(jet.mission, Some(MissionType::Sleep | MissionType::Guard))
 }
@@ -29,12 +34,11 @@ pub(super) fn route(
         .filter_map(|(&id, o)| {
             let actor = view.unit(id)?;
             let reserved = match actor.kind {
-                Kind::Air => matches!(o.kind, APPROACH | SERVICE),
+                Kind::Air => return reserved_bay(o, view.frame),
                 Kind::Vehicle | Kind::Naval => o.kind == ENTER,
                 _ => false,
             };
-            let limit = if actor.kind == Kind::Air { deadline(o.kind) } else { SERVICE_TIMEOUT };
-            (reserved && view.frame.saturating_sub(o.frame) < limit).then_some(o.target)
+            (reserved && view.frame.saturating_sub(o.frame) < SERVICE_TIMEOUT).then_some(o.target)
         })
         .collect();
     strike.retain(|&jet| {

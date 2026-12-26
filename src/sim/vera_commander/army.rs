@@ -62,6 +62,7 @@ mod escorts;
 mod orders;
 pub(crate) use orders::Orders;
 pub(crate) mod obstacles;
+mod recovery;
 pub(crate) mod reach;
 pub(crate) mod spy_watch;
 mod staging;
@@ -1356,6 +1357,11 @@ pub(crate) fn think_keeping(
     state
         .unreachable
         .retain(|id| memory.objects.contains_key(id));
+    let resting = if tuning.next_gen {
+        recovery::pull_back(sim, rules, view, profiles, state, orders)
+    } else {
+        BTreeSet::new()
+    };
     if tuning.deploy_infantry {
         deploy_infantry(sim, view, profiles, tuning, state, orders, log);
     }
@@ -1399,6 +1405,7 @@ pub(crate) fn think_keeping(
     let mut naval = Vec::new();
     let mut strike = Vec::new();
     for unit in view.army() {
+        if resting.contains(&unit.id) { continue; }
         match unit.kind {
             Kind::Infantry | Kind::Vehicle => walkers.push(unit),
             Kind::Air if airport_bound(profiles, unit) => strike.push(unit),

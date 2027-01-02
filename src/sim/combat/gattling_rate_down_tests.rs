@@ -266,9 +266,16 @@ fn phobos_rate_down_reset_tracks_ground_cell_targets() {
     let attacker = sim
         .spawn_object("GTNK", "Americans", 10, 10, 0, &rules)
         .expect("spawn attacker");
+    sim.map.resolved_terrain = Some(crate::map::resolved_terrain::test_grid(
+        32,
+        32,
+        crate::map::resolved_terrain::test_flat_cell,
+    ));
     let mut effects = FrameEffects::default();
     let cell = TargetKind::Cell(12, 10);
     let other_cell = TargetKind::Cell(13, 10);
+    let cell_key = super::RATE_DOWN_CELL_TARGET_TAG | (10 * 32 + 12);
+    let other_key = super::RATE_DOWN_CELL_TARGET_TAG | (10 * 32 + 13);
 
     set_gattling_state(&mut sim, attacker, GattlingState::from_fields(2, 100, true));
     sim.sound_events.clear_for_test();
@@ -276,14 +283,9 @@ fn phobos_rate_down_reset_tracks_ground_cell_targets() {
         .expect("assign cell target");
     let state = gattling_state(&sim, attacker);
     assert_eq!((state.stage(), state.value()), (0, 0));
-    let (accumulated, should_update, cell_key) = state.rate_down_state_for_test();
+    let (accumulated, should_update, stored_key) = state.rate_down_state_for_test();
     assert_eq!((accumulated, should_update), (0, true));
-    assert_ne!(cell_key, u32::MAX);
-    assert_ne!(
-        cell_key & 0x8000_0000,
-        0,
-        "a cell target uses the cell key tag"
-    );
+    assert_eq!(stored_key, cell_key, "a real cell uses its resolved index");
     assert!(sim.sound_events.iter().any(|event| matches!(
         event,
         SimSoundEvent::GattlingLoopRelease { owner } if *owner == gattling_sound_owner(attacker)
@@ -311,16 +313,59 @@ fn phobos_rate_down_reset_tracks_ground_cell_targets() {
         .expect("change cell target");
     let state = gattling_state(&sim, attacker);
     assert_eq!((state.stage(), state.value()), (0, 0));
-    let (accumulated, should_update, other_key) = state.rate_down_state_for_test();
+    let (accumulated, should_update, stored_key) = state.rate_down_state_for_test();
     assert_eq!((accumulated, should_update), (0, true));
-    assert_ne!(other_key, cell_key, "a different cell gets a different key");
+    assert_eq!(
+        stored_key, other_key,
+        "a different real cell gets its resolved index"
+    );
     assert!(sim.sound_events.iter().any(|event| matches!(
         event,
         SimSoundEvent::GattlingLoopRelease { owner } if *owner == gattling_sound_owner(attacker)
     )));
 
+    let mut dummy_target = GattlingState::from_fields(2, 100, true);
+    dummy_target.set_rate_down_state_for_test(4, true, other_key);
+    set_gattling_state(&mut sim, attacker, dummy_target);
+    sim.sound_events.clear_for_test();
+    sim.assign_target_represented(
+        attacker,
+        Some(TargetKind::Cell(40, 40)),
+        &rules,
+        &mut effects,
+    )
+    .expect("assign off-map cell target");
+    let state = gattling_state(&sim, attacker);
+    assert_eq!((state.stage(), state.value()), (0, 0));
+    let (accumulated, should_update, dummy_key) = state.rate_down_state_for_test();
+    assert_eq!((accumulated, should_update), (0, true));
+    assert_eq!(dummy_key, super::RATE_DOWN_DUMMY_CELL_TARGET);
+    assert!(sim.sound_events.iter().any(|event| matches!(
+        event,
+        SimSoundEvent::GattlingLoopRelease { owner } if *owner == gattling_sound_owner(attacker)
+    )));
+
+    let mut same_dummy = GattlingState::from_fields(2, 100, false);
+    same_dummy.set_rate_down_state_for_test(4, true, dummy_key);
+    set_gattling_state(&mut sim, attacker, same_dummy);
+    sim.sound_events.clear_for_test();
+    sim.assign_target_represented(
+        attacker,
+        Some(TargetKind::Cell(41, 40)),
+        &rules,
+        &mut effects,
+    )
+    .expect("reassign off-map cell target");
+    let state = gattling_state(&sim, attacker);
+    assert_eq!(
+        (state.stage(), state.value()),
+        (2, 100),
+        "off-map coordinates share the dummy cell identity"
+    );
+    assert_eq!(state.rate_down_state_for_test(), (4, true, dummy_key));
+
     let mut loses_target = GattlingState::from_fields(2, 100, true);
-    loses_target.set_rate_down_state_for_test(4, true, other_key);
+    loses_target.set_rate_down_state_for_test(4, true, dummy_key);
     set_gattling_state(&mut sim, attacker, loses_target);
     sim.sound_events.clear_for_test();
     sim.assign_target_represented(attacker, None, &rules, &mut effects)
